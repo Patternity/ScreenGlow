@@ -821,6 +821,86 @@ impl ScreenGlowApp {
         });
     }
 
+    fn window_source_controls(&mut self, ui: &mut Ui) {
+        use screenglow_core::model::ImageSource;
+
+        if !self.view.window_capture_supported {
+            return;
+        }
+        let Some(screen) = self.active_screen() else {
+            return;
+        };
+        let following = screen.image_source == Some(ImageSource::ActiveWindow);
+        let pinned = screen.image_source == Some(ImageSource::PinnedWindow);
+        let id = screen.key().to_owned();
+        ui.horizontal_wrapped(|ui| {
+            let mut follow = following;
+            if ui.checkbox(&mut follow, "Follow active window").changed() {
+                let binding = follow.then_some(ImageSource::ActiveWindow);
+                self.set_window_binding(&id, binding);
+            }
+            if pinned && ui.small_button("Unpin window").clicked() {
+                self.send(Command::PinWindow(None));
+                self.set_window_binding(&id, None);
+            }
+            let mut chosen = None;
+            ui.menu_button("Pin window", |ui| {
+                if let Some(window) = self.view.focused_window.as_ref()
+                    && ui
+                        .button("Pin current eligible window")
+                        .on_hover_text(&window.title)
+                        .clicked()
+                {
+                    chosen = Some(window.clone());
+                    ui.close();
+                }
+                if ui.button("Refresh window list").clicked() {
+                    self.send(Command::RefreshWindows);
+                }
+                egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
+                    for window in self.view.windows.iter() {
+                        if ui.button(shorten(&window.title, 48)).clicked() {
+                            chosen = Some(window.clone());
+                            ui.close();
+                        }
+                    }
+                });
+            });
+            if let Some(window) = chosen {
+                self.send(Command::PinWindow(Some(window)));
+                self.set_window_binding(&id, Some(ImageSource::PinnedWindow));
+            }
+            if let Some(title) = self.view.captured_window.as_deref() {
+                ui.label(format!("Capture: {}", shorten(title, 42)))
+                    .on_hover_text(title);
+            }
+        });
+    }
+
+    fn set_window_binding(&mut self, id: &str, binding: Option<screenglow_core::model::ImageSource>) {
+        use screenglow_core::model::ImageSource;
+        let Some(screen) = self
+            .settings
+            .room
+            .screens
+            .iter_mut()
+            .find(|screen| screen.key() == id)
+        else {
+            return;
+        };
+        if screen.id.is_empty() {
+            id.clone_into(&mut screen.id);
+        }
+        screen.image_source = binding.or_else(|| {
+            (!screen.output.is_empty()).then(|| ImageSource::PhysicalDisplay {
+                output: screen.output.clone(),
+            })
+        });
+        self.settings.mode = screenglow_core::model::DisplayMode::Manual;
+        id.clone_into(&mut self.settings.active);
+        self.changed();
+    }
+
     fn status_bar(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             let (dot, state) = if self.view.running {
@@ -1525,6 +1605,7 @@ impl eframe::App for ScreenGlowApp {
             ui.add_space(5.0);
             self.toolbar(ui);
             self.lighting_source_controls(ui);
+            self.window_source_controls(ui);
             ui.add_space(3.0);
         });
         egui::Panel::bottom("status").show(ui, |ui| {

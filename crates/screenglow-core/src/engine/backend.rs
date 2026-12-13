@@ -74,6 +74,24 @@ impl fmt::Display for BackendError {
 
 impl std::error::Error for BackendError {}
 
+/// Process-scoped window identity. This value is never persisted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct WindowIdentity {
+    /// Platform-native handle.
+    pub handle: u64,
+    /// Window owner, checked again before capture.
+    pub process: u32,
+}
+
+/// A transient selectable window entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowTarget {
+    /// Identity independent of the title.
+    pub identity: WindowIdentity,
+    /// Label to show in the UI.
+    pub title: String,
+}
+
 /// Display discovery, reduced capture and pointer position.
 pub trait DisplayBackend: Send {
     /// Lists connected, active outputs in system order.
@@ -89,6 +107,29 @@ pub trait DisplayBackend: Send {
     /// The reduction must happen before pixels reach this process where the platform
     /// allows it; `rgb` has exactly [`CAPTURE_BYTES`] bytes.
     fn capture(&mut self, output: &Output, rgb: &mut [u8]) -> Result<(), BackendError>;
+
+    /// Whether this backend supports capture of individual windows.
+    fn window_capture_supported(&self) -> bool {
+        false
+    }
+
+    /// The eligible foreground window, if any.
+    fn active_window(&mut self) -> Option<WindowTarget> {
+        None
+    }
+
+    /// Enumerates eligible windows.
+    fn windows(&mut self) -> Vec<WindowTarget> {
+        Vec::new()
+    }
+
+    /// Reads only the selected window, reduced to the capture size.
+    /// A successful false result means the capture session is still preparing its first frame.
+    fn capture_window(&mut self, _window: WindowIdentity, _rgb: &mut [u8]) -> Result<bool, BackendError> {
+        Err(BackendError(
+            "Window capture is unavailable on this backend".into(),
+        ))
+    }
 
     /// Releases an inactive capture session.
     fn stop_capture(&mut self) {}

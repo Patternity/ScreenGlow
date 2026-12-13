@@ -5,7 +5,9 @@
 //! exactly as the reference `x11.c` helper does. The full desktop never enters this process.
 //! The protocol is spoken by `x11rb` in pure Rust, so no C helper or Xlib is needed.
 
-use screenglow_core::engine::backend::{BackendError, DisplayBackend, Output};
+use screenglow_core::engine::backend::{BackendError, DisplayBackend, Output, WindowIdentity, WindowTarget};
+
+mod window;
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 use x11rb::protocol::randr::{self, ConnectionExt as _};
@@ -126,6 +128,9 @@ pub struct X11Display {
     destination: render::Picture,
     layout: ImageLayout,
     geometry: Option<(i32, i32, u32, u32)>,
+    window_capture: Option<window::WindowCapture>,
+    window_atoms: Option<window::WindowAtoms>,
+    destroyed_window: Option<Window>,
 }
 
 impl X11Display {
@@ -242,6 +247,9 @@ impl X11Display {
             destination,
             layout,
             geometry: None,
+            window_capture: None,
+            window_atoms: None,
+            destroyed_window: None,
         })
     }
 
@@ -345,6 +353,27 @@ impl DisplayBackend for X11Display {
         let mut changed = false;
         while let Ok(Some(event)) = self.connection.poll_for_event() {
             changed |= matches!(event, Event::RandrNotify(_) | Event::RandrScreenChangeNotify(_));
+            match event {
+                Event::DestroyNotify(event) => {
+                    self.destroyed_window = Some(event.window);
+                    if self
+                        .window_capture
+                        .as_ref()
+                        .is_some_and(|window| window.id == event.window)
+                    {
+                        self.release_window();
+                    }
+                }
+                Event::UnmapNotify(event)
+                    if self
+                        .window_capture
+                        .as_ref()
+                        .is_some_and(|window| window.id == event.window) =>
+                {
+                    self.release_window();
+                }
+                _ => {}
+            }
         }
         changed
     }
@@ -412,6 +441,26 @@ impl DisplayBackend for X11Display {
         self.layout.convert(&image.data, rgb)
     }
 
+    fn window_capture_supported(&self) -> bool {
+        true
+    }
+
+    fn active_window(&mut self) -> Option<WindowTarget> {
+        self.foreground_window()
+    }
+
+    fn windows(&mut self) -> Vec<WindowTarget> {
+        self.list_windows()
+    }
+
+    fn capture_window(&mut self, identity: WindowIdentity, rgb: &mut [u8]) -> Result<bool, BackendError> {
+        self.read_window(identity, rgb).map(|()| true)
+    }
+
+    fn stop_capture(&mut self) {
+        self.release_window();
+    }
+
     fn cursor(&mut self) -> Option<(i32, i32)> {
         let reply = self.connection.query_pointer(self.root).ok()?.reply().ok()?;
         reply
@@ -422,6 +471,7 @@ impl DisplayBackend for X11Display {
 
 impl Drop for X11Display {
     fn drop(&mut self) {
+        self.release_window();
         // Best effort: the server frees these with the connection anyway.
         let _source = self.connection.render_free_picture(self.source);
         let _destination = self.connection.render_free_picture(self.destination);

@@ -81,6 +81,41 @@ pub struct Presence {
     pub dragging: bool,
 }
 
+const WINDOW_SCAN_INTERVAL: f64 = 0.125;
+const WINDOW_FOCUS_DEBOUNCE: f64 = 0.22;
+
+#[derive(Debug, Default)]
+struct WindowFocus {
+    next_scan: f64,
+    candidate: Option<(super::backend::WindowIdentity, f64)>,
+    accepted: Option<super::backend::WindowTarget>,
+}
+
+impl WindowFocus {
+    fn observe(&mut self, target: Option<super::backend::WindowTarget>, now: f64) {
+        let Some(target) = target else {
+            // Foreground ScreenGlow and transient UI do not replace the usable window.
+            self.candidate = None;
+            return;
+        };
+        if self
+            .accepted
+            .as_ref()
+            .is_some_and(|accepted| accepted.identity == target.identity)
+        {
+            self.accepted = Some(target);
+            self.candidate = None;
+        } else if let Some((_, since)) = self.candidate.filter(|(id, _)| *id == target.identity) {
+            if now - since >= WINDOW_FOCUS_DEBOUNCE {
+                self.accepted = Some(target);
+                self.candidate = None;
+            }
+        } else {
+            self.candidate = Some((target.identity, now));
+        }
+    }
+}
+
 /// A discrete request from the user interface.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
@@ -88,6 +123,10 @@ pub enum Command {
     SetRunning(bool),
     /// Rediscover display outputs.
     RefreshDisplays,
+    /// Request a fresh list of selectable windows.
+    RefreshWindows,
+    /// Set or clear the process-local pinned window.
+    PinWindow(Option<super::backend::WindowTarget>),
     /// Emit a named event now.
     EmitEvent(String),
     /// Request a device power state.
@@ -317,6 +356,14 @@ pub struct EngineView {
     pub status_line: String,
     /// A current error obtaining the configured screen input.
     pub capture_error: String,
+    /// Current window source label, if a window is captured.
+    pub captured_window: Option<String>,
+    /// Last eligible foreground window chosen by the debounce.
+    pub focused_window: Option<super::backend::WindowTarget>,
+    /// Windows listed by the last explicit discovery request.
+    pub windows: Arc<[super::backend::WindowTarget]>,
+    /// Whether the backend offers individual window capture.
+    pub window_capture_supported: bool,
     /// The latest metrics window.
     pub metrics: Metrics,
     /// The last Test Event and its state.
@@ -336,6 +383,7 @@ pub struct EngineView {
 enum ImageInput {
     Display(Output),
     Pattern(crate::calibration::Pattern),
+    Window(super::backend::WindowIdentity),
 }
 
 /// Captured frames of the active output and their analyzed palette.
@@ -345,6 +393,7 @@ struct ScreenSource {
     current: Box<[u8]>,
     previous: Box<[u8]>,
     primed: bool,
+    started_at: f64,
     sampler: Sampler,
     data: Option<LightingData>,
     accents: AccentStats,
@@ -355,12 +404,13 @@ struct ScreenSource {
 }
 
 impl ScreenSource {
-    fn new(input: ImageInput) -> Self {
+    fn new(input: ImageInput, now: f64) -> Self {
         Self {
             input,
             current: vec![0; CAPTURE_BYTES].into_boxed_slice(),
             previous: vec![0; CAPTURE_BYTES].into_boxed_slice(),
             primed: false,
+            started_at: now,
             sampler: Sampler::new(),
             data: None,
             accents: AccentStats::default(),
@@ -379,13 +429,22 @@ impl ScreenSource {
         now: f64,
         accents: bool,
         next_generation: &mut u64,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let started = std::time::Instant::now();
         match &self.input {
             ImageInput::Display(output) => display
                 .ok_or("Screen capture is unavailable: no display backend")?
                 .capture(output, &mut self.current)
                 .map_err(|error| error.to_string())?,
+            ImageInput::Window(window) => {
+                if !display
+                    .ok_or("Window capture is unavailable: no display backend")?
+                    .capture_window(*window, &mut self.current)
+                    .map_err(|error| error.to_string())?
+                {
+                    return Ok(false);
+                }
+            }
             ImageInput::Pattern(pattern) => {
                 pattern.render(now, CAPTURE_WIDTH, CAPTURE_HEIGHT, &mut self.current);
             }
@@ -410,7 +469,7 @@ impl ScreenSource {
             self.primed = true;
         }
         self.sample_ms = sampled.elapsed().as_secs_f64() * 1000.0;
-        Ok(())
+        Ok(true)
     }
 
     /// Re-analyzes the last analyzed frame with accent statistics when Color Vibrance was
@@ -606,6 +665,9 @@ pub struct Engine {
     candidate: Option<String>,
     candidate_since: f64,
     source: Option<ScreenSource>,
+    window_focus: WindowFocus,
+    pinned_window: Option<super::backend::WindowTarget>,
+    failed_window: Option<(super::backend::WindowIdentity, f64)>,
     calibration: Option<CalibrationSource>,
     test_serial: u64,
     test_recipients: Vec<Recipient>,
@@ -695,6 +757,10 @@ impl Engine {
     pub fn new(settings: Arc<Settings>, backends: Backends, outputs: Vec<Output>, now: f64) -> Self {
         let lights = LightIndex::new(&settings.room);
         let active = settings.active.clone();
+        let window_capture_supported = backends
+            .display
+            .as_ref()
+            .is_some_and(|backend| backend.window_capture_supported());
         let mut engine = Self {
             lights,
             presence: Presence::default(),
@@ -708,6 +774,9 @@ impl Engine {
             candidate: None,
             candidate_since: 0.0,
             source: None,
+            window_focus: WindowFocus::default(),
+            pinned_window: None,
+            failed_window: None,
             calibration: None,
             test_serial: 0,
             test_recipients: Vec::new(),
@@ -748,7 +817,10 @@ impl Engine {
             cpu_at: None,
             counters: Counters::default(),
             error: String::new(),
-            view: EngineView::default(),
+            view: EngineView {
+                window_capture_supported,
+                ..EngineView::default()
+            },
             game: GameState {
                 link: None,
                 sessions: Vec::new(),
@@ -1002,6 +1074,19 @@ impl Engine {
         match command {
             Command::SetRunning(running) => self.set_running(running, now),
             Command::RefreshDisplays => self.refresh_outputs(),
+            Command::RefreshWindows => {
+                self.view.windows = self
+                    .display
+                    .as_mut()
+                    .map_or_else(Vec::new, |display| display.windows())
+                    .into();
+                self.dirty.view = true;
+            }
+            Command::PinWindow(window) => {
+                self.pinned_window = window;
+                self.failed_window = None;
+                self.next_capture = now;
+            }
             Command::EmitEvent(name) => self.emit_event(&name, None, None, now),
             Command::TestEvent(rule) => self.test_event(rule, now),
             Command::Calibrate(request) => self.set_calibration(request, now),
@@ -1747,9 +1832,30 @@ impl Engine {
             || !self.has_consumers(self.preview_visible())
         {
             self.release_capture();
+            self.set_captured_window(None);
             self.error.clear();
             return;
         }
+        let window_screen = self
+            .settings
+            .room
+            .screen(&self.active)
+            .or_else(|| self.settings.room.screen(&self.settings.active))
+            .filter(|screen| {
+                screen.enabled
+                    && matches!(
+                        screen.image_source,
+                        Some(
+                            crate::model::ImageSource::ActiveWindow | crate::model::ImageSource::PinnedWindow
+                        )
+                    )
+            })
+            .cloned();
+        if let Some(screen) = window_screen {
+            self.capture_bound_window(&screen, now);
+            return;
+        }
+        self.set_captured_window(None);
         let room = &self.settings.room;
         let live_output = |screen: &crate::model::Screen| {
             let name = screen.physical_output()?;
@@ -1792,10 +1898,71 @@ impl Engine {
         self.capture_image(ImageInput::Display(output), now);
     }
 
+    fn set_captured_window(&mut self, title: Option<String>) {
+        if self.view.captured_window != title {
+            self.view.captured_window = title;
+            self.dirty.view = true;
+        }
+    }
+
+    fn capture_bound_window(&mut self, screen: &crate::model::Screen, now: f64) {
+        self.set_active(screen.key().to_owned());
+        let target = if screen.image_source == Some(crate::model::ImageSource::PinnedWindow) {
+            self.pinned_window.clone()
+        } else {
+            if now >= self.window_focus.next_scan {
+                self.window_focus.next_scan = now + WINDOW_SCAN_INTERVAL;
+                let active = self.display.as_mut().and_then(|backend| backend.active_window());
+                self.window_focus.observe(active, now);
+                if self.view.focused_window != self.window_focus.accepted {
+                    self.view.focused_window.clone_from(&self.window_focus.accepted);
+                    self.dirty.view = true;
+                }
+            }
+            self.window_focus.accepted.clone()
+        };
+        if let Some(target) = target
+            && !self
+                .failed_window
+                .is_some_and(|(key, until)| key == target.identity && now < until)
+        {
+            self.capture_image(ImageInput::Window(target.identity), now);
+            if self.error.is_empty() {
+                self.set_captured_window(Some(target.title));
+                return;
+            }
+            if self.error == "Waiting for a window frame"
+                && self
+                    .source
+                    .as_ref()
+                    .is_some_and(|source| now - source.started_at < 0.75)
+            {
+                self.set_captured_window(None);
+                return;
+            }
+            self.failed_window = Some((target.identity, now + 0.5));
+            self.release_capture();
+        }
+        self.set_captured_window(None);
+        let fallback = screen
+            .physical_output()
+            .and_then(|name| self.outputs.iter().find(|output| output.name == name))
+            .cloned();
+        if let Some(output) = fallback {
+            self.capture_image(ImageInput::Display(output), now);
+            if self.error.is_empty() {
+                "Window unavailable; using the bound monitor".clone_into(&mut self.error);
+            }
+        } else {
+            self.release_capture();
+            "Window unavailable; no monitor fallback is bound".clone_into(&mut self.error);
+        }
+    }
+
     fn capture_image(&mut self, input: ImageInput, now: f64) {
         if self.source.as_ref().is_none_or(|source| source.input != input) {
             self.release_capture();
-            self.source = Some(ScreenSource::new(input));
+            self.source = Some(ScreenSource::new(input, now));
             self.next_capture = 0.0;
         }
         if now < self.next_capture {
@@ -1812,12 +1979,13 @@ impl Engine {
             accents,
             &mut self.palette_generation,
         ) {
-            Ok(()) => {
+            Ok(true) => {
                 self.counters.captures += 1;
                 self.counters.capture_ms += source.capture_ms;
                 self.counters.sample_ms += source.sample_ms;
                 self.error.clear();
             }
+            Ok(false) => "Waiting for a window frame".clone_into(&mut self.error),
             Err(error) => self.error = error,
         }
     }
@@ -2396,5 +2564,34 @@ impl Engine {
         if self.running {
             self.devices.publish(HashMap::new());
         }
+    }
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::WindowFocus;
+    use crate::engine::backend;
+
+    #[test]
+    fn focus_ignores_transients_and_debounces_identity_changes() {
+        let make = |handle, title: &str| backend::WindowTarget {
+            identity: backend::WindowIdentity { handle, process: 42 },
+            title: title.into(),
+        };
+        let mut focus = WindowFocus::default();
+        focus.observe(Some(make(3, "Video")), 0.0);
+        assert!(focus.accepted.is_none());
+        focus.observe(Some(make(3, "Video (renamed)")), 0.25);
+        assert_eq!(
+            focus.accepted.as_ref().expect("accepted").title,
+            "Video (renamed)"
+        );
+        focus.observe(None, 0.3);
+        focus.observe(Some(make(4, "Brief focus")), 0.4);
+        focus.observe(None, 0.5);
+        assert_eq!(focus.accepted.as_ref().expect("retained").identity.handle, 3);
+        focus.observe(Some(make(4, "New focus")), 1.0);
+        focus.observe(Some(make(4, "New focus")), 1.3);
+        assert_eq!(focus.accepted.expect("accepted new window").identity.handle, 4);
     }
 }
