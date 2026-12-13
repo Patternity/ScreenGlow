@@ -332,10 +332,16 @@ pub struct EngineView {
     pub game: GameView,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ImageInput {
+    Display(Output),
+    Pattern(crate::calibration::Pattern),
+}
+
 /// Captured frames of the active output and their analyzed palette.
 #[derive(Debug)]
 struct ScreenSource {
-    output: Output,
+    input: ImageInput,
     current: Box<[u8]>,
     previous: Box<[u8]>,
     primed: bool,
@@ -349,9 +355,9 @@ struct ScreenSource {
 }
 
 impl ScreenSource {
-    fn new(output: Output) -> Self {
+    fn new(input: ImageInput) -> Self {
         Self {
-            output,
+            input,
             current: vec![0; CAPTURE_BYTES].into_boxed_slice(),
             previous: vec![0; CAPTURE_BYTES].into_boxed_slice(),
             primed: false,
@@ -369,14 +375,21 @@ impl ScreenSource {
     /// are gathered in the same pass only when `accents` is set (Color Vibrance in use).
     fn sample(
         &mut self,
-        display: &mut dyn DisplayBackend,
+        display: Option<&mut (dyn DisplayBackend + 'static)>,
+        now: f64,
         accents: bool,
         next_generation: &mut u64,
     ) -> Result<(), String> {
         let started = std::time::Instant::now();
-        display
-            .capture(&self.output, &mut self.current)
-            .map_err(|error| error.to_string())?;
+        match &self.input {
+            ImageInput::Display(output) => display
+                .ok_or("Screen capture is unavailable: no display backend")?
+                .capture(output, &mut self.current)
+                .map_err(|error| error.to_string())?,
+            ImageInput::Pattern(pattern) => {
+                pattern.render(now, CAPTURE_WIDTH, CAPTURE_HEIGHT, &mut self.current);
+            }
+        }
         self.capture_ms = started.elapsed().as_secs_f64() * 1000.0;
         let sampled = std::time::Instant::now();
         if !self.primed || self.current != self.previous {
@@ -1173,7 +1186,7 @@ impl Engine {
                 .room
                 .screens
                 .first()
-                .map_or_else(|| self.active.clone(), |screen| screen.output.clone());
+                .map_or_else(|| self.active.clone(), |screen| screen.key().to_owned());
         }
         self.active.clone()
     }
@@ -1348,7 +1361,12 @@ impl Engine {
             self.outputs
                 .iter()
                 .find(|output| output.contains(point))
-                .map(|output| output.name.clone())
+                .map(|output| {
+                    self.settings
+                        .room
+                        .screen_for_output(&output.name)
+                        .map_or_else(|| output.name.clone(), |screen| screen.key().to_owned())
+                })
         });
         if name != self.candidate {
             self.candidate.clone_from(&name);
@@ -1732,42 +1750,52 @@ impl Engine {
             self.error.clear();
             return;
         }
-        let matches_live_room_display = |output: &&Output| {
-            self.settings
-                .room
-                .screen(&output.name)
-                .is_some_and(|screen| screen.enabled)
+        let room = &self.settings.room;
+        let live_output = |screen: &crate::model::Screen| {
+            let name = screen.physical_output()?;
+            self.outputs.iter().find(|output| output.name == name)
         };
-        let Some(output) = self
-            .outputs
-            .iter()
-            .filter(matches_live_room_display)
-            .find(|output| output.name == self.active)
+        let selection = room
+            .screen(&self.active)
+            .or_else(|| room.screen(&self.settings.active));
+        if let Some(screen) = selection
+            && screen.enabled
+            && let Some(crate::model::ImageSource::CalibrationPattern { pattern }) = screen.image_source
+        {
+            let id = screen.key().to_owned();
+            self.set_active(id);
+            self.capture_image(ImageInput::Pattern(pattern), now);
+            return;
+        }
+        if selection.is_some_and(|screen| screen.enabled && screen.physical_output().is_none()) {
+            self.release_capture();
+            "Assign an image source to the selected display".clone_into(&mut self.error);
+            return;
+        }
+        let eligible = |screen: &&crate::model::Screen| screen.enabled && live_output(screen).is_some();
+        let screen = selection
+            .filter(eligible)
+            .or_else(|| room.screen(&self.settings.active).filter(eligible))
             .or_else(|| {
-                self.outputs
-                    .iter()
-                    .filter(matches_live_room_display)
-                    .find(|output| output.name == self.settings.active)
-            })
-            .or_else(|| {
-                let mut candidates = self.outputs.iter().filter(matches_live_room_display);
+                let mut candidates = room.screens.iter().filter(eligible);
                 let candidate = candidates.next()?;
                 candidates.next().is_none().then_some(candidate)
-            })
-            .cloned()
+            });
+        let Some((id, output)) =
+            screen.and_then(|screen| Some((screen.key().to_owned(), live_output(screen)?.clone())))
         else {
             self.release_capture();
             "Select a connected display placed in the room".clone_into(&mut self.error);
             return;
         };
-        self.set_active(output.name.clone());
-        let Some(display) = self.display.as_mut() else {
+        self.set_active(id);
+        self.capture_image(ImageInput::Display(output), now);
+    }
+
+    fn capture_image(&mut self, input: ImageInput, now: f64) {
+        if self.source.as_ref().is_none_or(|source| source.input != input) {
             self.release_capture();
-            "Screen capture is unavailable: no display backend".clone_into(&mut self.error);
-            return;
-        };
-        if self.source.as_ref().is_none_or(|source| source.output != output) {
-            self.source = Some(ScreenSource::new(output));
+            self.source = Some(ScreenSource::new(input));
             self.next_capture = 0.0;
         }
         if now < self.next_capture {
@@ -1778,7 +1806,12 @@ impl Engine {
             return;
         };
         let accents = self.settings.color_vibrance > 0.0;
-        match source.sample(display.as_mut(), accents, &mut self.palette_generation) {
+        match source.sample(
+            self.display.as_mut().map(Box::as_mut),
+            now,
+            accents,
+            &mut self.palette_generation,
+        ) {
             Ok(()) => {
                 self.counters.captures += 1;
                 self.counters.capture_ms += source.capture_ms;
@@ -1939,7 +1972,7 @@ impl Engine {
         let key = PlanKey {
             display: if matches!(source_kind, PlanSource::Native(_)) {
                 crate::game::associated_display(&settings.room, &settings.active)
-                    .map_or_else(String::new, |screen| screen.output.clone())
+                    .map_or_else(String::new, |screen| screen.key().to_owned())
             } else {
                 self.render_display()
             },

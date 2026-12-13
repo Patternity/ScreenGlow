@@ -136,7 +136,7 @@ pub(crate) fn seed(settings: &mut Settings, outputs: &[Output]) {
         if screen.aspect == 0.0 {
             screen.aspect = outputs
                 .iter()
-                .find(|output| output.name == screen.output)
+                .find(|output| Some(output.name.as_str()) == screen.physical_output())
                 .map_or(16.0 / 9.0, Output::aspect);
         }
     }

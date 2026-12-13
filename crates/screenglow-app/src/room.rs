@@ -298,7 +298,7 @@ fn ensure_listener(room: &mut Room, preferred: &str) {
     if room.listener.is_none() {
         let basis = resolve_listener(room, preferred);
         let display = screenglow_core::game::associated_display(room, preferred)
-            .map_or_else(String::new, |screen| screen.output.clone());
+            .map_or_else(String::new, |screen| screen.key().to_owned());
         let [x, y, z] = basis.origin;
         room.listener = Some(screenglow_core::model::Listener {
             x,
@@ -495,8 +495,8 @@ fn draw_screens(painter: &egui::Painter, geometry: &Geometry, view: &PlanView<'_
     let font = FontId::proportional(13.0);
     for screen in &view.room.screens {
         let (center, half, forward) = screen_line(geometry, screen);
-        let selected = view.selection.as_ref() == Some(&Selection::Screen(screen.output.clone()));
-        let active = screen.output == view.active;
+        let selected = view.selection.as_ref() == Some(&Selection::Screen(screen.key().to_owned()));
+        let active = screen.key() == view.active;
         let color = if active { theme::ACCENT } else { theme::MUTED };
         // Body: the back is dark, the front face is a bright line on the facing side.
         let body = Stroke::new(if selected { 9.0 } else { 7.0 }, Color32::from_rgb(52, 60, 72));
@@ -525,8 +525,8 @@ fn draw_screens(painter: &egui::Painter, geometry: &Geometry, view: &PlanView<'_
         ));
         let title = view
             .titles
-            .get(&screen.output)
-            .map_or_else(|| screen.output.clone(), Clone::clone);
+            .get(screen.key())
+            .map_or_else(|| screen.key().to_owned(), Clone::clone);
         label(
             painter,
             center - forward * 24.0,
@@ -845,7 +845,7 @@ pub(crate) fn move_item(room: &mut Room, item: &Selection, x: f64, y: f64) -> bo
         Selection::Screen(output) => room
             .screens
             .iter_mut()
-            .find(|screen| screen.output == *output)
+            .find(|screen| screen.key() == output)
             .map(|screen| (&mut screen.x, &mut screen.y)),
         Selection::Light(id) => room
             .lights
@@ -873,7 +873,7 @@ fn rotate_item(room: &mut Room, item: &Selection, geometry: &Geometry, pointer: 
     match item {
         Selection::Listener => false,
         Selection::Screen(output) => {
-            let Some(screen) = room.screens.iter_mut().find(|screen| screen.output == *output) else {
+            let Some(screen) = room.screens.iter_mut().find(|screen| screen.key() == output) else {
                 return false;
             };
             let delta = pointer - geometry.point(screen.x, screen.y);
@@ -925,7 +925,7 @@ fn pick(geometry: &Geometry, view: &PlanView<'_>, pointer: Pos2) -> Option<Selec
         let along = offset.dot(direction).clamp(-length, length);
         let distance = (offset - direction * along).length();
         if distance <= 14.0 {
-            consider(distance + 4.0, Selection::Screen(screen.output.clone()));
+            consider(distance + 4.0, Selection::Screen(screen.key().to_owned()));
         }
     }
     best.map(|(_, item)| item)

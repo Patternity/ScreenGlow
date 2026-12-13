@@ -128,12 +128,12 @@ impl ScreenGlowApp {
         }
         for screen in &self.settings.room.screens {
             let title = titles
-                .get(&screen.output)
+                .get(screen.key())
                 .cloned()
-                .unwrap_or_else(|| screen.output.clone());
+                .unwrap_or_else(|| screen.key().to_owned());
             let active = self
                 .active_screen()
-                .is_some_and(|active| active.output == screen.output);
+                .is_some_and(|active| active.key() == screen.key());
             let text = format!(
                 "{}{}",
                 shorten(&title, 34),
@@ -144,7 +144,7 @@ impl ScreenGlowApp {
                 .on_hover_text(&title)
                 .clicked()
             {
-                select = Some(Selection::Screen(screen.output.clone()));
+                select = Some(Selection::Screen(screen.key().to_owned()));
             }
         }
         widgets::section(ui, "Lights");
@@ -188,7 +188,7 @@ impl ScreenGlowApp {
             .room
             .screens
             .iter()
-            .position(|screen| screen.output == output)
+            .position(|screen| screen.key() == output)
         else {
             self.selection = None;
             return;
@@ -203,7 +203,9 @@ impl ScreenGlowApp {
             .outputs
             .iter()
             .enumerate()
-            .find(|(_, candidate)| candidate.name == output)
+            .find(|(_, candidate)| {
+                Some(candidate.name.as_str()) == self.settings.room.screens[index].physical_output()
+            })
             .map(|(index, found)| (index, found.clone()));
         ui.horizontal(|ui| {
             widgets::truncated(ui, RichText::new(&title).size(17.0).strong().color(theme::ACCENT));
@@ -311,14 +313,12 @@ impl ScreenGlowApp {
             ui,
             "The bright edge on the plan is the front of the display; the arrow points into the room.",
         );
-        let connected = system.is_some();
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
-            if connected
-                && ui
-                    .button("Light from this display")
-                    .on_hover_text("Capture this display (Manual display mode)")
-                    .clicked()
+            if ui
+                .button("Select this room display")
+                .on_hover_text("Use this room display and its assigned image source")
+                .clicked()
             {
                 self.settings.mode = DisplayMode::Manual;
                 output.clone_into(&mut self.settings.active);
@@ -349,9 +349,7 @@ impl ScreenGlowApp {
                         ),
                     );
                 }
-                if !connected {
-                    self.rebind_display(ui, index, output);
-                }
+                self.rebind_display(ui, index, output);
             });
         if changed {
             self.changed();
@@ -360,25 +358,58 @@ impl ScreenGlowApp {
 
     /// Binds a display placed for another machine to a connected output, keeping geometry.
     fn rebind_display(&mut self, ui: &mut Ui, index: usize, output: &str) {
-        let mut selected = None;
-        let titles = self.titles();
+        use screenglow_core::{calibration::Pattern, model::ImageSource};
+
+        let screen = &self.settings.room.screens[index];
+        let mut binding = screen.image_source.clone().or_else(|| {
+            screen
+                .physical_output()
+                .map(|output| ImageSource::PhysicalDisplay {
+                    output: output.to_owned(),
+                })
+        });
+        let old = binding.clone();
+        let label = match &binding {
+            Some(ImageSource::PhysicalDisplay { output }) => format!("Monitor · {output}"),
+            Some(ImageSource::CalibrationPattern { pattern }) => format!("Pattern · {}", pattern.name()),
+            Some(ImageSource::ActiveWindow) => "Active window".into(),
+            Some(ImageSource::PinnedWindow) => "Pinned window".into(),
+            None => "No image source".into(),
+        };
         egui::ComboBox::from_id_salt("rebind-display")
-            .selected_text("Bind to a connected display")
+            .selected_text(label)
             .width(240.0)
             .show_ui(ui, |ui| {
+                ui.selectable_value(&mut binding, None, "No image source");
                 for candidate in &self.view.outputs {
-                    if self.settings.room.screen(&candidate.name).is_none() {
-                        let title = titles.get(&candidate.name).cloned().unwrap_or_default();
-                        ui.selectable_value(&mut selected, Some(candidate.name.clone()), shorten(&title, 36));
-                    }
+                    ui.selectable_value(
+                        &mut binding,
+                        Some(ImageSource::PhysicalDisplay {
+                            output: candidate.name.clone(),
+                        }),
+                        candidate.label(),
+                    );
+                }
+                ui.separator();
+                for pattern in Pattern::ALL {
+                    ui.selectable_value(
+                        &mut binding,
+                        Some(ImageSource::CalibrationPattern { pattern }),
+                        pattern.name(),
+                    );
                 }
             });
-        if let Some(selected) = selected {
-            self.settings.room.screens[index].output.clone_from(&selected);
-            if self.settings.active == output {
-                self.settings.active.clone_from(&selected);
+        if binding != old {
+            let screen = &mut self.settings.room.screens[index];
+            if screen.id.is_empty() {
+                output.clone_into(&mut screen.id);
             }
-            self.selection = Some(Selection::Screen(selected));
+            if let Some(ImageSource::PhysicalDisplay { output }) = binding {
+                screen.bind_output(output);
+            } else {
+                screen.image_source = binding;
+            }
+            self.selection = Some(Selection::Screen(output.to_owned()));
             self.changed();
         }
     }

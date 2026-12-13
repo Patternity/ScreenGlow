@@ -188,7 +188,7 @@ impl ScreenGlowApp {
                             &display.name
                         };
                         changed |= ui
-                            .selectable_value(&mut listener.display, display.output.clone(), name)
+                            .selectable_value(&mut listener.display, display.key().to_owned(), name)
                             .changed();
                     }
                 });

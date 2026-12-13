@@ -221,23 +221,15 @@ impl ScreenGlowApp {
             .selected_text(shorten(&selected, 30))
             .width(220.0)
             .show_ui(ui, |ui| {
-                for (index, output) in self.view.outputs.iter().enumerate() {
-                    let title = titles
-                        .get(&output.name)
-                        .cloned()
-                        .unwrap_or_else(|| crate::names::output_title(output, index));
-                    let text = format!(
-                        "{} · {}",
-                        shorten(&title, 30),
-                        crate::names::output_details(output)
-                    );
+                for screen in &self.settings.room.screens {
+                    let id = screen.key();
+                    let title = titles.get(id).map_or(id, String::as_str);
                     if ui
-                        .selectable_label(self.settings.active == output.name, text)
-                        .on_hover_text(&output.name)
+                        .selectable_label(self.settings.active == id, shorten(title, 44))
                         .clicked()
-                        && self.settings.active != output.name
+                        && self.settings.active != id
                     {
-                        self.settings.active.clone_from(&output.name);
+                        id.clone_into(&mut self.settings.active);
                         changed = true;
                     }
                 }

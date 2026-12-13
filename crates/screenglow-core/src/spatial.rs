@@ -1238,7 +1238,11 @@ impl Signature {
                 .iter()
                 .cloned()
                 .map(|mut screen| {
+                    screen.id = screen.key().to_owned();
                     screen.name.clear();
+                    screen.output.clear();
+                    screen.image_source = None;
+                    screen.enabled = true;
                     screen
                 })
                 .collect(),
@@ -1327,9 +1331,26 @@ impl SpatialCache {
                 "spatial signature changed"
             );
         }
-        self.signature = Some(signature);
-        self.stats.retired += self.plans.len() as u64;
-        self.plans.clear();
+        let before = self.plans.len();
+        if let Some(previous) = &mut self.signature {
+            let old_screens = std::mem::take(&mut previous.screens);
+            let mut signature = signature;
+            let new_screens = std::mem::take(&mut signature.screens);
+            if previous == &signature {
+                self.plans.retain(|(key, _)| {
+                    old_screens.iter().find(|screen| screen.key() == key.display)
+                        == new_screens.iter().find(|screen| screen.key() == key.display)
+                });
+            } else {
+                self.plans.clear();
+            }
+            signature.screens = new_screens;
+            self.signature = Some(signature);
+        } else {
+            self.plans.clear();
+            self.signature = Some(signature);
+        }
+        self.stats.retired += (before - self.plans.len()) as u64;
         true
     }
 

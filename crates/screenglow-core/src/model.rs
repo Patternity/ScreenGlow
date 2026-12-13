@@ -286,8 +286,28 @@ impl fmt::Display for DeviceId {
 }
 
 /// A display placed in the room plan.
+/// Independent binding for a room display. Window handles are never serialized.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ImageSource {
+    /// A named physical desktop output.
+    PhysicalDisplay { output: String },
+    /// The latest eligible foreground window.
+    ActiveWindow,
+    /// The window pinned in the current process.
+    PinnedWindow,
+    /// A generated calibration image.
+    CalibrationPattern { pattern: crate::calibration::Pattern },
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Screen {
+    /// Stable room identity, independent of the platform output.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    /// Current image binding. No binding means the geometry remains in the room without input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_source: Option<ImageSource>,
     /// Operating-system output name, such as `DP-2`; the stable binding key.
     pub output: String,
     /// Excludes this display from image lighting when disabled.
@@ -317,6 +337,8 @@ impl Screen {
     /// Creates a screen with the reference defaults (no rotation, floor height, 16:9).
     pub fn new(output: impl Into<String>, x: f64, y: f64, width: f64) -> Self {
         Self {
+            id: String::new(),
+            image_source: None,
             output: output.into(),
             enabled: true,
             name: String::new(),
@@ -327,6 +349,36 @@ impl Screen {
             z: 0.0,
             aspect: 16.0 / 9.0,
         }
+    }
+
+    /// Spatial key. Unmigrated in-memory fixtures retain the legacy key.
+    pub fn key(&self) -> &str {
+        if self.id.is_empty() {
+            &self.output
+        } else {
+            &self.id
+        }
+    }
+
+    /// The physical output used by this binding or by its window fallback.
+    pub fn physical_output(&self) -> Option<&str> {
+        match &self.image_source {
+            Some(ImageSource::PhysicalDisplay { output }) => Some(output),
+            Some(ImageSource::ActiveWindow | ImageSource::PinnedWindow) if !self.output.is_empty() => {
+                Some(&self.output)
+            }
+            None if self.id.is_empty() && !self.output.is_empty() => Some(&self.output),
+            _ => None,
+        }
+    }
+
+    /// Changes the capture binding and leaves the spatial identity untouched.
+    pub fn bind_output(&mut self, output: String) {
+        if self.id.is_empty() {
+            self.id.clone_from(&self.output);
+        }
+        self.output.clone_from(&output);
+        self.image_source = Some(ImageSource::PhysicalDisplay { output });
     }
 
     /// The image height in room units; a missing aspect assumes 16:9.
@@ -656,7 +708,7 @@ impl Listener {
             z: screen.z,
             yaw: screen.rotation,
             face_display: true,
-            display: screen.output.clone(),
+            display: screen.key().to_owned(),
         }
     }
 }
@@ -726,9 +778,16 @@ impl Default for GameSettings {
 }
 
 impl Room {
-    /// The screen bound to an output name, if it is placed in the room.
+    /// Finds the first enabled room display bound to this live output.
+    pub fn screen_for_output(&self, output: &str) -> Option<&Screen> {
+        self.screens
+            .iter()
+            .find(|screen| screen.enabled && screen.physical_output() == Some(output))
+    }
+
+    /// Looks up a room display by its spatial key.
     pub fn screen(&self, output: &str) -> Option<&Screen> {
-        self.screens.iter().find(|screen| screen.output == output)
+        self.screens.iter().find(|screen| screen.key() == output)
     }
 }
 

@@ -188,9 +188,12 @@ fn test_cache_survives_color_and_uses_separate_display_bakes() {
         cache.get_mut(&key("A")).map(|plan| plan.generation()),
         Some(first.generation())
     );
+    settings.room.screens[1].bind_output("different-monitor".into());
+    assert!(!cache.invalidate_if_changed(&settings, &counts));
     settings.room.screens[1].rotation = 45.0;
     assert!(cache.invalidate_if_changed(&settings, &counts));
-    assert!(cache.is_empty());
+    assert!(cache.contains(&key("A")));
+    assert!(!cache.contains(&key("B")));
 }
 
 #[test]

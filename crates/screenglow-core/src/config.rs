@@ -21,7 +21,7 @@ use thiserror::Error;
 use crate::model::Settings;
 
 /// Version of the Rust configuration document written by this build.
-pub const FORMAT_VERSION: u64 = 2;
+pub const FORMAT_VERSION: u64 = 3;
 /// The oldest Rust configuration version this build migrates.
 pub const OLDEST_VERSION: u64 = 1;
 
@@ -170,6 +170,29 @@ pub fn migrate(settings: &mut Settings, from: Option<u64>) {
     if from.is_none_or(|version| version < 2) {
         settings.projection = crate::model::ProjectionModel::Physical;
     }
+    if from.is_none_or(|version| version < 3) {
+        for screen in &mut settings.room.screens {
+            if screen.id.is_empty() && !screen.output.is_empty() {
+                screen.bind_output(screen.output.clone());
+            }
+        }
+    }
+}
+
+fn valid_screens(
+    screens: &[crate::model::Screen],
+    position: impl Fn(f64) -> bool + Copy,
+    dimension: impl Fn(f64) -> bool,
+) -> bool {
+    let mut display_ids = std::collections::HashSet::new();
+    !screens.iter().any(|screen| {
+        !display_ids.insert(screen.key())
+            || ![screen.x, screen.y, screen.z, screen.rotation]
+                .into_iter()
+                .all(position)
+            || !dimension(screen.width)
+            || (screen.aspect != 0.0 && !dimension(screen.aspect))
+    })
 }
 
 fn validate(settings: &Settings, path: &Path) -> Result<(), ConfigError> {
@@ -230,14 +253,8 @@ fn validate(settings: &Settings, path: &Path) -> Result<(), ConfigError> {
     {
         return Err(invalid("invalid color or notification settings"));
     }
-    if settings.room.screens.iter().any(|screen| {
-        ![screen.x, screen.y, screen.z, screen.rotation]
-            .into_iter()
-            .all(position)
-            || !dimension(screen.width)
-            || (screen.aspect != 0.0 && !dimension(screen.aspect))
-    }) {
-        return Err(invalid("invalid screen geometry"));
+    if !valid_screens(&settings.room.screens, position, dimension) {
+        return Err(invalid("invalid screen geometry or duplicate display key"));
     }
     let mut ids = std::collections::HashSet::new();
     let mut devices = std::collections::HashSet::new();
@@ -491,6 +508,32 @@ mod tests {
         let root = std::env::temp_dir().join(format!("screenglow-config-test-{name}-{}", std::process::id()));
         let _removed = fs::remove_dir_all(&root);
         root
+    }
+
+    #[test]
+    fn version_two_display_binding_preserves_spatial_identity_and_geometry() {
+        let path = Path::new("config.json");
+        let text = r#"{"format_version":2,"active":"DP-2","room":{"screens":[
+          {"output":"DP-2","name":"Office","x":2.0,"y":1.0,"z":0.4,"width":0.8,"rotation":90.0}
+        ],"listener":{"x":2.5,"y":3.0,"z":0.5,"display":"DP-2"}}}"#;
+        let (mut settings, version) = parse_versioned(text, path).expect("v2 settings migrate");
+        assert_eq!(version, Some(2));
+        let screen = &mut settings.room.screens[0];
+        let key = screen.key().to_owned();
+        assert_eq!(screen.physical_output(), Some("DP-2"));
+        screen.bind_output("HDMI-1".into());
+        assert_eq!(screen.key(), key);
+        assert_eq!(screen.physical_output(), Some("HDMI-1"));
+        assert_eq!(
+            (screen.x, screen.y, screen.z, screen.width, screen.rotation),
+            (2.0, 1.0, 0.4, 0.8, 90.0)
+        );
+        assert_eq!(settings.active, key);
+        assert_eq!(settings.room.listener.as_ref().expect("listener").display, key);
+        let saved = encode(&settings);
+        let (reloaded, next_version) = parse_versioned(&saved, path).expect("v3 round trips");
+        assert_eq!(next_version, Some(FORMAT_VERSION));
+        assert_eq!(settings, reloaded);
     }
 
     #[test]

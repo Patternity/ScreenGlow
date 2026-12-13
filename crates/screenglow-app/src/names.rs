@@ -49,24 +49,24 @@ pub(crate) fn display_title(screen: &Screen, screens: &[Screen], outputs: &[Outp
     if let Some((index, output)) = outputs
         .iter()
         .enumerate()
-        .find(|(_, output)| output.name == screen.output)
+        .find(|(_, output)| Some(output.name.as_str()) == screen.physical_output())
     {
         return output_title(output, index);
     }
     let index = screens
         .iter()
-        .position(|candidate| candidate.output == screen.output)
+        .position(|candidate| candidate.key() == screen.key())
         .unwrap_or(0);
-    if looks_like_system_id(&screen.output) || screen.output.is_empty() {
+    if looks_like_system_id(screen.key()) || screen.output.is_empty() {
         format!("Display {}", index + 1)
     } else {
-        screen.output.clone()
+        screen.key().to_owned()
     }
 }
 
 /// The friendly title of an output name, whether or not it is placed in the room.
 pub(crate) fn output_name_title(name: &str, screens: &[Screen], outputs: &[Output]) -> String {
-    if let Some(screen) = screens.iter().find(|screen| screen.output == name) {
+    if let Some(screen) = screens.iter().find(|screen| screen.key() == name) {
         return display_title(screen, screens, outputs);
     }
     outputs

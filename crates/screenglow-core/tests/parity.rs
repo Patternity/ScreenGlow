@@ -822,7 +822,16 @@ fn legacy_configuration_migrates_like_reference() {
     let mut encoded: Value =
         serde_json::from_str(&screenglow_core::config::encode(&settings)).expect("encoded JSON");
     let object = encoded.as_object_mut().expect("object");
-    assert_eq!(object.remove("format_version"), Some(Value::from(2)));
+    assert_eq!(object.remove("format_version"), Some(Value::from(3)));
+    for screen in object["room"]["screens"].as_array_mut().expect("screens") {
+        let screen = screen.as_object_mut().expect("screen");
+        let output = screen["output"].clone();
+        assert_eq!(screen.remove("id"), Some(output.clone()));
+        assert_eq!(
+            screen.remove("image_source"),
+            Some(serde_json::json!({"kind": "physical_display", "output": output}))
+        );
+    }
     // Format 2 additions, checked at their migrated values, are not part of the reference.
     assert_eq!(object.remove("projection"), Some(Value::from("Physical")));
     // SDR color enhancement controls default to zero (the natural colors).

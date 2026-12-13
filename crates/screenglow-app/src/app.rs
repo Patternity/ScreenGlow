@@ -458,7 +458,7 @@ impl ScreenGlowApp {
             .collect();
         for screen in screens {
             titles.insert(
-                screen.output.clone(),
+                screen.key().to_owned(),
                 display_title(screen, screens, &self.view.outputs),
             );
         }
@@ -517,7 +517,7 @@ impl ScreenGlowApp {
             .is_some_and(|(revision, id, output, cached_bands, cached_count)| {
                 *revision == self.revision
                     && id == &light.id
-                    && output == &screen.output
+                    && output == screen.key()
                     && *cached_bands == bands
                     && *cached_count == count
             })
@@ -528,7 +528,7 @@ impl ScreenGlowApp {
         let key = (
             self.revision,
             light.id.clone(),
-            screen.output.clone(),
+            screen.key().to_owned(),
             bands,
             count,
         );
@@ -644,17 +644,32 @@ impl ScreenGlowApp {
     }
 
     pub(crate) fn add_display(&mut self, name: &str) {
-        let screen = default_screen(
+        let mut screen = default_screen(
             &self.settings,
             &self.view.outputs,
             name,
             self.settings.room.screens.len(),
         );
+        screen.id = new_id();
+        screen.bind_output(name.to_owned());
+        self.insert_display(screen);
+    }
+
+    fn add_virtual_display(&mut self) {
+        let index = self.settings.room.screens.len();
+        let mut screen = default_screen(&self.settings, &[], "", index);
+        screen.id = new_id();
+        screen.name = format!("Virtual display {}", index + 1);
+        self.insert_display(screen);
+    }
+
+    fn insert_display(&mut self, screen: Screen) {
+        let id = screen.key().to_owned();
         self.settings.room.screens.push(screen);
         if self.settings.active.is_empty() {
-            name.clone_into(&mut self.settings.active);
+            self.settings.active.clone_from(&id);
         }
-        self.selection = Some(Selection::Screen(name.to_owned()));
+        self.selection = Some(Selection::Screen(id));
         self.tab = Tab::Room;
         self.changed();
     }
@@ -767,20 +782,7 @@ impl ScreenGlowApp {
             {
                 self.hide_to_tray(ui.ctx());
             }
-            ui.menu_button(RichText::new("+ Add").strong(), |ui| {
-                if ui.button("Display…").clicked() {
-                    self.dialog = Some(Dialog::AddDisplay { choice: 0 });
-                    ui.close();
-                }
-                if ui.button("Light…").clicked() {
-                    self.dialog = Some(Dialog::AddLight);
-                    ui.close();
-                }
-                if ui.button("Virtual light source").clicked() {
-                    self.add_virtual();
-                    ui.close();
-                }
-            });
+            self.add_menu(ui);
             if let Some(calibration) = self.view.calibration {
                 let text = format!("Calibrating: {}", calibration.pattern.name());
                 if ui
@@ -794,6 +796,27 @@ impl ScreenGlowApp {
                 if ui.button("Finish").clicked() {
                     self.send(Command::Calibrate(None));
                 }
+            }
+        });
+    }
+
+    fn add_menu(&mut self, ui: &mut Ui) {
+        ui.menu_button(RichText::new("+ Add").strong(), |ui| {
+            if ui.button("Display…").clicked() {
+                self.dialog = Some(Dialog::AddDisplay { choice: 0 });
+                ui.close();
+            }
+            if ui.button("Virtual display").clicked() {
+                self.add_virtual_display();
+                ui.close();
+            }
+            if ui.button("Light…").clicked() {
+                self.dialog = Some(Dialog::AddLight);
+                ui.close();
+            }
+            if ui.button("Virtual light source").clicked() {
+                self.add_virtual();
+                ui.close();
             }
         });
     }
@@ -976,7 +999,7 @@ impl ScreenGlowApp {
         let titles = self.titles();
         let active = self
             .active_screen()
-            .map_or_else(|| self.view.active.clone(), |screen| screen.output.clone());
+            .map_or_else(|| self.view.active.clone(), |screen| screen.key().to_owned());
         let mapping = (!native
             && !self.mapping.mapping.is_empty()
             && self.selected_light().is_some_and(Light::is_physical))
@@ -1168,7 +1191,7 @@ impl ScreenGlowApp {
                     .room
                     .screens
                     .iter_mut()
-                    .find(|screen| &screen.output == id)
+                    .find(|screen| screen.key() == id)
                 {
                     screen.enabled = enabled;
                 }
@@ -1266,7 +1289,14 @@ impl ScreenGlowApp {
             .outputs
             .iter()
             .enumerate()
-            .filter(|(_, output)| self.settings.room.screen(&output.name).is_none())
+            .filter(|(_, output)| {
+                !self
+                    .settings
+                    .room
+                    .screens
+                    .iter()
+                    .any(|screen| screen.physical_output() == Some(&output.name))
+            })
             .map(|(index, output)| {
                 (
                     output.name.clone(),
@@ -1425,14 +1455,14 @@ fn remove_room_object(settings: &mut Settings, selection: &Selection) {
 
     match selection {
         Selection::Screen(id) => {
-            settings.room.screens.retain(|screen| &screen.output != id);
+            settings.room.screens.retain(|screen| screen.key() != id);
             if &settings.active == id {
                 settings.active = settings
                     .room
                     .screens
                     .iter()
                     .find(|screen| screen.enabled)
-                    .map_or_else(String::new, |screen| screen.output.clone());
+                    .map_or_else(String::new, |screen| screen.key().to_owned());
             }
             if let Some(listener) = settings.room.listener.as_mut()
                 && &listener.display == id

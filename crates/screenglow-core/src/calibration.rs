@@ -26,7 +26,7 @@ const MARKER_PERIOD: f64 = 8.0;
 const PRIMARY_PERIOD: f64 = 2.0;
 
 /// A calibration test image.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Pattern {
     /// Six horizontal bands: red, yellow, green, cyan, blue, magenta from the top.
     HorizontalBands,
