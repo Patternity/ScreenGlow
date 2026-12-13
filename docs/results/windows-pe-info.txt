@@ -1,0 +1,4 @@
+screenglow.exe: subsystem=2 (WINDOWS_GUI), 9676288 bytes
+  imports: advapi32.dll, api-ms-win-core-synch-l1-2-0.dll, api-ms-win-core-winrt-l1-1-0.dll, bcryptprimitives.dll, combase.dll, d3d11.dll, d3dcompiler_47.dll, dwmapi.dll, dxgi.dll, GDI32.dll, imm32.dll, KERNEL32.dll, ntdll.dll, ole32.dll, oleaut32.dll, OPENGL32.dll, propsys.dll, psapi.dll, shell32.dll, user32.dll, uxtheme.dll
+screenglow-cli.exe: subsystem=3 (WINDOWS_CUI), 9676288 bytes
+  imports: advapi32.dll, api-ms-win-core-synch-l1-2-0.dll, api-ms-win-core-winrt-l1-1-0.dll, bcryptprimitives.dll, combase.dll, d3d11.dll, d3dcompiler_47.dll, dwmapi.dll, dxgi.dll, GDI32.dll, imm32.dll, KERNEL32.dll, ntdll.dll, ole32.dll, oleaut32.dll, OPENGL32.dll, propsys.dll, psapi.dll, shell32.dll, user32.dll, uxtheme.dll

@@ -1,0 +1,155 @@
+# ScreenGlow (Rust)
+
+See [Windows handoff](WINDOWS_HANDOFF.md) and [Windows port report](WINDOWS_PORT_REPORT.md) for the MSVC build, Proton checks and pending native validation.
+
+**Stage 2026-12-13:** live **Color vibrance** (Selective Accents) and **Shadow depth**
+controls (0 % keeps the previous colors exactly), a capture-size study (128×72 stays) and
+minimize to the system tray. See [COLOR_ENHANCEMENT_REPORT.md](COLOR_ENHANCEMENT_REPORT.md).
+
+**Stage 2026-12-12:** the Physical Display projection (rows follow height, never plan
+distance), a redesigned room editor with Light Mapping and a side view, Calibration Mode, a
+new Glow Events editor with a Range Slider and Test Event, the system clipboard, a console-free
+Windows GUI with a separate `screenglow-cli`, friendly display names and rotating logs. See
+[SPATIAL_PROJECTION.md](SPATIAL_PROJECTION.md), [UX_REDESIGN_REPORT.md](UX_REDESIGN_REPORT.md)
+and [USER_ACCEPTANCE_CHECKLIST.md](USER_ACCEPTANCE_CHECKLIST.md).
+
+**Light as an Event.** ScreenGlow is an open-source spatial lighting engine that turns the
+screen, playback audio and events into physical light. The room is a programmable light
+display of arbitrary geometry and resolution, driven by affordable hardware such as
+LunaLight/SurpLife BLE lamps, without gateways, cloud services or vendor ecosystems.
+
+This repository is the native Rust implementation. The Python application at
+`/home/lexx/workspace/tests/ScreenGlow` is the behavioral reference; it is not needed to
+build or run this one.
+
+- Cheap hardware. Smart software.
+- Configure the room, not the scenarios.
+
+## Status
+
+| Area | State |
+| --- | --- |
+| Portable core (geometry, sampling, Physical/cone/directional projection, Spatial Baking, color enhancement, compositor, events, calibration patterns, audio math, SurpLife encoder) | Complete; the reference models match all 53 golden vectors; the Physical model has its own semantic tests |
+| Engine (independent capture, audio, composition, status and preview rates) | Complete; tested with fake backends |
+| Latest-state device scheduler | Tested with emulated devices and at up to 20 writes/s on one LunaLight |
+| BlueZ transport (pure-Rust D-Bus) | Discovery, GATT setup, segmented writes, reconnect and release verified on one LunaLight |
+| X11 capture (RandR + XRender) | Complete; byte-identical to the reference C helper on this desktop |
+| PipeWire playback monitor | Playback monitor verified on a live PipeWire sink |
+| Desktop UI (egui) | Redesigned 2026-12-12; exercised on private Xvfb with emulated lights (screenshots in `docs/screenshots/`) |
+| System tray | Linux StatusNotifierItem (`ksni`) verified on the session bus and the user's GNOME; Windows `tray-icon` cross-compiled, not yet run natively |
+
+See [Linux hardware verification](HARDWARE_VERIFICATION.md) for measurements and pending optical checks.
+
+## Game Integration
+
+Open **Settings → Game Integration** to enable the experimental SGLP v1 listener. Choose **Screen Capture**, **Native Game Lighting**, or **Automatic**, and set the **Listener Anchor** on the room plan. Automatic retains a fresh native producer and returns to the configured base when its field expires or it disconnects. Game events have separate permissions.
+
+Use **Permissions and credentials** to approve applications, pair a trusted local sender, disconnect a session, or rotate the credential. The embedded listener is off by default and binds only to IPv4 loopback. A TCP port probe does not establish server identity. ScreenGlow does not automatically transfer credentials or launch a provider.
+
+See the [isolated demo room](docs/sglp-demo/README.md), [integration report](SGLP_INTEGRATION_REPORT.md), and [acceptance checklist](SGLP_USER_ACCEPTANCE_CHECKLIST.md).
+
+
+## Requirements (Linux)
+
+- An X11 session (`DISPLAY` set; Wayland sessions are refused, as in the reference).
+- OpenGL (Mesa or a vendor driver), libX11/libXcursor/libXrandr/libXi and libxkbcommon at
+  run time (loaded dynamically by winit; no development headers are needed to build).
+- BlueZ on the system bus for BLE lamps (optional: `--no-bluetooth`).
+- For the tray icon: a StatusNotifier host (KDE, XFCE, Cinnamon; GNOME with the
+  AppIndicator extension, shipped by Ubuntu). Without one the window minimizes normally.
+- `pw-metadata`, `pw-record` (package `pipewire-bin`) and `stdbuf` for audio effects.
+- Rust 1.95+ to build.
+
+No Python, GTK, libdbus or libpipewire development packages are required.
+
+## Build and run
+
+```sh
+cargo build --release
+./target/release/screenglow                # opens the room editor
+./target/release/screenglow --metrics      # also logs capture/composition/CPU/RSS/link stats
+./target/release/screenglow-cli --headless --start --seconds 5 --no-bluetooth --metrics
+```
+
+`screenglow` and `screenglow-cli` share the code and options. On Windows `screenglow.exe` is a
+GUI-subsystem program (no console window) and `screenglow-cli.exe` a console program for
+terminals, headless runs and exit codes. Logs go to stderr and to a rotating file
+(`$XDG_STATE_HOME/screenglow-rs/logs/screenglow.log`, or `%LOCALAPPDATA%\screenglow-rs\logs`
+on Windows; 2 MiB, two old files kept). Prebuilt binaries: `dist/linux-x86_64/` and
+`dist/windows-x86_64.zip` with SHA-256 files.
+
+| Option | Meaning |
+| --- | --- |
+| `--start` | Start lighting immediately |
+| `--tray` | Start hidden in the system tray (if the desktop has one) |
+| `--seconds <S>` | Close after S seconds |
+| `--metrics` | Log metrics every 2 s (stderr) |
+| `--config-root <DIR>` | Use `<DIR>` instead of `$XDG_CONFIG_HOME` |
+| `--import-python-config` | Re-import the Python `room.json` (never modified) |
+| `--no-bluetooth` | Do not touch the system Bluetooth stack |
+| `--headless` | Run the engine and devices without a window |
+| `--save` | With `--headless`, save the configuration on exit |
+
+SIGINT and SIGTERM close the window cleanly: settings are saved, capture and audio stop,
+and every device link is disconnected before exit. Stop leaves the last color on a lamp; it
+does not power lamps off.
+
+With **Settings → Window → Minimize to the system tray** (on by default) minimizing hides
+the window to the tray; the icon shows or hides it, and its menu starts or stops lighting and
+quits. **Close button hides to the tray** (off by default) makes the close button hide too.
+Lighting keeps running while the window is hidden.
+
+## Configuration
+
+The Rust build keeps its own file, `${XDG_CONFIG_HOME:-~/.config}/screenglow-rs/config.json`
+(`%LOCALAPPDATA%\screenglow-rs\config.json` on Windows). On first start, if that file
+does not exist, the Python `${XDG_CONFIG_HOME:-~/.config}/screenglow/room.json` is imported
+read-only: legacy `address`/`transport` fields become typed `device` objects. Both versions can
+be installed side by side without overwriting each other. The Rust document is the reference
+JSON layout plus `"format_version": 2` (format 1 files are migrated explicitly and the original
+is kept as `config.v1.json`; see [SPATIAL_PROJECTION.md](SPATIAL_PROJECTION.md)); saves are atomic (temporary file + rename) and
+debounced by 350 ms. Invalid documents are preserved as `config.json.invalid` or a numbered
+backup. Unsupported versions remain in place and block writes. Headless Events and Static can
+run without X11.
+
+## First use
+
+1. **+ Add → Light…**: search for Bluetooth lights, or add an emulated 18-point light to try
+   everything without hardware (the full protocol runs in memory; no radio traffic). New
+   lights start beside the active display with their light range matched to its height.
+2. Drag displays, lights and the Listener Anchor on the plan. Dragging changes X and Y.
+   Use the pane button to show or hide the inspector. Click once to select, or double-click
+   an object or choose **Edit** to open its inspector. The **Room** page edits height, size,
+   rotation, tilt, pixel layout and display alignment. Open **View** on the plan for
+   independent **Side View**, **Light Mapping**, **Screen Field** and **Influence** controls.
+   The inspector's visibility is saved with the configuration.
+3. Pick a scenario in the toolbar (Cinema, Gaming, Music, Focus, Notifications, Ambient) and
+   press **Start**. Scenarios only change engine settings, never the room.
+4. **Calibrate** shows test images through the real projection; **Glow Events** edits
+   events with a color picker, sliders, a target picker and a point Range Slider, and tests
+   them immediately; **Settings** holds lighting, window/tray, audio, Bluetooth, Advanced
+   (projection model, rates, raw expressions) and Diagnostics.
+5. **Settings → Lighting → Color vibrance** strengthens clear color accents in the light
+   while the ambient stays natural; **Shadow depth** deepens dark scenes. Both change the
+   light live; 0 % is the natural look and **Natural colors (A/B)** compares instantly. Glow
+   Events and Manual Override always keep their exact colors.
+
+The system tray has separate **Start Lighting / Stop Lighting** and **Turn All Lights On / Off**
+commands. Power requests work with the engine stopped, and the menu reports confirmations and
+unavailable devices. See [tray verification](docs/results/tray-power/README.md).
+
+## Development
+
+```sh
+cargo fmt --check
+cargo clippy --workspace --all-targets
+cargo test --workspace                 # 158 tests (one BlueZ read-only test ignored), no hardware needed
+cargo bench -p screenglow-core         # portable-core benchmark (mirrors tools/benchmark.py)
+SCREENGLOW_BENCH_ENHANCE=1 cargo bench -p screenglow-core   # same with vibrance/shadow at 100 %
+cargo run --release -p screenglow-core --example color_enhancement   # integrated color scenes
+cargo bench -p screenglow-devices      # latest-state scheduler under load
+tools/check-reference-vectors.sh       # re-validates golden vectors against the reference
+```
+
+See [ARCHITECTURE.md](ARCHITECTURE.md), [PERFORMANCE.md](PERFORMANCE.md),
+[PORTING_REPORT.md](PORTING_REPORT.md) and [HANDOFF.md](HANDOFF.md).

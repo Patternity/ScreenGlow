@@ -1,0 +1,4 @@
+size,rgb_bytes,capture_median_ms,capture_p95_ms,sample_median_ms,sample_p95_ms,accent_sample_median_ms,max_rate_hz,allocations_per_capture,allocated_bytes_per_capture
+128x72,27648,0.096,0.112,0.0121,0.0121,0.0157,10434,8.2,75756
+256x144,110592,0.636,1.134,0.0482,0.0495,0.0627,1573,8.2,296943
+512x288,442368,1.548,1.737,0.2075,0.2121,0.2660,646,8.2,1181684

@@ -1,0 +1,33 @@
+    Blocking waiting for file lock on build directory
+    Finished `bench` profile [optimized] target(s) in 10.34s
+     Running benches/core.rs (target/release/deps/core-adfba9e8bc9a47a6)
+Changed-frame color sampling: 0.0116/0.0162/0.0200 ms median/p95/max (80 frames, 128×72)
+
+| Devices | Emitters | Sphere | Target FPS | Used cells | Bake ms | Mapping KiB | Spatial ms med/p95/max | Mix ms med/p95/max | Max allocs/frame |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | Off | 30 | 0 | 0.017 | 4.8 | 0.0005/0.0006/0.0006 | 0.0001/0.0001/0.0004 | 0 |
+| 4 | 0 | Off | 30 | 0 | 0.012 | 19.1 | 0.0018/0.0020/0.0020 | 0.0002/0.0002/0.0049 | 0 |
+| 20 | 0 | Off | 30 | 0 | 0.088 | 95.6 | 0.0083/0.0091/0.0140 | 0.0009/0.0010/0.0010 | 0 |
+| 50 | 0 | Off | 30 | 0 | 0.190 | 238.9 | 0.0223/0.0354/0.0361 | 0.0024/0.0035/0.0079 | 0 |
+| 1 | 1 | 16×8 | 15 | 0 | 0.012 | 8.1 | 0.0014/0.0014/0.0049 | 0.0003/0.0003/0.0003 | 0 |
+| 4 | 4 | 32×16 | 30 | 0 | 0.194 | 40.3 | 0.0087/0.0107/0.0137 | 0.0007/0.0008/0.0009 | 0 |
+| 4 | 4 | 64×32 | 30 | 0 | 0.130 | 40.3 | 0.0064/0.0068/0.0147 | 0.0005/0.0005/0.0005 | 0 |
+| 20 | 16 | 64×32 | 60 | 0 | 1.136 | 260.3 | 0.0308/0.0391/0.0550 | 0.0021/0.0030/0.0048 | 0 |
+| 50 | 32 | 128×64 | 60 | 0 | 5.035 | 775.2 | 0.0767/0.1314/0.2551 | 0.0056/0.0101/0.0481 | 0 |
+
+| Scene | Target FPS | Bake ms | Spatial ms | Mix ms |
+| --- | ---: | ---: | ---: | ---: |
+| 20 devices, Direct | 15 | 0.060 | 0.0070 | 0.0009 |
+| 20 devices, Virtual 64×32, 8 emitters | 15 | 0.728 | 0.0274 | 0.0009 |
+| 20 devices, Direct | 30 | 0.057 | 0.0070 | 0.0009 |
+| 20 devices, Virtual 64×32, 8 emitters | 30 | 0.694 | 0.0274 | 0.0009 |
+| 20 devices, Direct | 60 | 0.052 | 0.0070 | 0.0009 |
+| 20 devices, Virtual 64×32, 8 emitters | 60 | 0.974 | 0.0281 | 0.0009 |
+| 1 device, Vertical Light Bar | 30 | 0.004 | 0.0005 | 0.0001 |
+| 1 device, Horizontal Light Bar | 30 | 0.003 | 0.0005 | 0.0001 |
+| 1 device, Angled Light Bar | 30 | 0.003 | 0.0005 | 0.0001 |
+| 1 device, Rectangle Perimeter | 30 | 0.003 | 0.0005 | 0.0001 |
+| 1 device, Pixel Matrix | 30 | 0.004 | 0.0005 | 0.0001 |
+| 1 device, Single Point | 30 | 0.003 | 0.0005 | 0.0001 |
+
+Total allocations during the run: 31684 (12235 KiB requested)

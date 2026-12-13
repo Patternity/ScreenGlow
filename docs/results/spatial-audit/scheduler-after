@@ -1,0 +1,12 @@
+   Compiling screenglow-core v0.1.0 (/home/lexx/workspace/development/ScreenGlow/crates/screenglow-core)
+   Compiling screenglow-devices v0.1.0 (/home/lexx/workspace/development/ScreenGlow/crates/screenglow-devices)
+   Compiling screenglow-platform v0.1.0 (/home/lexx/workspace/development/ScreenGlow/crates/screenglow-platform)
+    Finished `bench` profile [optimized] target(s) in 7.46s
+     Running benches/scheduler.rs (target/release/deps/scheduler-2c8a11d70e2d34d5)
+| Devices | Producer FPS | Published FPS | Writes/s per device (cap 20) | Coalesced | Max pending devices | publish() µs | CPU % |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 60 | 60.1 | 19.6 | 120 | 1 | 7.5 | 0.0 |
+| 4 | 60 | 60.1 | 19.6 | 480 | 4 | 9.3 | 0.3 |
+| 20 | 60 | 60.1 | 19.6 | 2401 | 20 | 25.0 | 0.7 |
+| 50 | 60 | 60.0 | 19.7 | 5987 | 50 | 51.7 | 1.7 |
+| 4 | 30 | 30.3 | 8.0 | 348 | 4 | 4.7 | 0.0 |

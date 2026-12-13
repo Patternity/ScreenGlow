@@ -1,0 +1,8 @@
+WM_STATE(WM_STATE):
+		window state: Iconic
+		icon window: 0x0
+_NET_WM_STATE(ATOM) = _NET_WM_STATE_HIDDEN
+WM_STATE(WM_STATE):
+		window state: Normal
+		icon window: 0x0
+_NET_WM_STATE(ATOM) = _NET_WM_STATE_FOCUSED

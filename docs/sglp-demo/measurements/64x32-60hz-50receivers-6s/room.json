@@ -1,0 +1,794 @@
+{
+  "format_version": 2,
+  "brightness": 0.15,
+  "smoothing": 0.18,
+  "active": "SG-Lab",
+  "base_source": "Static",
+  "static_hex": "#222244",
+  "lamp_confirmations": false,
+  "room": {
+    "width": 6,
+    "height": 6,
+    "screens": [
+      {
+        "output": "SG-Lab",
+        "name": "Game display",
+        "x": 3,
+        "y": 0.65,
+        "z": 1.3,
+        "width": 1.4,
+        "aspect": 1.7777778
+      }
+    ],
+    "listener": {
+      "x": 3,
+      "y": 3,
+      "z": 1.3,
+      "yaw": 0,
+      "display": "SG-Lab",
+      "face_display": true
+    },
+    "lights": [
+      {
+        "id": "front",
+        "name": "Front",
+        "x": 3,
+        "y": 1,
+        "z": 1.3,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-Front"
+        },
+        "shape": "Single Point",
+        "zone_count": 18,
+        "device_rate": 20
+      },
+      {
+        "id": "behind",
+        "name": "Behind",
+        "x": 3,
+        "y": 5,
+        "z": 1.3,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-Behind"
+        },
+        "shape": "Single Point",
+        "zone_count": 18,
+        "device_rate": 20
+      },
+      {
+        "id": "left",
+        "name": "Left",
+        "x": 1,
+        "y": 3,
+        "z": 1.3,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-Left"
+        },
+        "shape": "Single Point",
+        "zone_count": 18,
+        "device_rate": 20
+      },
+      {
+        "id": "right",
+        "name": "Right",
+        "x": 5,
+        "y": 3,
+        "z": 1.3,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-Right"
+        },
+        "shape": "Single Point",
+        "zone_count": 18,
+        "device_rate": 20
+      },
+      {
+        "id": "above",
+        "name": "Above",
+        "x": 3,
+        "y": 3,
+        "z": 2.7,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-Above"
+        },
+        "shape": "Single Point",
+        "zone_count": 18,
+        "device_rate": 20
+      },
+      {
+        "id": "ring-5",
+        "name": "Receiver 6",
+        "x": 3.7758765330260644,
+        "y": 1.9320975674250693,
+        "z": 2.1999999999999997,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-5"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-6",
+        "name": "Receiver 7",
+        "x": 4.12265725372305,
+        "y": 1.804491451028885,
+        "z": 0.3,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-6"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-7",
+        "name": "Receiver 8",
+        "x": 4.510205955840547,
+        "y": 1.7506489800925682,
+        "z": 0.6799999999999999,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-7"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-8",
+        "name": "Receiver 9",
+        "x": 3.8443279255020153,
+        "y": 2.4641732050210035,
+        "z": 1.06,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-8"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-9",
+        "name": "Receiver 10",
+        "x": 4.194371709255146,
+        "y": 2.437971335134104,
+        "z": 1.4400000000000002,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-9"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-10",
+        "name": "Receiver 11",
+        "x": 4.559732686724052,
+        "y": 2.4932121292250864,
+        "z": 1.82,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-10"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-11",
+        "name": "Receiver 12",
+        "x": 4.925283011428229,
+        "y": 2.6327326234119797,
+        "z": 2.1999999999999997,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-11"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-12",
+        "name": "Receiver 13",
+        "x": 3.998026728428272,
+        "y": 2.9372094804706865,
+        "z": 0.3,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-12"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-13",
+        "name": "Receiver 14",
+        "x": 4.317395281525318,
+        "y": 3.0828834857786935,
+        "z": 0.6799999999999999,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-13"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-14",
+        "name": "Receiver 15",
+        "x": 4.61095109119505,
+        "y": 3.3073053559205885,
+        "z": 1.06,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-14"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-15",
+        "name": "Receiver 16",
+        "x": 4.864070771938501,
+        "y": 3.6056733089748962,
+        "z": 1.4400000000000002,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-15"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-16",
+        "name": "Receiver 17",
+        "x": 3.9048270524660196,
+        "y": 3.425779291565073,
+        "z": 1.82,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-16"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-17",
+        "name": "Receiver 18",
+        "x": 4.11451286166266,
+        "y": 3.707291369372276,
+        "z": 2.1999999999999997,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-17"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-18",
+        "name": "Receiver 19",
+        "x": 4.263641718152295,
+        "y": 4.045375343187851,
+        "z": 0.3,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-18"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-19",
+        "name": "Receiver 20",
+        "x": 4.34171232762023,
+        "y": 4.428778509745966,
+        "z": 0.6799999999999999,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-19"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-20",
+        "name": "Receiver 21",
+        "x": 3.5877852522924734,
+        "y": 3.8090169943749475,
+        "z": 1.06,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-20"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-21",
+        "name": "Receiver 22",
+        "x": 3.635914849814264,
+        "y": 4.1567248176579,
+        "z": 1.4400000000000002,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-21"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-22",
+        "name": "Receiver 23",
+        "x": 3.6037242664028724,
+        "y": 4.524833436856732,
+        "z": 1.82,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-22"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-23",
+        "name": "Receiver 24",
+        "x": 3.4874321788431164,
+        "y": 4.898422995812116,
+        "z": 2.1999999999999997,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-23"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-24",
+        "name": "Receiver 25",
+        "x": 3.1253332335643047,
+        "y": 3.9921147013144775,
+        "z": 0.3,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-24"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-25",
+        "name": "Receiver 26",
+        "x": 3.0,
+        "y": 4.32,
+        "z": 0.6799999999999999,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-25"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-26",
+        "name": "Receiver 27",
+        "x": 2.794453496954541,
+        "y": 4.627068110155744,
+        "z": 1.06,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-26"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-27",
+        "name": "Receiver 28",
+        "x": 2.512567821156885,
+        "y": 4.898422995812117,
+        "z": 1.4400000000000002,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-27"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-28",
+        "name": "Receiver 29",
+        "x": 2.631875447315322,
+        "y": 3.9297764858882513,
+        "z": 1.82,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-28"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-29",
+        "name": "Receiver 30",
+        "x": 2.3640851501857356,
+        "y": 4.1567248176579,
+        "z": 2.1999999999999997,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-29"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-30",
+        "name": "Receiver 31",
+        "x": 2.0360321862403445,
+        "y": 4.326787870774915,
+        "z": 0.3,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-30"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-31",
+        "name": "Receiver 32",
+        "x": 1.6582876723797708,
+        "y": 4.4287785097459675,
+        "z": 0.6799999999999999,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-31"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-32",
+        "name": "Receiver 33",
+        "x": 2.2294867572242105,
+        "y": 3.6374239897486893,
+        "z": 1.06,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-32"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-33",
+        "name": "Receiver 34",
+        "x": 1.8854871383373397,
+        "y": 3.707291369372275,
+        "z": 1.4400000000000002,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-33"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-34",
+        "name": "Receiver 35",
+        "x": 1.5160836339557273,
+        "y": 3.6982780381667184,
+        "z": 1.82,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-34"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-35",
+        "name": "Receiver 36",
+        "x": 1.1359292280614992,
+        "y": 3.605673308974897,
+        "z": 2.1999999999999997,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-35"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-36",
+        "name": "Receiver 37",
+        "x": 2.017712749271311,
+        "y": 3.187381314585725,
+        "z": 0.3,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-36"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-37",
+        "name": "Receiver 38",
+        "x": 1.6826047184746815,
+        "y": 3.0828834857786935,
+        "z": 0.6799999999999999,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-37"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-38",
+        "name": "Receiver 39",
+        "x": 1.3632361653776346,
+        "y": 2.897023547971927,
+        "z": 1.06,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-38"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-39",
+        "name": "Receiver 40",
+        "x": 1.0747169885717702,
+        "y": 2.6327326234119806,
+        "z": 1.4400000000000002,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-39"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-40",
+        "name": "Receiver 41",
+        "x": 2.0489434837048464,
+        "y": 2.6909830056250525,
+        "z": 1.82,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-40"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-41",
+        "name": "Receiver 42",
+        "x": 1.8056282907448538,
+        "y": 2.437971335134105,
+        "z": 2.1999999999999997,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-41"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-42",
+        "name": "Receiver 43",
+        "x": 1.6153022021766954,
+        "y": 2.1212440562344455,
+        "z": 0.3,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-42"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-43",
+        "name": "Receiver 44",
+        "x": 1.4897940441594524,
+        "y": 1.750648980092569,
+        "z": 0.6799999999999999,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-43"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-44",
+        "name": "Receiver 45",
+        "x": 2.315452894071311,
+        "y": 2.2710313725785887,
+        "z": 1.06,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-44"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-45",
+        "name": "Receiver 46",
+        "x": 2.224123466973935,
+        "y": 1.9320975674250696,
+        "z": 1.4400000000000002,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-45"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-46",
+        "name": "Receiver 47",
+        "x": 2.2099239744731856,
+        "y": 1.5628570447280643,
+        "z": 1.82,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-46"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-47",
+        "name": "Receiver 48",
+        "x": 2.2784758767380313,
+        "y": 1.177638087659027,
+        "z": 2.1999999999999997,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-47"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-48",
+        "name": "Receiver 49",
+        "x": 2.7513101128351445,
+        "y": 2.031416838871369,
+        "z": 0.3,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-48"
+        },
+        "device_rate": 20
+      },
+      {
+        "id": "ring-49",
+        "name": "Receiver 50",
+        "x": 2.8345601316951177,
+        "y": 1.6904085942648892,
+        "z": 0.6799999999999999,
+        "shape": "Vertical Light Bar",
+        "pixel_height": 0.8,
+        "zone_count": 18,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-49"
+        },
+        "device_rate": 20
+      }
+    ]
+  },
+  "game": {
+    "enabled": true,
+    "source": "Automatic",
+    "port": 58251,
+    "allow_lighting": true,
+    "allow_events": true,
+    "ask_new_games": true,
+    "applications": {
+      "org.patternity.sglp-demo": {
+        "name": "SGLP Demo",
+        "allowed": true
+      }
+    },
+    "event_intensity": 0.35
+  }
+}

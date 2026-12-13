@@ -1,0 +1,5 @@
+        80. pw-record                                                   
+             73. monitor_FR     
+             75. input_FL        < PRO X Wireless Gaming Headset:monitor_FL	[active]
+             77. monitor_FL     
+             81. input_FR        < PRO X Wireless Gaming Headset:monitor_FR	[active]

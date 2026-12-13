@@ -1,0 +1,2 @@
+/usr/lib/x86_64-linux-gnu/libGLX_nvidia.so.620.70.06
+/usr/lib/x86_64-linux-gnu/libnvidia-glcore.so.620.70.06

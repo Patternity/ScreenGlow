@@ -1,0 +1,28 @@
+
+running 22 tests
+test animated_calibration_paces_view_updates ... ok
+test animation_and_events_reuse_each_models_spatial_plan ... ok
+test audio_output_change_resets_envelope_and_confirms_on_top_points ... ok
+test calibration_projects_the_pattern_and_restores_the_live_light ... ok
+test connection_confirmation_requires_addressable_points ... ok
+test device_disconnect_during_an_event_interrupts_it ... ok
+test event_completion_reveals_the_current_base_not_a_stale_one ... ok
+test events_mode_starts_neither_capture_nor_audio ... ok
+test follow_cursor_switches_after_the_delay ... ok
+test hiding_stopped_calibration_suspends_animation_without_discarding_its_plan ... ok
+test missing_active_display_does_not_spin ... ok
+test power_off_is_forwarded_and_blacks_the_preview ... ok
+test runner_applies_latest_settings_and_shuts_down ... ok
+test saved_events_keep_their_soft_pulse ... ok
+test screen_capture_reanalyzes_only_changed_frames ... ok
+test static_scene_publishes_once_and_stops_composing ... ok
+test stop_releases_devices_and_capture ... ok
+test stopped_hidden_engine_blocks_and_hidden_preview_is_skipped ... ok
+test test_event_reports_missing_targets_and_stopped_lighting ... ok
+test test_event_reports_priority_cooldown_and_coalescing ... ok
+test test_event_uses_unsaved_parameters_and_touches_only_selected_points ... ok
+test topology_changes_refresh_capture_without_a_ui_command ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+EXIT=0 

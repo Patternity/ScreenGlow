@@ -1,0 +1,6 @@
+FMT_OK
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.65s
+Linux tests: passed 140 failed 0 ignored 1
+windows clippy exit: 0
+windows test executables: 12
+Windows tests under Proton: passed 135 failed 0 ignored 0

@@ -1,0 +1,29 @@
+    Finished `bench` profile [optimized] target(s) in 0.06s
+     Running benches/core.rs (target/release/deps/core-adfba9e8bc9a47a6)
+MovingMarker generation ms median/p95/max 0.0063/0.0086/0.0098
+UniformPrimaries generation ms median/p95/max 0.0022/0.0022/0.0070
+Calibration ticks: ms median/p95/max; allocation count and requested bytes per tick
+Physical devices=1 preview=false bake=1 reused=163 ms=0.0183/0.0192/0.0333 allocs=6.3 bytes=1152
+Physical devices=1 preview=true bake=1 reused=163 ms=0.0185/0.0193/0.0240 allocs=10.2 bytes=1879
+Physical devices=4 preview=false bake=1 reused=163 ms=0.0203/0.0207/0.0257 allocs=10.9 bytes=1563
+Physical devices=4 preview=true bake=1 reused=163 ms=0.0335/0.0385/0.0487 allocs=18.0 bytes=2555
+Physical devices=20 preview=false bake=1 reused=163 ms=0.0312/0.0319/0.0359 allocs=35.7 bytes=3916
+Physical devices=20 preview=true bake=1 reused=163 ms=0.0315/0.0360/0.0389 allocs=58.4 bytes=6421
+Physical devices=50 preview=false bake=1 reused=163 ms=0.0514/0.0873/0.3584 allocs=82.1 bytes=7602
+Physical devices=50 preview=true bake=1 reused=163 ms=0.0526/0.0649/0.0895 allocs=132.9 bytes=12343
+Cone devices=1 preview=false bake=1 reused=163 ms=0.0181/0.0184/0.0224 allocs=6.3 bytes=1152
+Cone devices=1 preview=true bake=1 reused=163 ms=0.0188/0.0335/0.0566 allocs=10.2 bytes=1879
+Cone devices=4 preview=false bake=1 reused=163 ms=0.0201/0.0204/0.0242 allocs=10.9 bytes=1563
+Cone devices=4 preview=true bake=1 reused=163 ms=0.0204/0.0215/0.0253 allocs=18.0 bytes=2555
+Cone devices=20 preview=false bake=1 reused=163 ms=0.0311/0.0531/0.2103 allocs=35.7 bytes=3916
+Cone devices=20 preview=true bake=1 reused=163 ms=0.0318/0.0361/0.0416 allocs=58.4 bytes=6421
+Cone devices=50 preview=false bake=1 reused=163 ms=0.0512/0.0878/0.0902 allocs=82.1 bytes=7602
+Cone devices=50 preview=true bake=1 reused=163 ms=0.0573/0.0849/0.3285 allocs=132.9 bytes=12343
+Directional devices=1 preview=false bake=1 reused=163 ms=0.0181/0.0184/0.0228 allocs=5.4 bytes=1038
+Directional devices=1 preview=true bake=1 reused=163 ms=0.0183/0.0189/0.0224 allocs=9.3 bytes=1765
+Directional devices=4 preview=false bake=1 reused=163 ms=0.0200/0.0342/0.0589 allocs=8.2 bytes=1289
+Directional devices=4 preview=true bake=1 reused=163 ms=0.0204/0.0214/0.0269 allocs=15.3 bytes=2281
+Directional devices=20 preview=false bake=1 reused=163 ms=0.0293/0.0303/0.0345 allocs=23.5 bytes=2739
+Directional devices=20 preview=true bake=1 reused=163 ms=0.0306/0.0348/0.0384 allocs=46.2 bytes=5245
+Directional devices=50 preview=false bake=1 reused=163 ms=0.0487/0.0790/0.2765 allocs=51.9 bytes=5003
+Directional devices=50 preview=true bake=1 reused=163 ms=0.0579/0.0879/0.3576 allocs=102.7 bytes=9745

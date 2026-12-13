@@ -1,0 +1,378 @@
+//! Screen color analysis: a sparse sampler that turns a small RGB frame into a palette.
+//!
+//! The capture backend reduces the desktop to a small frame (128×72 on X11). The sampler
+//! reads every second pixel of every second row, trims contiguous near-black borders, then
+//! accumulates saturation-weighted colors into left/center/right thirds for the whole frame
+//! and for up to nine horizontal bands.
+//!
+//! [`Sampler::sample_with_accents`] produces the same natural colors and, in the same pass
+//! over the same samples, bounded per-region accent statistics for Selective Accents (see
+//! [`crate::enhance`]). [`Sampler::sample`] never does accent work.
+
+use crate::color::{BLACK, Rgb};
+use crate::numeric::py_sum;
+
+/// Brightness threshold above which a sampled pixel is not "dark".
+const DARK_CHANNEL: u8 = 18;
+/// Maximum number of horizontal bands.
+pub const MAX_BANDS: usize = 9;
+
+/// Accent statistics of one sampled region (a third of a band or of the whole frame).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct RegionAccent {
+    /// Sum of the accent strengths `q` of the region's samples.
+    pub support: f64,
+    /// Sum of `q × RGB`.
+    pub rgb: Rgb,
+    /// Sum of `q × chroma`.
+    pub chroma: f64,
+    /// Sum of every sample's peak channel `max(R, G, B)`.
+    pub value: f64,
+    /// Number of samples in the region.
+    pub count: u32,
+}
+
+impl RegionAccent {
+    fn add(&mut self, other: &RegionAccent) {
+        self.support += other.support;
+        for (sum, value) in self.rgb.iter_mut().zip(other.rgb) {
+            *sum += value;
+        }
+        self.chroma += other.chroma;
+        self.value += other.value;
+        self.count += other.count;
+    }
+}
+
+/// Accent statistics of a frame, in the region layout of [`LightingData`]; fixed size.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AccentStats {
+    /// Whole-frame left, center and right thirds.
+    pub whole: [RegionAccent; 3],
+    /// Band thirds from the top; only the first `band_count` bands are valid.
+    pub bands: [[RegionAccent; 3]; MAX_BANDS],
+    /// Number of valid bands, equal to `LightingData::bands.len()`.
+    pub band_count: usize,
+}
+
+impl Default for AccentStats {
+    fn default() -> Self {
+        Self {
+            whole: [RegionAccent::default(); 3],
+            bands: [[RegionAccent::default(); 3]; MAX_BANDS],
+            band_count: 0,
+        }
+    }
+}
+
+impl AccentStats {
+    /// The statistics of palette row `row` (0 = whole frame, 1… = bands) and `section`
+    /// (0 left, 1 center, 2 right).
+    pub fn region(&self, row: usize, section: usize) -> Option<&RegionAccent> {
+        if row == 0 {
+            self.whole.get(section)
+        } else if row <= self.band_count {
+            self.bands.get(row - 1).and_then(|band| band.get(section))
+        } else {
+            None
+        }
+    }
+}
+
+/// Accent strength of one sample: chroma above a floor, on a pixel that is not dark.
+///
+/// `q = clamp((C − 40) / 120) × clamp((V − 32) / 100)` on encoded 0–255 channels, with
+/// `V = max(R, G, B)` and `C = V − min(R, G, B)`. Neutral and near-neutral pixels (C ≤ 40)
+/// and dark pixels (V ≤ 32) never vote.
+pub fn accent_strength(value: f64, chroma: f64) -> f64 {
+    ((chroma - 40.0) / 120.0).clamp(0.0, 1.0) * ((value - 32.0) / 100.0).clamp(0.0, 1.0)
+}
+
+/// Left, center, right and ambient colors of a region.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ColorBand {
+    /// Mean color of the left third.
+    pub left: Rgb,
+    /// Mean color of the center third.
+    pub center: Rgb,
+    /// Mean color of the right third.
+    pub right: Rgb,
+    /// Arithmetic mean of the three section colors.
+    pub ambient: Rgb,
+}
+
+impl ColorBand {
+    /// A black band.
+    pub const BLACK: ColorBand = ColorBand {
+        left: BLACK,
+        center: BLACK,
+        right: BLACK,
+        ambient: BLACK,
+    };
+
+    fn from_totals(totals: &[[f64; 4]; 3]) -> Self {
+        let color = |total: &[f64; 4]| {
+            if total[3] == 0.0 {
+                BLACK
+            } else {
+                [total[0] / total[3], total[1] / total[3], total[2] / total[3]]
+            }
+        };
+        let left = color(&totals[0]);
+        let center = color(&totals[1]);
+        let right = color(&totals[2]);
+        let ambient = [0, 1, 2].map(|c| py_sum([left[c], center[c], right[c]]) / 3.0);
+        ColorBand {
+            left,
+            center,
+            right,
+            ambient,
+        }
+    }
+}
+
+/// The analyzed colors of one captured frame.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LightingData {
+    /// Whole-frame colors.
+    pub whole: ColorBand,
+    /// Horizontal bands from top to bottom.
+    pub bands: Vec<ColorBand>,
+}
+
+impl LightingData {
+    /// Packs the colors as whole-frame L/C/R/ambient followed by each band's L/C/R/ambient.
+    pub fn palette(&self) -> Vec<Rgb> {
+        let mut colors = Vec::with_capacity(4 * (1 + self.bands.len()));
+        self.palette_into(&mut colors);
+        colors
+    }
+
+    /// Writes the packed palette into `colors`, reusing its allocation.
+    pub fn palette_into(&self, colors: &mut Vec<Rgb>) {
+        colors.clear();
+        for band in std::iter::once(&self.whole).chain(&self.bands) {
+            colors.extend([band.left, band.center, band.right, band.ambient]);
+        }
+    }
+}
+
+/// Reusable scratch state for [`sample_rgb`] so repeated analysis does not reallocate.
+#[derive(Debug, Default)]
+pub struct Sampler {
+    row_bright: Vec<u32>,
+    column_bright: Vec<u32>,
+}
+
+impl Sampler {
+    /// Creates a sampler with empty scratch buffers.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Analyzes a tightly packed row-major RGB888 frame.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `frame` is shorter than `width * height * 3` bytes.
+    pub fn sample(&mut self, frame: &[u8], width: usize, height: usize) -> LightingData {
+        self.analyze(frame, width, height, None)
+    }
+
+    /// Analyzes a frame like [`Sampler::sample`] (identical natural colors) and fills
+    /// `accents` from the same cropped samples, band boundaries and thirds.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `frame` is shorter than `width * height * 3` bytes.
+    pub fn sample_with_accents(
+        &mut self,
+        frame: &[u8],
+        width: usize,
+        height: usize,
+        accents: &mut AccentStats,
+    ) -> LightingData {
+        self.analyze(frame, width, height, Some(accents))
+    }
+
+    fn analyze(
+        &mut self,
+        frame: &[u8],
+        width: usize,
+        height: usize,
+        mut accents: Option<&mut AccentStats>,
+    ) -> LightingData {
+        assert!(
+            frame.len() >= width * height * 3,
+            "frame has {} bytes, expected {}",
+            frame.len(),
+            width * height * 3
+        );
+        let sample_columns = width.div_ceil(2);
+        let sample_rows = height.div_ceil(2);
+        let pixel = |row: usize, column: usize| {
+            let offset = (2 * row * width + 2 * column) * 3;
+            [frame[offset], frame[offset + 1], frame[offset + 2]]
+        };
+        let bright = |rgb: [u8; 3]| rgb[0].max(rgb[1]).max(rgb[2]) > DARK_CHANNEL;
+
+        self.row_bright.clear();
+        self.row_bright.extend((0..sample_rows).map(|row| {
+            (0..sample_columns)
+                .map(|column| u32::from(bright(pixel(row, column))))
+                .sum::<u32>()
+        }));
+        let (top, bottom) = trim(&self.row_bright, sample_columns);
+
+        self.column_bright.clear();
+        self.column_bright.extend((0..sample_columns).map(|column| {
+            (top..bottom)
+                .map(|row| u32::from(bright(pixel(row, column))))
+                .sum::<u32>()
+        }));
+        let (left, right) = trim(&self.column_bright, bottom - top);
+
+        let rows = bottom - top;
+        let columns = right - left;
+        let band_count = rows.min(MAX_BANDS);
+        if let Some(accents) = accents.as_deref_mut() {
+            *accents = AccentStats {
+                band_count,
+                ..AccentStats::default()
+            };
+        }
+        if band_count == 0 {
+            return LightingData {
+                whole: ColorBand::BLACK,
+                bands: Vec::new(),
+            };
+        }
+        let mut totals = [[[0.0_f64; 4]; 3]; MAX_BANDS];
+        for (y, row) in (top..bottom).enumerate() {
+            let band_index = y * band_count / rows;
+            let band = &mut totals[band_index];
+            for (x, column) in (left..right).enumerate() {
+                let [r, g, b] = pixel(row, column);
+                let high = f64::from(r.max(g).max(b));
+                let low = f64::from(r.min(g).min(b));
+                let weight = 0.25 + 0.75 * high / 255.0 + 1.5 * (high - low) / 255.0;
+                let section = (x * 3 / columns).min(2);
+                let total = &mut band[section];
+                total[0] += f64::from(r) * weight;
+                total[1] += f64::from(g) * weight;
+                total[2] += f64::from(b) * weight;
+                total[3] += weight;
+                if let Some(accents) = accents.as_deref_mut() {
+                    let region = &mut accents.bands[band_index][section];
+                    let chroma = high - low;
+                    let strength = accent_strength(high, chroma);
+                    region.support += strength;
+                    region.rgb[0] += f64::from(r) * strength;
+                    region.rgb[1] += f64::from(g) * strength;
+                    region.rgb[2] += f64::from(b) * strength;
+                    region.chroma += chroma * strength;
+                    region.value += high;
+                    region.count += 1;
+                }
+            }
+        }
+        if let Some(accents) = accents {
+            for section in 0..3 {
+                let mut whole = RegionAccent::default();
+                for band in &accents.bands[..band_count] {
+                    whole.add(&band[section]);
+                }
+                accents.whole[section] = whole;
+            }
+        }
+        let bands = &totals[..band_count];
+        let whole: [[f64; 4]; 3] =
+            [0, 1, 2].map(|section| [0, 1, 2, 3].map(|c| py_sum(bands.iter().map(|b| b[section][c]))));
+        LightingData {
+            whole: ColorBand::from_totals(&whole),
+            bands: bands.iter().map(ColorBand::from_totals).collect(),
+        }
+    }
+}
+
+/// Trims dark lines at both ends, at most a quarter of the lines per end.
+///
+/// A line is dark when no more than `length / 20` of its samples are bright.
+fn trim(bright_counts: &[u32], length: usize) -> (usize, usize) {
+    let threshold = u32::try_from(length / 20).unwrap_or(u32::MAX);
+    let dark = |count: u32| count <= threshold;
+    let limit = bright_counts.len() / 4;
+    let mut start = 0;
+    let mut end = bright_counts.len();
+    while start < limit && dark(bright_counts[start]) {
+        start += 1;
+    }
+    while end > bright_counts.len() - limit && dark(bright_counts[end - 1]) {
+        end -= 1;
+    }
+    (start, end)
+}
+
+/// Convenience wrapper around [`Sampler::sample`] with fresh scratch buffers.
+pub fn sample_rgb(frame: &[u8], width: usize, height: usize) -> LightingData {
+    Sampler::new().sample(frame, width, height)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accent_pass_keeps_the_natural_colors_and_sample_membership() {
+        let (width, height) = (32, 24);
+        let mut frame = vec![0_u8; width * height * 3];
+        for y in 0..height {
+            for x in 0..width {
+                let offset = (y * width + x) * 3;
+                // Black letterbox rows, a neutral field, and a red object.
+                let color = if !(4..20).contains(&y) {
+                    [0, 0, 0]
+                } else if (14..20).contains(&x) && (8..14).contains(&y) {
+                    [240, 20, 24]
+                } else {
+                    [150, 150, 150]
+                };
+                frame[offset..offset + 3].copy_from_slice(&color);
+            }
+        }
+        let mut sampler = Sampler::new();
+        let natural = sampler.sample(&frame, width, height);
+        let mut accents = AccentStats::default();
+        let with = sampler.sample_with_accents(&frame, width, height, &mut accents);
+        assert_eq!(natural, with, "identical natural colors");
+        assert_eq!(accents.band_count, natural.bands.len());
+        let samples: u32 = accents.whole.iter().map(|region| region.count).sum();
+        // Letterbox rows are cropped from both paths: 8 of 12 sample rows, 16 columns.
+        assert_eq!(samples, 8 * 16);
+        let band_samples: u32 = accents.bands[..accents.band_count]
+            .iter()
+            .flatten()
+            .map(|region| region.count)
+            .sum();
+        assert_eq!(band_samples, samples);
+        assert!(accents.whole[1].support > 0.0, "the red object votes");
+        assert_eq!(accents.whole[0].support, 0.0, "the neutral left third does not");
+    }
+
+    #[test]
+    fn black_borders_are_trimmed_but_dark_interiors_kept() {
+        let (width, height) = (16, 16);
+        let mut frame = vec![0_u8; width * height * 3];
+        for y in 4..16 {
+            for x in 0..width {
+                let offset = (y * width + x) * 3;
+                frame[offset] = if (8..10).contains(&y) { 0 } else { 200 };
+            }
+        }
+        let data = sample_rgb(&frame, width, height);
+        // Two of eight sampled rows are trimmed from the top; the dark interior row stays.
+        assert_eq!(data.bands.len(), 6);
+        assert_eq!(data.bands[2].center, BLACK);
+        assert!(data.whole.center[0] > 100.0);
+    }
+}

@@ -1,0 +1,7 @@
+variant,median_ms,p95_ms
+Natural,0.0122,0.0157
+Vibrance 50%,0.0161,0.0190
+Vibrance 100%,0.0161,0.0188
+Shadow 50%,0.0126,0.0133
+Shadow 100%,0.0126,0.0155
+Both 100%,0.0164,0.0209

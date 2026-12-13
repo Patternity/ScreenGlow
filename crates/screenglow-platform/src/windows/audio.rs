@@ -1,0 +1,527 @@
+//! WASAPI loopback. A single worker owns its COM apartment, enumerator and streams.
+#![expect(
+    unsafe_code,
+    reason = "WASAPI packet and COM ownership are confined to the audio worker"
+)]
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use screenglow_core::audio::AudioBlock;
+use screenglow_core::engine::backend::{AudioMonitor, BackendError};
+use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
+use windows::Win32::Foundation::PROPERTYKEY;
+use windows::Win32::Media::Audio::{
+    AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_E_UNSUPPORTED_FORMAT,
+    AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, IAudioCaptureClient, IAudioClient, IMMDevice,
+    IMMDeviceEnumerator, MMDeviceEnumerator, eMultimedia, eRender,
+};
+use windows::Win32::Media::Audio::{
+    DEVICE_STATE, EDataFlow, ERole, IMMNotificationClient, IMMNotificationClient_Impl,
+};
+use windows::Win32::System::Com::STGM_READ;
+use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
+use windows::Win32::System::Com::{
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+};
+use windows::core::{Error, PCWSTR, Result, implement};
+
+#[derive(Debug, Default)]
+struct State {
+    sink: Option<String>,
+    permitted: Option<String>,
+    status: String,
+    generation: u64,
+    blocks: VecDeque<AudioBlock>,
+    stop: bool,
+}
+
+/// Captures shared-mode PCM from the default render endpoint.
+#[derive(Debug, Default)]
+pub struct WasapiMonitor {
+    worker: Option<JoinHandle<()>>,
+    state: Arc<Mutex<State>>,
+    sink: Option<String>,
+    generation: u64,
+    status: String,
+}
+
+impl WasapiMonitor {
+    /// An inactive playback monitor.
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl AudioMonitor for WasapiMonitor {
+    fn start(&mut self) -> std::result::Result<(), BackendError> {
+        if self.worker.is_none() {
+            self.state = Arc::default();
+            let state = Arc::clone(&self.state);
+            self.worker = Some(
+                thread::Builder::new()
+                    .name("screenglow-wasapi".into())
+                    .spawn(move || {
+                        if let Err(error) = monitor(&state)
+                            && let Ok(mut state) = state.lock()
+                        {
+                            state.status = format!("WASAPI: {error}");
+                        }
+                    })
+                    .map_err(|error| BackendError(error.to_string()))?,
+            );
+        }
+        Ok(())
+    }
+
+    fn read(
+        &mut self,
+        accepts: &mut dyn FnMut(Option<&str>) -> bool,
+    ) -> std::result::Result<Vec<AudioBlock>, BackendError> {
+        let mut state = self.state.lock().map_err(|e| BackendError(e.to_string()))?;
+        self.sink.clone_from(&state.sink);
+        self.status.clone_from(&state.status);
+        self.generation = state.generation;
+        let enabled = accepts(self.sink.as_deref());
+        let permitted = if enabled { self.sink.clone() } else { None };
+        if state.permitted != permitted {
+            state.permitted = permitted;
+            if let Some(worker) = &self.worker {
+                worker.thread().unpark();
+            }
+        }
+        if enabled {
+            Ok(state.blocks.drain(..).collect())
+        } else {
+            state.blocks.clear();
+            Ok(Vec::new())
+        }
+    }
+
+    fn sink(&self) -> Option<&str> {
+        self.sink.as_deref()
+    }
+
+    fn status(&self) -> &str {
+        &self.status
+    }
+
+    fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    fn stop(&mut self) {
+        if let Some(worker) = self.worker.take() {
+            if let Ok(mut state) = self.state.lock() {
+                state.stop = true;
+            }
+            worker.thread().unpark();
+            let _ = worker.join();
+        }
+        self.sink = None;
+    }
+}
+
+impl Drop for WasapiMonitor {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+struct Apartment;
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        // SAFETY: constructed only after successful CoInitializeEx on this worker.
+        unsafe { CoUninitialize() };
+    }
+}
+
+fn endpoint(enumerator: &IMMDeviceEnumerator) -> Result<(String, IMMDevice)> {
+    // SAFETY: GetId returns a COM-owned NUL-terminated string; it is freed after copying.
+    unsafe {
+        let device = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia)?;
+        let id = device.GetId()?;
+        let label = id.to_string();
+        CoTaskMemFree(Some(id.0.cast()));
+        Ok((label?, device))
+    }
+}
+
+#[expect(
+    clippy::ref_as_ptr,
+    clippy::inline_always,
+    reason = "generated by the Windows COM implementation macro"
+)]
+mod endpoint_change {
+    use super::{
+        Arc, AtomicBool, DEVICE_STATE, EDataFlow, ERole, IMMNotificationClient, IMMNotificationClient_Impl,
+        Ordering, PCWSTR, PROPERTYKEY, Result, eMultimedia, eRender, implement, thread,
+    };
+
+    #[implement(IMMNotificationClient)]
+    pub(super) struct EndpointChange {
+        pub(super) pending: Arc<AtomicBool>,
+        pub(super) worker: thread::Thread,
+    }
+
+    impl EndpointChange {
+        fn signal(&self) {
+            self.pending.store(true, Ordering::Release);
+            self.worker.unpark();
+        }
+    }
+
+    impl IMMNotificationClient_Impl for EndpointChange_Impl {
+        fn OnDeviceStateChanged(&self, _: &PCWSTR, _: DEVICE_STATE) -> Result<()> {
+            self.signal();
+            Ok(())
+        }
+
+        fn OnDeviceAdded(&self, _: &PCWSTR) -> Result<()> {
+            self.signal();
+            Ok(())
+        }
+
+        fn OnDeviceRemoved(&self, _: &PCWSTR) -> Result<()> {
+            self.signal();
+            Ok(())
+        }
+
+        fn OnDefaultDeviceChanged(&self, flow: EDataFlow, role: ERole, _: &PCWSTR) -> Result<()> {
+            if flow == eRender && role == eMultimedia {
+                self.signal();
+            }
+            Ok(())
+        }
+
+        fn OnPropertyValueChanged(&self, _: &PCWSTR, _: &PROPERTYKEY) -> Result<()> {
+            Ok(())
+        }
+    }
+}
+
+use endpoint_change::EndpointChange;
+
+struct Registration<'a>(&'a IMMDeviceEnumerator, IMMNotificationClient);
+
+impl Drop for Registration<'_> {
+    fn drop(&mut self) {
+        // SAFETY: this is the same callback and enumerator originally registered on this apartment.
+        let _ = unsafe { self.0.UnregisterEndpointNotificationCallback(&self.1) };
+    }
+}
+
+fn friendly_name(device: &IMMDevice) -> Result<String> {
+    // SAFETY: both CoTaskMem strings and property variants are cleared by their respective APIs.
+    unsafe {
+        let store = device.OpenPropertyStore(STGM_READ)?;
+        let mut value = store.GetValue(&PKEY_Device_FriendlyName)?;
+        let result = PropVariantToStringAlloc(&raw const value);
+        let _ = PropVariantClear(&raw mut value);
+        let name = result?;
+        let text = name.to_string();
+        CoTaskMemFree(Some(name.0.cast()));
+        Ok(text?)
+    }
+}
+
+fn register<'a>(enumerator: &'a IMMDeviceEnumerator, changed: &Arc<AtomicBool>) -> Option<Registration<'a>> {
+    let callback: IMMNotificationClient = EndpointChange {
+        pending: Arc::clone(changed),
+        worker: thread::current(),
+    }
+    .into();
+    // SAFETY: the retained callback is agile, stores no apartment-local interface and only wakes the worker.
+    unsafe { enumerator.RegisterEndpointNotificationCallback(&callback) }
+        .ok()
+        .map(|()| Registration(enumerator, callback))
+}
+
+fn monitor(shared: &Mutex<State>) -> Result<()> {
+    // SAFETY: the apartment and all interfaces are created and released on this worker.
+    unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };
+    let _apartment = Apartment;
+    let enumerator: IMMDeviceEnumerator = unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)? };
+    let changed = Arc::new(AtomicBool::new(true));
+    let registration = register(&enumerator, &changed);
+    let mut device = None;
+    let mut stream = None;
+    let mut next_endpoint = Instant::now();
+    let mut retry = next_endpoint;
+    loop {
+        let Ok(state) = shared.lock() else { return Ok(()) };
+        if state.stop {
+            return Ok(());
+        }
+        let allowed = state.sink.is_some() && state.sink == state.permitted;
+        drop(state);
+        let now = Instant::now();
+        if changed.swap(false, Ordering::AcqRel) || now >= next_endpoint {
+            next_endpoint = now
+                + if registration.is_some() {
+                    Duration::from_secs(2)
+                } else {
+                    Duration::from_millis(400)
+                };
+            let current = endpoint(&enumerator).ok();
+            let id = current.as_ref().map(|(id, _)| id);
+            let Ok(mut state) = shared.lock() else {
+                return Ok(());
+            };
+            if state.sink.as_ref() != id {
+                stream = None;
+                state.sink = id.cloned();
+                state.permitted = None;
+                state.blocks.clear();
+                state.generation += 1;
+            }
+            device = current.map(|(_, device)| device);
+            if state.sink.is_none() {
+                "No default playback endpoint".clone_into(&mut state.status);
+            }
+        }
+        if allowed {
+            let Ok(state) = shared.lock() else { return Ok(()) };
+            let still_allowed = state.sink.is_some() && state.sink == state.permitted;
+            drop(state);
+            if still_allowed
+                && stream.is_none()
+                && now >= retry
+                && let Some(device) = &device
+            {
+                retry = now + Duration::from_secs(1);
+                match Stream::open(device) {
+                    Ok(opened) => {
+                        stream = Some(opened);
+                        if let Ok(mut state) = shared.lock() {
+                            state.generation += 1;
+                            state.status = friendly_name(device).map_or_else(
+                                |_| "Monitoring default playback output".to_owned(),
+                                |name| format!("Monitoring playback: {name}"),
+                            );
+                        }
+                    }
+                    Err(error) => {
+                        if let Ok(mut state) = shared.lock() {
+                            state.status = format!("WASAPI: {error}");
+                        }
+                    }
+                }
+            }
+        } else if stream.take().is_some()
+            && let Ok(mut state) = shared.lock()
+        {
+            state.blocks.clear();
+            "Playback capture paused by routing".clone_into(&mut state.status);
+        }
+        if let Some(opened) = &stream {
+            match opened.blocks() {
+                Ok((blocks, discontinuity)) => {
+                    let Ok(mut state) = shared.lock() else {
+                        return Ok(());
+                    };
+                    if discontinuity {
+                        state.blocks.clear();
+                        state.generation += 1;
+                    }
+                    state.blocks.extend(blocks);
+                    let excess = state.blocks.len().saturating_sub(24);
+                    state.blocks.drain(..excess);
+                }
+                Err(error) => {
+                    stream = None;
+                    if let Ok(mut state) = shared.lock() {
+                        state.blocks.clear();
+                        state.status = format!("WASAPI stream interrupted: {error}");
+                    }
+                }
+            }
+        }
+        thread::park_timeout(Duration::from_millis(if stream.is_some() { 10 } else { 200 }));
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Format {
+    encoding: u16,
+    bytes: usize,
+    align: usize,
+    channels: usize,
+    rate: u32,
+}
+
+impl Format {
+    fn parse(header: &[u8]) -> Option<Self> {
+        let word = |at| Some(u16::from_le_bytes(header.get(at..at + 2)?.try_into().ok()?));
+        let encoding = match word(0)? {
+            0xfffe if header.len() >= 40 => {
+                // PCM and IEEE float subformats share the KSDATAFORMAT GUID suffix.
+                let suffix = [0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71];
+                if header.get(26..40)? != suffix {
+                    return None;
+                }
+                word(24)?
+            }
+            value => value,
+        };
+        let channels = usize::from(word(2)?);
+        let rate = u32::from_le_bytes(header.get(4..8)?.try_into().ok()?);
+        let align = usize::from(word(12)?);
+        let bytes = match (encoding, word(14)?) {
+            (1, 8) => 1,
+            (1, 16) => 2,
+            (1, 24) => 3,
+            (1 | 3, 32) => 4,
+            (3, 64) => 8,
+            _ => return None,
+        };
+        (channels > 0 && rate > 0 && align >= channels * bytes).then_some(Self {
+            encoding,
+            bytes,
+            align,
+            channels,
+            rate,
+        })
+    }
+
+    fn sample(self, bytes: &[u8]) -> f64 {
+        match (self.encoding, bytes) {
+            (1, [a]) => (f64::from(*a) - 128.0) / 128.0,
+            (1, [a, b]) => f64::from(i16::from_le_bytes([*a, *b])) / 32768.0,
+            (1, [a, b, c]) => f64::from(i32::from_le_bytes([0, *a, *b, *c])) / 2_147_483_648.0,
+            (1, [a, b, c, d]) => f64::from(i32::from_le_bytes([*a, *b, *c, *d])) / 2_147_483_648.0,
+            (3, [a, b, c, d]) => f64::from(f32::from_le_bytes([*a, *b, *c, *d])),
+            (3, sample) if sample.len() == 8 => sample.try_into().map_or(0.0, f64::from_le_bytes),
+            _ => 0.0,
+        }
+    }
+
+    fn levels(self, data: &[u8], frames: u32) -> AudioBlock {
+        let mut energy = 0.0;
+        let mut peak: f64 = 0.0;
+        for frame in data.chunks_exact(self.align) {
+            for sample in frame.chunks_exact(self.bytes).take(self.channels) {
+                let v = self.sample(sample);
+                let value = if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 };
+                energy += value * value;
+                peak = peak.max(value.abs());
+            }
+        }
+        AudioBlock {
+            rms: (energy / (f64::from(frames.max(1)) * f64::from(u16::try_from(self.channels).unwrap_or(1))))
+                .sqrt(),
+            peak,
+            seconds: f64::from(frames) / f64::from(self.rate),
+        }
+    }
+}
+
+struct Stream {
+    capture: IAudioCaptureClient,
+    client: IAudioClient,
+    format: Format,
+}
+
+impl Stream {
+    fn open(device: &IMMDevice) -> Result<Self> {
+        // SAFETY: the endpoint is a render endpoint. The mix format is allocated by COM
+        // and remains allocated during Initialize; it is freed on both outcomes.
+        unsafe {
+            let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
+            let mix = client.GetMixFormat()?;
+            if mix.is_null() {
+                return Err(Error::from_hresult(windows::Win32::Foundation::E_POINTER));
+            }
+            let size = 18 + usize::from((*mix).cbSize);
+            let header = std::slice::from_raw_parts(mix.cast::<u8>(), size);
+            let format = Format::parse(header);
+            let initialized = if format.is_some() {
+                client.Initialize(
+                    AUDCLNT_SHAREMODE_SHARED,
+                    AUDCLNT_STREAMFLAGS_LOOPBACK,
+                    0,
+                    0,
+                    mix,
+                    None,
+                )
+            } else {
+                Err(Error::from_hresult(AUDCLNT_E_UNSUPPORTED_FORMAT))
+            };
+            CoTaskMemFree(Some(mix.cast()));
+            initialized?;
+            let format = format.ok_or_else(|| Error::from_hresult(AUDCLNT_E_UNSUPPORTED_FORMAT))?;
+            let capture = client.GetService()?;
+            client.Start()?;
+            Ok(Self {
+                capture,
+                client,
+                format,
+            })
+        }
+    }
+
+    fn blocks(&self) -> Result<(Vec<AudioBlock>, bool)> {
+        let mut blocks = Vec::new();
+        let mut discontinuity = false;
+        // SAFETY: GetBuffer and ReleaseBuffer are paired on the owning thread. WASAPI
+        // supplies frames * nBlockAlign bytes for non-silent packets until release.
+        unsafe {
+            for _ in 0..12 {
+                if self.capture.GetNextPacketSize()? == 0 {
+                    break;
+                }
+                let (mut data, mut frames, mut flags) = (std::ptr::null_mut(), 0, 0);
+                self.capture
+                    .GetBuffer(&raw mut data, &raw mut frames, &raw mut flags, None, None)?;
+                discontinuity |= flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY.0.cast_unsigned() != 0;
+                let silent = flags & AUDCLNT_BUFFERFLAGS_SILENT.0.cast_unsigned() != 0;
+                let data = if silent || data.is_null() {
+                    &[]
+                } else {
+                    std::slice::from_raw_parts(data, frames as usize * self.format.align)
+                };
+                blocks.push(self.format.levels(data, frames));
+                self.capture.ReleaseBuffer(frames)?;
+            }
+        }
+        Ok((blocks, discontinuity))
+    }
+}
+
+impl Drop for Stream {
+    fn drop(&mut self) {
+        // SAFETY: the initialized audio client belongs to this worker.
+        let _ = unsafe { self.client.Stop() };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn padded_multichannel_and_float_silence() {
+        let format = Format {
+            encoding: 1,
+            bytes: 3,
+            align: 8,
+            channels: 2,
+            rate: 48000,
+        };
+        let block = format.levels(&[0, 0, 128, 0, 0, 0, 255, 255], 1);
+        assert_eq!(block.peak, 1.0);
+        assert!((block.rms - 0.5_f64.sqrt()).abs() < 1e-12);
+        let format = Format {
+            encoding: 3,
+            bytes: 4,
+            align: 4,
+            channels: 1,
+            rate: 96000,
+        };
+        assert_eq!(format.levels(&f32::NAN.to_le_bytes(), 1).peak, 0.0);
+        assert_eq!(format.levels(&[], 960).seconds, 0.01);
+    }
+}

@@ -1,0 +1,34 @@
+    Blocking waiting for file lock on build directory
+   Compiling screenglow-core v0.1.0 (/home/lexx/workspace/development/ScreenGlow/crates/screenglow-core)
+    Finished `bench` profile [optimized] target(s) in 5.23s
+     Running benches/core.rs (target/release/deps/core-adfba9e8bc9a47a6)
+Changed-frame color sampling: 0.0110/0.0158/0.0203 ms median/p95/max (80 frames, 128×72)
+
+| Devices | Emitters | Sphere | Target FPS | Used cells | Bake ms | Mapping KiB | Spatial ms med/p95/max | Mix ms med/p95/max | Max allocs/frame |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | Off | 30 | 0 | 0.019 | 4.8 | 0.0006/0.0008/0.0008 | 0.0001/0.0002/0.0005 | 0 |
+| 4 | 0 | Off | 30 | 0 | 0.011 | 19.1 | 0.0018/0.0027/0.0028 | 0.0002/0.0004/0.0004 | 0 |
+| 20 | 0 | Off | 30 | 0 | 0.087 | 95.6 | 0.0082/0.0120/0.0131 | 0.0009/0.0013/0.0015 | 0 |
+| 50 | 0 | Off | 30 | 0 | 0.192 | 238.9 | 0.0202/0.0290/0.0317 | 0.0023/0.0036/0.0040 | 0 |
+| 1 | 1 | 16×8 | 15 | 8 | 0.020 | 10.7 | 0.0009/0.0013/0.0014 | 0.0002/0.0003/0.0003 | 0 |
+| 4 | 4 | 32×16 | 30 | 94 | 0.171 | 59.4 | 0.0104/0.0122/0.0187 | 0.0008/0.0012/0.0012 | 0 |
+| 4 | 4 | 64×32 | 30 | 160 | 0.272 | 67.5 | 0.0105/0.0125/0.0186 | 0.0008/0.0020/0.0034 | 0 |
+| 20 | 16 | 64×32 | 60 | 371 | 1.410 | 337.9 | 0.0330/0.0524/0.0798 | 0.0022/0.0040/0.0059 | 0 |
+| 50 | 32 | 128×64 | 60 | 906 | 5.781 | 966.2 | 0.0849/0.1272/0.3171 | 0.0059/0.0091/0.0584 | 0 |
+
+| Scene | Target FPS | Bake ms | Spatial ms | Mix ms |
+| --- | ---: | ---: | ---: | ---: |
+| 20 devices, Direct | 15 | 0.052 | 0.0070 | 0.0010 |
+| 20 devices, Virtual 64×32, 8 emitters | 15 | 0.856 | 0.0291 | 0.0009 |
+| 20 devices, Direct | 30 | 0.048 | 0.0071 | 0.0009 |
+| 20 devices, Virtual 64×32, 8 emitters | 30 | 0.877 | 0.0298 | 0.0009 |
+| 20 devices, Direct | 60 | 0.051 | 0.0072 | 0.0009 |
+| 20 devices, Virtual 64×32, 8 emitters | 60 | 0.873 | 0.0300 | 0.0009 |
+| 1 device, Vertical Light Bar | 30 | 0.004 | 0.0006 | 0.0001 |
+| 1 device, Horizontal Light Bar | 30 | 0.003 | 0.0005 | 0.0001 |
+| 1 device, Angled Light Bar | 30 | 0.002 | 0.0005 | 0.0001 |
+| 1 device, Rectangle Perimeter | 30 | 0.003 | 0.0005 | 0.0001 |
+| 1 device, Pixel Matrix | 30 | 0.003 | 0.0005 | 0.0001 |
+| 1 device, Single Point | 30 | 0.002 | 0.0005 | 0.0001 |
+
+Total allocations during the run: 41379 (13486 KiB requested)

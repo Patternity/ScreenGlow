@@ -1,0 +1,23 @@
+[package]
+name = "screenglow-sglp"
+description = "Embedded SGLP listener: credentials, permissions and the engine's game link"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tempfile = "3.27"
+screenglow-core.workspace = true
+sglp-core.workspace = true
+sglp-server.workspace = true
+sglp-discovery.workspace = true
+tokio = { workspace = true, features = ["net"] }
+tracing.workspace = true
+
+[dev-dependencies]
+sglp-client.workspace = true
+
+[lints]
+workspace = true

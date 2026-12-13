@@ -1,0 +1,85 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/screenglow-core",
+    "crates/screenglow-devices",
+    "crates/screenglow-platform",
+    "crates/screenglow-sglp",
+    "crates/screenglow-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+screenglow-core = { path = "crates/screenglow-core" }
+screenglow-devices = { path = "crates/screenglow-devices" }
+screenglow-platform = { path = "crates/screenglow-platform" }
+screenglow-sglp = { path = "crates/screenglow-sglp" }
+
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "ansi"] }
+tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
+zbus = { version = "6", default-features = false, features = ["tokio"] }
+futures-util = { version = "0.3", default-features = false }
+signal-hook = "0.3"
+x11rb = { version = "0.13", features = ["randr", "render"] }
+rustix = { version = "1", features = ["fs", "process", "param"] }
+eframe = { version = "0.38", default-features = false, features = ["glow", "x11", "default_fonts", "clipboard"] }
+
+# ScreenGlow Lighting Protocol, pinned to the Phase 2 revision (reproducible; no local path).
+sglp-core = { git = "ssh://git@github.com/Patternity/sglp.git", rev = "ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c" }
+sglp-server = { git = "ssh://git@github.com/Patternity/sglp.git", rev = "ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c" }
+sglp-client = { git = "ssh://git@github.com/Patternity/sglp.git", rev = "ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c" }
+sglp-discovery = { git = "ssh://git@github.com/Patternity/sglp.git", rev = "ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c" }
+
+[workspace.lints.rust]
+# Denied everywhere; only the allocation-counting benchmark opts out, with a reason.
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+panic_in_result_fn = "warn"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+clone_on_ref_ptr = "warn"
+redundant_clone = "warn"
+string_add = "warn"
+wildcard_imports = "warn"
+string_slice = "warn"
+dbg_macro = "warn"
+todo = "warn"
+# Pixel and index arithmetic converts small counts (at most a few thousand points) to f64.
+cast_precision_loss = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+similar_names = "allow"
+# The port reproduces the reference's exact float semantics (equality, zero tests, ties);
+# parity tests apply their documented tolerances explicitly.
+float_cmp = "allow"
+# Product and protocol names (ScreenGlow, SurpLife, PipeWire, BlueZ) appear throughout docs.
+doc_markdown = "allow"
+
+[profile.release]
+strip = true
+
+# `cargo build --profile profiling` keeps symbols and line tables for perf analysis.
+[profile.profiling]
+inherits = "release"
+strip = false
+debug = "line-tables-only"

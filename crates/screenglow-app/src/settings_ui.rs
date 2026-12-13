@@ -1,0 +1,571 @@
+//! The Settings page: everyday lighting and audio options first; projection models, rates,
+//! raw expressions and diagnostics behind collapsed sections.
+
+use eframe::egui::{self, RichText, Ui};
+use screenglow_core::color::{format_hex, parse_hex};
+use screenglow_core::engine::backend::{LinkState, LinkStatus};
+use screenglow_core::model::{BaseSource, DisplayMode, LightingMode, ProjectionModel};
+use screenglow_core::projection::SPHERE_WIDTHS;
+
+use crate::app::ScreenGlowApp;
+use crate::names::{light_title, output_name_title, shorten};
+use crate::theme;
+use crate::widgets;
+
+/// A labeled slider; returns whether it changed.
+fn slider(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    suffix: &str,
+) -> bool {
+    ui.label(label);
+    let changed = ui
+        .add(egui::Slider::new(value, range).suffix(suffix).fixed_decimals(2))
+        .changed();
+    ui.end_row();
+    changed
+}
+
+/// A labeled percentage slider over a 0–`max` fraction.
+fn percent(ui: &mut Ui, label: &str, value: &mut f64, max: f64) -> bool {
+    ui.label(label);
+    let mut shown = (*value * 100.0).round();
+    let changed = ui
+        .add(
+            egui::Slider::new(&mut shown, 0.0..=max * 100.0)
+                .suffix(" %")
+                .fixed_decimals(0),
+        )
+        .changed();
+    if changed {
+        *value = shown / 100.0;
+    }
+    ui.end_row();
+    changed
+}
+
+fn rate(ui: &mut Ui, label: &str, value: &mut u32, range: std::ops::RangeInclusive<u32>) -> bool {
+    ui.label(label);
+    let changed = ui.add(egui::Slider::new(value, range).suffix(" Hz")).changed();
+    ui.end_row();
+    changed
+}
+
+fn color_setting(ui: &mut Ui, value: &mut String) -> bool {
+    let mut color = parse_hex(value).unwrap_or([0, 0, 0]);
+    if ui.color_edit_button_srgb(&mut color).changed() {
+        *value = format_hex(color);
+        return true;
+    }
+    false
+}
+
+impl ScreenGlowApp {
+    pub(crate) fn settings_tab(&mut self, ui: &mut Ui) {
+        self.lighting_section(ui);
+        self.window_section(ui);
+        self.audio_open = egui::CollapsingHeader::new(RichText::new("Audio").strong())
+            .id_salt("settings-audio")
+            .show(ui, |ui| self.audio_section(ui))
+            .body_returned
+            .is_some();
+        egui::CollapsingHeader::new(RichText::new("Game Integration").strong())
+            .id_salt("settings-game-integration")
+            .default_open(self.settings.game.enabled)
+            .show(ui, |ui| self.game_integration(ui));
+        egui::CollapsingHeader::new(RichText::new("Lights and Bluetooth").strong())
+            .id_salt("settings-devices")
+            .show(ui, |ui| self.devices_section(ui));
+        egui::CollapsingHeader::new(RichText::new("Advanced").strong())
+            .id_salt("settings-advanced")
+            .show(ui, |ui| self.advanced_section(ui));
+        egui::CollapsingHeader::new(RichText::new("Diagnostics").strong())
+            .id_salt("settings-diagnostics")
+            .show(ui, |ui| self.diagnostics_section(ui));
+    }
+
+    fn lighting_section(&mut self, ui: &mut Ui) {
+        widgets::section(ui, "Lighting");
+        let mut changed = false;
+        egui::Grid::new("lighting")
+            .num_columns(2)
+            .spacing([10.0, 6.0])
+            .show(ui, |ui| {
+                ui.label("Light from");
+                let mut source = self.settings.source_kind();
+                if widgets::segmented(
+                    ui,
+                    &mut source,
+                    &[
+                        (BaseSource::Screen, "Display"),
+                        (BaseSource::Static, "Fixed color"),
+                        (BaseSource::Events, "Events only"),
+                    ],
+                ) {
+                    self.settings.set_base_source(source);
+                    changed = true;
+                }
+                ui.end_row();
+                if self.settings.source_kind() == BaseSource::Static {
+                    ui.label("Fixed color");
+                    changed |= color_setting(ui, &mut self.settings.static_hex);
+                    ui.end_row();
+                }
+                ui.label("Display");
+                changed |= self.display_choice(ui);
+                ui.end_row();
+                ui.label("Follow the mouse");
+                let mut follow = self.settings.mode == DisplayMode::FollowCursor;
+                if ui
+                    .checkbox(&mut follow, "")
+                    .on_hover_text("Light from whichever display the mouse pointer is on")
+                    .changed()
+                {
+                    self.settings.mode = if follow {
+                        DisplayMode::FollowCursor
+                    } else {
+                        DisplayMode::Manual
+                    };
+                    changed = true;
+                }
+                ui.end_row();
+                ui.label("Virtual sources");
+                let mut virtual_sources = self.settings.lighting_mode == LightingMode::Virtual;
+                if ui
+                    .checkbox(&mut virtual_sources, "")
+                    .on_hover_text(
+                        "Blend virtual light sources into nearby lights (and enable the Spatial Audio Field)",
+                    )
+                    .changed()
+                {
+                    self.settings.lighting_mode = if virtual_sources {
+                        LightingMode::Virtual
+                    } else {
+                        LightingMode::Direct
+                    };
+                    changed = true;
+                }
+                ui.end_row();
+                let s = &mut self.settings;
+                changed |= percent(ui, "Saturation", &mut s.saturation, 2.0);
+                changed |= percent(ui, "Color vibrance", &mut s.color_vibrance, 1.0);
+                changed |= percent(ui, "Shadow depth", &mut s.shadow_depth, 1.0);
+                ui.label("Compare");
+                changed |= ui
+                    .checkbox(&mut self.compare_natural, "Natural colors (A/B)")
+                    .on_hover_text(
+                        "While checked, the lights show the natural screen colors; the vibrance and \
+                         shadow sliders keep their values",
+                    )
+                    .changed();
+                ui.end_row();
+                let s = &mut self.settings;
+                changed |= slider(ui, "Smoothing", &mut s.smoothing, 0.0..=2.0, " s");
+                ui.label("Gentle effect");
+                changed |= ui
+                    .checkbox(&mut s.decorative, "")
+                    .on_hover_text("A slow decorative tint over the light")
+                    .changed();
+                ui.end_row();
+            });
+        widgets::hint(
+            ui,
+            "Color vibrance strengthens clear color accents of the picture; shadow depth deepens dark \
+             scenes. Both are SDR color enhancement of screen light, take effect immediately, and keep \
+             the natural colors at 0 %. Glow Events and the manual override keep their exact colors.",
+        );
+        if changed {
+            self.changed();
+        }
+    }
+
+    fn window_section(&mut self, ui: &mut Ui) {
+        widgets::section(ui, "Window");
+        let available = self.tray_available();
+        let mut changed = false;
+        ui.add_enabled_ui(available, |ui| {
+            changed |= ui
+                .checkbox(&mut self.settings.minimize_to_tray, "Minimize to the system tray")
+                .on_hover_text("Minimizing hides the window; lighting keeps running")
+                .changed();
+            changed |= ui
+                .checkbox(&mut self.settings.close_to_tray, "Close button hides to the tray")
+                .on_hover_text("Quit from the tray menu instead")
+                .changed();
+        });
+        widgets::hint(
+            ui,
+            if available {
+                "The tray icon shows or hides the window; its menu starts or stops lighting and quits."
+            } else {
+                "No system tray is available on this desktop; minimizing works normally."
+            },
+        );
+        if changed {
+            self.changed();
+        }
+    }
+
+    /// The display choice by friendly name; returns whether it changed.
+    fn display_choice(&mut self, ui: &mut Ui) -> bool {
+        let titles = self.titles();
+        let selected = output_name_title(
+            &self.settings.active,
+            &self.settings.room.screens,
+            &self.view.outputs,
+        );
+        let mut changed = false;
+        egui::ComboBox::from_id_salt("active-display")
+            .selected_text(shorten(&selected, 30))
+            .width(220.0)
+            .show_ui(ui, |ui| {
+                for (index, output) in self.view.outputs.iter().enumerate() {
+                    let title = titles
+                        .get(&output.name)
+                        .cloned()
+                        .unwrap_or_else(|| crate::names::output_title(output, index));
+                    let text = format!(
+                        "{} · {}",
+                        shorten(&title, 30),
+                        crate::names::output_details(output)
+                    );
+                    if ui
+                        .selectable_label(self.settings.active == output.name, text)
+                        .on_hover_text(&output.name)
+                        .clicked()
+                        && self.settings.active != output.name
+                    {
+                        self.settings.active.clone_from(&output.name);
+                        changed = true;
+                    }
+                }
+            });
+        changed
+    }
+
+    fn audio_section(&mut self, ui: &mut Ui) {
+        let mut changed = ui
+            .checkbox(&mut self.settings.audio_effects, "React to playing audio")
+            .changed();
+        egui::Grid::new("audio")
+            .num_columns(2)
+            .spacing([10.0, 6.0])
+            .show(ui, |ui| {
+                let s = &mut self.settings;
+                changed |= percent(ui, "Sensitivity", &mut s.audio_sensitivity, 1.0);
+                changed |= percent(ui, "Effect strength", &mut s.audio_strength, 1.0);
+                changed |= slider(ui, "Decay", &mut s.audio_decay, 0.12..=1.2, " s");
+                ui.label("Audio reaches");
+                let sink = self.view.audio_sink.clone();
+                let current = self.settings.audio_route(sink.as_deref()).to_owned();
+                let (target, mask) = current.split_once('|').unwrap_or((current.as_str(), ""));
+                let mut choice = match target.trim() {
+                    "Disabled" => "Disabled",
+                    "Physical" => "Physical",
+                    "Virtual" => "Virtual",
+                    "" | "All" => "All",
+                    _ => "Custom",
+                };
+                let before = choice;
+                let mut options = vec![
+                    ("All", "All lights"),
+                    ("Physical", "Physical"),
+                    ("Virtual", "Virtual"),
+                    ("Disabled", "Off"),
+                ];
+                if before == "Custom" {
+                    options.push(("Custom", "Custom"));
+                }
+                if widgets::segmented(ui, &mut choice, &options) && choice != before {
+                    let mask = mask.trim();
+                    let value = if mask.is_empty() || choice == "Disabled" {
+                        choice.to_owned()
+                    } else {
+                        format!("{choice}|{mask}")
+                    };
+                    let key = sink.unwrap_or_else(|| "*".to_owned());
+                    self.settings.audio_routes.insert(key, value);
+                    changed = true;
+                }
+                ui.end_row();
+                ui.label("Level");
+                #[expect(clippy::cast_possible_truncation, reason = "a 0–1 meter drawn as f32")]
+                let meter = self.view.audio_meter as f32;
+                ui.add(egui::ProgressBar::new(meter).desired_width(180.0));
+                ui.end_row();
+            });
+        if let Some(sink) = &self.view.audio_sink {
+            widgets::truncated(ui, RichText::new(format!("Output: {sink}")).color(theme::MUTED));
+        }
+        if !self.view.audio_status.is_empty() {
+            widgets::truncated(ui, RichText::new(&self.view.audio_status).color(theme::MUTED));
+        }
+        egui::CollapsingHeader::new("Advanced audio").id_salt("audio-advanced").show(ui, |ui| {
+            egui::Grid::new("audio-advanced-grid").num_columns(2).show(ui, |ui| {
+                ui.label("Route for this output");
+                let sink = self.view.audio_sink.clone();
+                let current = self.settings.audio_route(sink.as_deref()).to_owned();
+                if let Some(value) = self.entry(ui, "audio-route", &current, "All") {
+                    let value = if value.is_empty() { "All".to_owned() } else { value };
+                    let key = sink.unwrap_or_else(|| "*".to_owned());
+                    self.settings.audio_routes.insert(key, value);
+                    changed = true;
+                }
+                ui.end_row();
+                ui.label("Spatial Audio Field");
+                changed |= ui
+                    .checkbox(&mut self.settings.spatial_audio, "with virtual sources")
+                    .changed();
+                ui.end_row();
+            });
+            widgets::hint(
+                ui,
+                "Routes: All, Disabled, Physical, Virtual, group:Name, tag:Name, device:Name, region:X,Y,Z,R; \
+                 append |Top or |pixels:0,1. Press Enter or leave the field to apply.",
+            );
+        });
+        if changed {
+            self.changed();
+        }
+    }
+
+    fn devices_section(&mut self, ui: &mut Ui) {
+        let mut changed = ui
+            .checkbox(
+                &mut self.settings.lamp_confirmations,
+                "Confirm connections and audio output changes",
+            )
+            .changed();
+        egui::Grid::new("confirmations").num_columns(2).show(ui, |ui| {
+            ui.label("Connection color");
+            changed |= color_setting(ui, &mut self.settings.connection_color);
+            ui.end_row();
+            ui.label("Audio output change color");
+            changed |= color_setting(ui, &mut self.settings.audio_output_color);
+            ui.end_row();
+        });
+        if changed {
+            self.changed();
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Search for Bluetooth lights").clicked() {
+                self.devices.search();
+                self.dialog = Some(crate::app::Dialog::AddLight);
+            }
+            if ui.button("Add emulated light").clicked() {
+                self.add_emulated();
+            }
+        });
+        widgets::section(ui, "Connected lights");
+        let lights: Vec<(String, Option<LinkStatus>)> = self
+            .settings
+            .room
+            .lights
+            .iter()
+            .filter_map(|light| {
+                let device = light.device.as_ref()?;
+                Some((light_title(light), self.view.statuses.get(device).cloned()))
+            })
+            .collect();
+        if lights.is_empty() {
+            widgets::hint(ui, "No physical lights in the room.");
+        }
+        for (name, status) in lights {
+            let status = status.unwrap_or_else(|| LinkStatus::new(LinkState::Disconnected));
+            let color = if status.is_connected() {
+                theme::ACCENT
+            } else {
+                theme::MUTED
+            };
+            let power = match status.power {
+                Some(true) => " · on",
+                Some(false) => " · off",
+                None => "",
+            };
+            widgets::truncated(
+                ui,
+                RichText::new(format!("{} · {}{power}", shorten(&name, 30), status.state)).color(color),
+            )
+            .on_hover_text(name);
+        }
+    }
+
+    fn advanced_section(&mut self, ui: &mut Ui) {
+        let mut changed = false;
+        egui::Grid::new("advanced")
+            .num_columns(2)
+            .spacing([10.0, 6.0])
+            .show(ui, |ui| {
+                ui.label("Projection model");
+                egui::ComboBox::from_id_salt("projection")
+                    .selected_text(self.settings.projection.label())
+                    .width(220.0)
+                    .show_ui(ui, |ui| {
+                        for model in ProjectionModel::ALL {
+                            changed |= ui
+                                .selectable_value(&mut self.settings.projection, *model, model.label())
+                                .changed();
+                        }
+                    });
+                ui.end_row();
+                let s = &mut self.settings;
+                changed |= slider(ui, "Horizontal spread", &mut s.spread, 0.25..=4.0, "");
+                changed |= slider(ui, "Distance attenuation", &mut s.attenuation, 0.0..=3.0, "");
+                changed |= slider(ui, "Cursor delay", &mut s.cursor_delay, 0.0..=2.0, " s");
+                changed |= rate(ui, "Light updates", &mut s.update_rate, 1..=40);
+                changed |= rate(ui, "Screen capture", &mut s.capture_rate, 5..=60);
+                changed |= rate(ui, "Composition", &mut s.composition_rate, 5..=60);
+                ui.label("Directional resolution");
+                egui::ComboBox::from_id_salt("sphere")
+                    .selected_text(format!("{}×{}", s.sphere_width, s.sphere_width / 2))
+                    .show_ui(ui, |ui| {
+                        for width in SPHERE_WIDTHS {
+                            changed |= ui
+                                .selectable_value(
+                                    &mut s.sphere_width,
+                                    width,
+                                    format!("{width}×{}", width / 2),
+                                )
+                                .changed();
+                        }
+                    });
+                ui.end_row();
+                changed |= rate(ui, "Directional field", &mut s.field_rate, 5..=60);
+                ui.label("Live light preview");
+                changed |= ui.checkbox(&mut s.room_preview, "on the plan").changed();
+                ui.end_row();
+                ui.label("Manual override color");
+                let current = s.manual_color.clone();
+                ui.horizontal(|ui| {
+                    let mut enabled = !current.is_empty();
+                    if ui.checkbox(&mut enabled, "").changed() {
+                        s.manual_color = if enabled {
+                            "#FF0000".to_owned()
+                        } else {
+                            String::new()
+                        };
+                        changed = true;
+                    }
+                    if enabled {
+                        changed |= color_setting(ui, &mut s.manual_color);
+                    }
+                });
+                ui.end_row();
+                ui.label("Override target");
+                let target = self.settings.manual_target.clone();
+                if let Some(value) = self.entry(ui, "manual-target", &target, "All") {
+                    self.settings.manual_target = value;
+                    changed = true;
+                }
+                ui.end_row();
+            });
+        widgets::hint(
+            ui,
+            match self.settings.projection {
+                ProjectionModel::Physical => {
+                    "Physical display: image rows spread horizontally at their height; distance only blurs and dims."
+                }
+                ProjectionModel::Cone => {
+                    "Reference cone (v1 Direct): the image row also depends on distance and spread."
+                }
+                ProjectionModel::Directional => {
+                    "Directional field: colors come from a sphere around the display; rows follow the elevation \
+                     angle, so they change with distance."
+                }
+            },
+        );
+        if changed {
+            self.changed();
+        }
+    }
+
+    fn diagnostics_section(&mut self, ui: &mut Ui) {
+        let metrics = self.view.metrics;
+        egui::Grid::new("diagnostics")
+            .num_columns(2)
+            .spacing([10.0, 4.0])
+            .show(ui, |ui| {
+                for (label, value) in [
+                    (
+                        "Capture",
+                        format!("{:.1} FPS · {:.2} ms", metrics.capture_fps, metrics.capture_ms),
+                    ),
+                    ("Sampling", format!("{:.3} ms", metrics.sampling_ms)),
+                    (
+                        "Composition",
+                        format!(
+                            "{:.1} FPS · {:.3} ms",
+                            metrics.composition_fps, metrics.compose_ms
+                        ),
+                    ),
+                    ("Spatial render", format!("{:.3} ms", metrics.spatial_ms)),
+                    ("Last bake", format!("{:.2} ms", metrics.bake_ms)),
+                    ("Process CPU", format!("{:.1} %", metrics.cpu_percent)),
+                    ("Memory", format!("{:.1} MiB", metrics.rss_mib)),
+                    ("Palette bands", format!("{}", self.view.bands)),
+                ] {
+                    ui.label(label);
+                    ui.label(RichText::new(value).monospace());
+                    ui.end_row();
+                }
+            });
+        widgets::section(ui, "Links");
+        for light in &self.settings.room.lights {
+            let Some(device) = &light.device else {
+                continue;
+            };
+            let status = self
+                .view
+                .statuses
+                .get(device)
+                .cloned()
+                .unwrap_or_else(|| LinkStatus::new(LinkState::Disconnected));
+            ui.add(
+                egui::Label::new(
+                    RichText::new(format!(
+                        "{} [{device}] {} · {} points · {:.0} Hz · write {:.2} ms · wait {:.2} ms · replaced {} · pending {}",
+                        shorten(&light_title(light), 24),
+                        status.state,
+                        status.zones,
+                        status.hz,
+                        status.write_ms,
+                        status.wait_ms,
+                        status.coalesced,
+                        u8::from(status.pending)
+                    ))
+                    .small()
+                    .monospace(),
+                )
+                .wrap(),
+            );
+        }
+        widgets::section(ui, "Files");
+        let paths: Vec<(&str, String)> = [
+            (
+                "Configuration",
+                self.config_path().map(|path| path.display().to_string()),
+            ),
+            ("Log", self.log_path().map(|path| path.display().to_string())),
+        ]
+        .into_iter()
+        .filter_map(|(label, path)| Some((label, path?)))
+        .collect();
+        for (label, path) in paths {
+            ui.horizontal(|ui| {
+                ui.label(label);
+                if ui.small_button("Copy path").clicked() {
+                    ui.ctx().copy_text(path.clone());
+                }
+            });
+            ui.add(egui::Label::new(RichText::new(path).small().monospace()).wrap());
+        }
+        if !self.view.status_line.is_empty() {
+            widgets::truncated(
+                ui,
+                RichText::new(&self.view.status_line).small().color(theme::MUTED),
+            );
+        }
+    }
+}

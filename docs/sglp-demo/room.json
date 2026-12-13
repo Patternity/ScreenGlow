@@ -1,0 +1,119 @@
+{
+  "format_version": 2,
+  "brightness": 0.15,
+  "smoothing": 0.18,
+  "active": "SG-Lab",
+  "base_source": "Static",
+  "static_hex": "#222244",
+  "lamp_confirmations": false,
+  "room": {
+    "width": 6,
+    "height": 6,
+    "screens": [
+      {
+        "output": "SG-Lab",
+        "name": "Game display",
+        "x": 3,
+        "y": 0.65,
+        "z": 1.3,
+        "width": 1.4,
+        "aspect": 1.7777778
+      }
+    ],
+    "listener": {
+      "x": 3,
+      "y": 3,
+      "z": 1.3,
+      "yaw": 0,
+      "display": "SG-Lab",
+      "face_display": true
+    },
+    "lights": [
+      {
+        "id": "front",
+        "name": "Front",
+        "x": 3,
+        "y": 1,
+        "z": 1.3,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-Front"
+        },
+        "shape": "Single Point",
+        "zone_count": 18,
+        "device_rate": 20
+      },
+      {
+        "id": "behind",
+        "name": "Behind",
+        "x": 3,
+        "y": 5,
+        "z": 1.3,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-Behind"
+        },
+        "shape": "Single Point",
+        "zone_count": 18,
+        "device_rate": 20
+      },
+      {
+        "id": "left",
+        "name": "Left",
+        "x": 1,
+        "y": 3,
+        "z": 1.3,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-Left"
+        },
+        "shape": "Single Point",
+        "zone_count": 18,
+        "device_rate": 20
+      },
+      {
+        "id": "right",
+        "name": "Right",
+        "x": 5,
+        "y": 3,
+        "z": 1.3,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-Right"
+        },
+        "shape": "Single Point",
+        "zone_count": 18,
+        "device_rate": 20
+      },
+      {
+        "id": "above",
+        "name": "Above",
+        "x": 3,
+        "y": 3,
+        "z": 2.7,
+        "device": {
+          "transport": "sim",
+          "value": "SGLP-Above"
+        },
+        "shape": "Single Point",
+        "zone_count": 18,
+        "device_rate": 20
+      }
+    ]
+  },
+  "game": {
+    "enabled": true,
+    "source": "Automatic",
+    "port": 47681,
+    "allow_lighting": true,
+    "allow_events": true,
+    "ask_new_games": true,
+    "applications": {
+      "org.patternity.sglp-demo": {
+        "name": "SGLP Demo",
+        "allowed": true
+      }
+    },
+    "event_intensity": 0.35
+  }
+}

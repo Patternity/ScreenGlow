@@ -1,0 +1,148 @@
+{
+  "coordinates16x8": [
+    {
+      "name": "forward",
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "uv": [
+        8,
+        3.5
+      ]
+    },
+    {
+      "name": "right",
+      "direction": [
+        1,
+        0,
+        0
+      ],
+      "uv": [
+        12,
+        3.5
+      ]
+    },
+    {
+      "name": "left",
+      "direction": [
+        -1,
+        0,
+        0
+      ],
+      "uv": [
+        4,
+        3.5
+      ]
+    },
+    {
+      "name": "behind positive zero",
+      "direction": [
+        0.0,
+        -1,
+        0
+      ],
+      "uv": [
+        0,
+        3.5
+      ]
+    },
+    {
+      "name": "behind negative zero",
+      "direction": [
+        -0.0,
+        -1,
+        0
+      ],
+      "uv": [
+        0,
+        3.5
+      ]
+    },
+    {
+      "name": "seam from right",
+      "direction": [
+        1,
+        -1,
+        0
+      ],
+      "uv": [
+        14,
+        3.5
+      ]
+    },
+    {
+      "name": "seam from left",
+      "direction": [
+        -1,
+        -1,
+        0
+      ],
+      "uv": [
+        2,
+        3.5
+      ]
+    },
+    {
+      "name": "north pole",
+      "direction": [
+        0,
+        0,
+        1
+      ],
+      "uv": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "south pole",
+      "direction": [
+        0,
+        0,
+        -1
+      ],
+      "uv": [
+        0,
+        7
+      ]
+    }
+  ],
+  "cameraRotations": [
+    {
+      "yawRightDegrees": 90,
+      "before": [
+        0,
+        1,
+        0
+      ],
+      "after": [
+        -1,
+        0,
+        0
+      ],
+      "uv16x8": [
+        4,
+        3.5
+      ]
+    },
+    {
+      "yawRightDegrees": 90,
+      "before": [
+        1,
+        0,
+        0
+      ],
+      "after": [
+        0,
+        1,
+        0
+      ],
+      "uv16x8": [
+        8,
+        3.5
+      ]
+    }
+  ]
+}

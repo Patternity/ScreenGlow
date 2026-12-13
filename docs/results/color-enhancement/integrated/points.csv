@@ -1,0 +1,325 @@
+scene,variant,point,rgb,saturation,value
+White + small red,Natural,0,#F5F4F4,0.0029,0.9607
+White + small red,Natural,1,#F5F4F4,0.0023,0.9608
+White + small red,Natural,2,#F5F4F4,0.0029,0.9607
+White + small red,Natural,3,#F5DADA,0.1084,0.9594
+White + small red,Natural,4,#F37172,0.5365,0.9538
+White + small red,Natural,5,#F5DADA,0.1084,0.9594
+White + small red,Natural,6,#F5F4F4,0.0029,0.9607
+White + small red,Natural,7,#F5F4F4,0.0023,0.9608
+White + small red,Natural,8,#F5F4F4,0.0029,0.9607
+White + small red,Vibrance 50%,0,#F5F4F4,0.0029,0.9607
+White + small red,Vibrance 50%,1,#F5F4F4,0.0023,0.9608
+White + small red,Vibrance 50%,2,#F5F4F4,0.0029,0.9607
+White + small red,Vibrance 50%,3,#F5D5D6,0.1273,0.9591
+White + small red,Vibrance 50%,4,#F35658,0.6455,0.9524
+White + small red,Vibrance 50%,5,#F5D5D6,0.1273,0.9591
+White + small red,Vibrance 50%,6,#F5F4F4,0.0029,0.9607
+White + small red,Vibrance 50%,7,#F5F4F4,0.0023,0.9608
+White + small red,Vibrance 50%,8,#F5F4F4,0.0029,0.9607
+White + small red,Vibrance 100%,0,#F5F4F4,0.0029,0.9607
+White + small red,Vibrance 100%,1,#F5F4F4,0.0023,0.9608
+White + small red,Vibrance 100%,2,#F5F4F4,0.0029,0.9607
+White + small red,Vibrance 100%,3,#F5D1D1,0.1461,0.9589
+White + small red,Vibrance 100%,4,#F33B3D,0.7548,0.9510
+White + small red,Vibrance 100%,5,#F5D1D1,0.1461,0.9589
+White + small red,Vibrance 100%,6,#F5F4F4,0.0029,0.9607
+White + small red,Vibrance 100%,7,#F5F4F4,0.0023,0.9608
+White + small red,Vibrance 100%,8,#F5F4F4,0.0029,0.9607
+White + small red,Shadow 50%,0,#F2F2F2,0.0029,0.9508
+White + small red,Shadow 50%,1,#F2F2F2,0.0023,0.9508
+White + small red,Shadow 50%,2,#F2F2F2,0.0029,0.9508
+White + small red,Shadow 50%,3,#F2D8D8,0.1084,0.9491
+White + small red,Shadow 50%,4,#F06F71,0.5365,0.9421
+White + small red,Shadow 50%,5,#F2D8D8,0.1084,0.9491
+White + small red,Shadow 50%,6,#F2F2F2,0.0029,0.9508
+White + small red,Shadow 50%,7,#F2F2F2,0.0023,0.9508
+White + small red,Shadow 50%,8,#F2F2F2,0.0029,0.9508
+White + small red,Shadow 100%,0,#F0EFEF,0.0029,0.9408
+White + small red,Shadow 100%,1,#F0EFEF,0.0023,0.9408
+White + small red,Shadow 100%,2,#F0EFEF,0.0029,0.9408
+White + small red,Shadow 100%,3,#EFD5D6,0.1084,0.9388
+White + small red,Shadow 100%,4,#ED6E6F,0.5365,0.9305
+White + small red,Shadow 100%,5,#EFD5D6,0.1084,0.9388
+White + small red,Shadow 100%,6,#F0EFEF,0.0029,0.9408
+White + small red,Shadow 100%,7,#F0EFEF,0.0023,0.9408
+White + small red,Shadow 100%,8,#F0EFEF,0.0029,0.9408
+White + small red,Both 100%,0,#F0EFEF,0.0029,0.9408
+White + small red,Both 100%,1,#F0EFEF,0.0023,0.9408
+White + small red,Both 100%,2,#F0EFEF,0.0029,0.9408
+White + small red,Both 100%,3,#EFCCCD,0.1461,0.9380
+White + small red,Both 100%,4,#EC3A3C,0.7548,0.9263
+White + small red,Both 100%,5,#EFCCCD,0.1461,0.9380
+White + small red,Both 100%,6,#F0EFEF,0.0029,0.9408
+White + small red,Both 100%,7,#F0EFEF,0.0023,0.9408
+White + small red,Both 100%,8,#F0EFEF,0.0029,0.9408
+Gray + blue / green,Natural,0,#5B6EB6,0.5017,0.7129
+Gray + blue / green,Natural,1,#5C6FB5,0.4933,0.7109
+Gray + blue / green,Natural,2,#828898,0.1452,0.5972
+Gray + blue / green,Natural,3,#2D60C4,0.7686,0.7686
+Gray + blue / green,Natural,4,#1A8894,0.8222,0.5802
+Gray + blue / green,Natural,5,#2DB95B,0.7564,0.7241
+Gray + blue / green,Natural,6,#7D9A83,0.1889,0.6038
+Gray + blue / green,Natural,7,#45BD57,0.6373,0.7408
+Gray + blue / green,Natural,8,#3EC053,0.6749,0.7537
+Gray + blue / green,Vibrance 50%,0,#4B64C1,0.6099,0.7573
+Gray + blue / green,Vibrance 50%,1,#4C64C1,0.6033,0.7559
+Gray + blue / green,Vibrance 50%,2,#7F879A,0.1737,0.6051
+Gray + blue / green,Vibrance 50%,3,#245ACA,0.8201,0.7939
+Gray + blue / green,Vibrance 50%,4,#1A8893,0.8264,0.5783
+Gray + blue / green,Vibrance 50%,5,#25BD55,0.8018,0.7421
+Gray + blue / green,Vibrance 50%,6,#7A9C81,0.2147,0.6102
+Gray + blue / green,Vibrance 50%,7,#35C64B,0.7318,0.7777
+Gray + blue / green,Vibrance 50%,8,#32C849,0.7500,0.7838
+Gray + blue / green,Vibrance 100%,0,#3C5ACC,0.7061,0.8018
+Gray + blue / green,Vibrance 100%,1,#3D5ACC,0.7010,0.8008
+Gray + blue / green,Vibrance 100%,2,#7D859C,0.2015,0.6130
+Gray + blue / green,Vibrance 100%,3,#1C55D1,0.8683,0.8192
+Gray + blue / green,Vibrance 100%,4,#198993,0.8306,0.5763
+Gray + blue / green,Vibrance 100%,5,#1EC250,0.8451,0.7600
+Gray + blue / green,Vibrance 100%,6,#789D7F,0.2400,0.6167
+Gray + blue / green,Vibrance 100%,7,#26D03F,0.8178,0.8146
+Gray + blue / green,Vibrance 100%,8,#25D040,0.8195,0.8139
+Gray + blue / green,Shadow 50%,0,#5365A7,0.5017,0.6537
+Gray + blue / green,Shadow 50%,1,#5465A6,0.4933,0.6515
+Gray + blue / green,Shadow 50%,2,#727886,0.1452,0.5241
+Gray + blue / green,Shadow 50%,3,#2A5AB7,0.7686,0.7183
+Gray + blue / green,Shadow 50%,4,#177781,0.8222,0.5055
+Gray + blue / green,Shadow 50%,5,#29AA54,0.7564,0.6667
+Gray + blue / green,Shadow 50%,6,#6E8774,0.1889,0.5312
+Gray + blue / green,Shadow 50%,7,#3FAF51,0.6373,0.6860
+Gray + blue / green,Shadow 50%,8,#3AB34D,0.6749,0.7010
+Gray + blue / green,Shadow 100%,0,#4C5C98,0.5017,0.5946
+Gray + blue / green,Shadow 100%,1,#4D5C97,0.4933,0.5921
+Gray + blue / green,Shadow 100%,2,#626773,0.1452,0.4509
+Gray + blue / green,Shadow 100%,3,#2754AA,0.7686,0.6681
+Gray + blue / green,Shadow 100%,4,#14656E,0.8222,0.4308
+Gray + blue / green,Shadow 100%,5,#269B4D,0.7564,0.6092
+Gray + blue / green,Shadow 100%,6,#5F7564,0.1889,0.4587
+Gray + blue / green,Shadow 100%,7,#3AA14A,0.6373,0.6311
+Gray + blue / green,Shadow 100%,8,#36A547,0.6749,0.6482
+Gray + blue / green,Both 100%,0,#3550B6,0.7061,0.7131
+Gray + blue / green,Both 100%,1,#3650B5,0.7010,0.7118
+Gray + blue / green,Both 100%,2,#606678,0.2015,0.4697
+Gray + blue / green,Both 100%,3,#194CBC,0.8683,0.7371
+Gray + blue / green,Both 100%,4,#12656D,0.8306,0.4262
+Gray + blue / green,Both 100%,5,#1AA745,0.8451,0.6566
+Gray + blue / green,Both 100%,6,#5C7962,0.2400,0.4742
+Gray + blue / green,Both 100%,7,#22BA39,0.8178,0.7307
+Gray + blue / green,Both 100%,8,#22BA39,0.8195,0.7297
+Black + bright lights,Natural,0,#9C5B17,0.8540,0.6129
+Black + bright lights,Natural,1,#100E0C,0.2289,0.0626
+Black + bright lights,Natural,2,#12100D,0.2683,0.0697
+Black + bright lights,Natural,3,#B1691E,0.8318,0.6938
+Black + bright lights,Natural,4,#111111,0.0421,0.0679
+Black + bright lights,Natural,5,#2B79B0,0.7554,0.6903
+Black + bright lights,Natural,6,#342515,0.5960,0.2029
+Black + bright lights,Natural,7,#0E1010,0.1529,0.0641
+Black + bright lights,Natural,8,#2777B0,0.7792,0.6891
+Black + bright lights,Vibrance 50%,0,#A96118,0.8596,0.6624
+Black + bright lights,Vibrance 50%,1,#100E0C,0.2289,0.0626
+Black + bright lights,Vibrance 50%,2,#12100D,0.2683,0.0697
+Black + bright lights,Vibrance 50%,3,#B76C1E,0.8348,0.7163
+Black + bright lights,Vibrance 50%,4,#111111,0.0421,0.0679
+Black + bright lights,Vibrance 50%,5,#2C7EB7,0.7590,0.7183
+Black + bright lights,Vibrance 50%,6,#382715,0.6215,0.2197
+Black + bright lights,Vibrance 50%,7,#0E1010,0.1529,0.0641
+Black + bright lights,Vibrance 50%,8,#287BB7,0.7819,0.7171
+Black + bright lights,Vibrance 100%,0,#B66819,0.8644,0.7120
+Black + bright lights,Vibrance 100%,1,#100E0C,0.2289,0.0626
+Black + bright lights,Vibrance 100%,2,#12100D,0.2683,0.0697
+Black + bright lights,Vibrance 100%,3,#BC6F1F,0.8377,0.7389
+Black + bright lights,Vibrance 100%,4,#111111,0.0421,0.0679
+Black + bright lights,Vibrance 100%,5,#2D82BE,0.7624,0.7462
+Black + bright lights,Vibrance 100%,6,#3C2A16,0.6434,0.2365
+Black + bright lights,Vibrance 100%,7,#0E1010,0.1529,0.0641
+Black + bright lights,Vibrance 100%,8,#2980BE,0.7844,0.7450
+Black + bright lights,Shadow 50%,0,#8A5014,0.8540,0.5413
+Black + bright lights,Shadow 50%,1,#080706,0.2289,0.0326
+Black + bright lights,Shadow 50%,2,#090807,0.2683,0.0371
+Black + bright lights,Shadow 50%,3,#A1601B,0.8318,0.6319
+Black + bright lights,Shadow 50%,4,#090909,0.0421,0.0359
+Black + bright lights,Shadow 50%,5,#276EA0,0.7554,0.6280
+Black + bright lights,Shadow 50%,6,#23190E,0.5960,0.1376
+Black + bright lights,Shadow 50%,7,#070809,0.1529,0.0335
+Black + bright lights,Shadow 50%,8,#236CA0,0.7792,0.6266
+Black + bright lights,Shadow 100%,0,#784511,0.8540,0.4696
+Black + bright lights,Shadow 100%,1,#010101,0.2289,0.0026
+Black + bright lights,Shadow 100%,2,#010101,0.2683,0.0044
+Black + bright lights,Shadow 100%,3,#915618,0.8318,0.5700
+Black + bright lights,Shadow 100%,4,#010101,0.0421,0.0039
+Black + bright lights,Shadow 100%,5,#236390,0.7554,0.5656
+Black + bright lights,Shadow 100%,6,#120D07,0.5960,0.0724
+Black + bright lights,Shadow 100%,7,#010101,0.1529,0.0029
+Black + bright lights,Shadow 100%,8,#206190,0.7792,0.5641
+Black + bright lights,Both 100%,0,#975715,0.8644,0.5934
+Black + bright lights,Both 100%,1,#010101,0.2289,0.0026
+Black + bright lights,Both 100%,2,#010101,0.2683,0.0044
+Black + bright lights,Both 100%,3,#A05F1A,0.8377,0.6286
+Black + bright lights,Both 100%,4,#010101,0.0421,0.0039
+Black + bright lights,Both 100%,5,#276FA3,0.7624,0.6382
+Black + bright lights,Both 100%,6,#191109,0.6434,0.0961
+Black + bright lights,Both 100%,7,#010101,0.1529,0.0029
+Black + bright lights,Both 100%,8,#236DA2,0.7844,0.6366
+Pastels,Natural,0,#E7C8CD,0.1309,0.9044
+Pastels,Natural,1,#D9E6D6,0.0680,0.9019
+Pastels,Natural,2,#C9D2E9,0.1358,0.9120
+Pastels,Natural,3,#E7C8CD,0.1309,0.9044
+Pastels,Natural,4,#D9E6D6,0.0680,0.9019
+Pastels,Natural,5,#C9D2E9,0.1358,0.9120
+Pastels,Natural,6,#E7C8CD,0.1309,0.9044
+Pastels,Natural,7,#D9E6D6,0.0680,0.9019
+Pastels,Natural,8,#C9D2E9,0.1358,0.9120
+Pastels,Vibrance 50%,0,#E7C8CD,0.1309,0.9044
+Pastels,Vibrance 50%,1,#D9E6D6,0.0680,0.9019
+Pastels,Vibrance 50%,2,#C9D2E9,0.1358,0.9120
+Pastels,Vibrance 50%,3,#E7C8CD,0.1309,0.9044
+Pastels,Vibrance 50%,4,#D9E6D6,0.0680,0.9019
+Pastels,Vibrance 50%,5,#C9D2E9,0.1358,0.9120
+Pastels,Vibrance 50%,6,#E7C8CD,0.1309,0.9044
+Pastels,Vibrance 50%,7,#D9E6D6,0.0680,0.9019
+Pastels,Vibrance 50%,8,#C9D2E9,0.1358,0.9120
+Pastels,Vibrance 100%,0,#E7C8CD,0.1309,0.9044
+Pastels,Vibrance 100%,1,#D9E6D6,0.0680,0.9019
+Pastels,Vibrance 100%,2,#C9D2E9,0.1358,0.9120
+Pastels,Vibrance 100%,3,#E7C8CD,0.1309,0.9044
+Pastels,Vibrance 100%,4,#D9E6D6,0.0680,0.9019
+Pastels,Vibrance 100%,5,#C9D2E9,0.1358,0.9120
+Pastels,Vibrance 100%,6,#E7C8CD,0.1309,0.9044
+Pastels,Vibrance 100%,7,#D9E6D6,0.0680,0.9019
+Pastels,Vibrance 100%,8,#C9D2E9,0.1358,0.9120
+Pastels,Shadow 50%,0,#E1C3C8,0.1309,0.8812
+Pastels,Shadow 50%,1,#D3E0D1,0.0680,0.8781
+Pastels,Shadow 50%,2,#C4CDE3,0.1358,0.8904
+Pastels,Shadow 50%,3,#E1C3C8,0.1309,0.8812
+Pastels,Shadow 50%,4,#D3E0D1,0.0680,0.8781
+Pastels,Shadow 50%,5,#C4CDE3,0.1358,0.8904
+Pastels,Shadow 50%,6,#E1C3C8,0.1309,0.8812
+Pastels,Shadow 50%,7,#D3E0D1,0.0680,0.8781
+Pastels,Shadow 50%,8,#C4CDE3,0.1358,0.8904
+Pastels,Shadow 100%,0,#DBBEC3,0.1309,0.8579
+Pastels,Shadow 100%,1,#CDDACB,0.0680,0.8543
+Pastels,Shadow 100%,2,#BFC8DE,0.1358,0.8689
+Pastels,Shadow 100%,3,#DBBEC3,0.1309,0.8579
+Pastels,Shadow 100%,4,#CDDACB,0.0680,0.8543
+Pastels,Shadow 100%,5,#BFC8DE,0.1358,0.8689
+Pastels,Shadow 100%,6,#DBBEC3,0.1309,0.8579
+Pastels,Shadow 100%,7,#CDDACB,0.0680,0.8543
+Pastels,Shadow 100%,8,#BFC8DE,0.1358,0.8689
+Pastels,Both 100%,0,#DBBEC3,0.1309,0.8579
+Pastels,Both 100%,1,#CDDACB,0.0680,0.8543
+Pastels,Both 100%,2,#BFC8DE,0.1358,0.8689
+Pastels,Both 100%,3,#DBBEC3,0.1309,0.8579
+Pastels,Both 100%,4,#CDDACB,0.0680,0.8543
+Pastels,Both 100%,5,#BFC8DE,0.1358,0.8689
+Pastels,Both 100%,6,#DBBEC3,0.1309,0.8579
+Pastels,Both 100%,7,#CDDACB,0.0680,0.8543
+Pastels,Both 100%,8,#BFC8DE,0.1358,0.8689
+Competing hues,Natural,0,#636A79,0.1774,0.4731
+Competing hues,Natural,1,#735D75,0.2037,0.4569
+Competing hues,Natural,2,#60677F,0.2416,0.4971
+Competing hues,Natural,3,#6E5E79,0.2254,0.4743
+Competing hues,Natural,4,#5F6484,0.2815,0.5169
+Competing hues,Natural,5,#6E6275,0.1624,0.4594
+Competing hues,Natural,6,#606681,0.2577,0.5046
+Competing hues,Natural,7,#6D6771,0.0827,0.4421
+Competing hues,Natural,8,#646181,0.2543,0.5078
+Competing hues,Vibrance 50%,0,#636A79,0.1774,0.4730
+Competing hues,Vibrance 50%,1,#735D75,0.2036,0.4569
+Competing hues,Vibrance 50%,2,#60677F,0.2416,0.4970
+Competing hues,Vibrance 50%,3,#6E5E79,0.2252,0.4742
+Competing hues,Vibrance 50%,4,#5F6484,0.2816,0.5168
+Competing hues,Vibrance 50%,5,#6E6275,0.1623,0.4594
+Competing hues,Vibrance 50%,6,#5F6681,0.2578,0.5045
+Competing hues,Vibrance 50%,7,#6D6771,0.0827,0.4421
+Competing hues,Vibrance 50%,8,#646181,0.2540,0.5077
+Competing hues,Vibrance 100%,0,#636A79,0.1775,0.4730
+Competing hues,Vibrance 100%,1,#735D74,0.2034,0.4569
+Competing hues,Vibrance 100%,2,#60687F,0.2417,0.4969
+Competing hues,Vibrance 100%,3,#6E5E79,0.2250,0.4742
+Competing hues,Vibrance 100%,4,#5F6484,0.2816,0.5168
+Competing hues,Vibrance 100%,5,#6E6275,0.1622,0.4593
+Competing hues,Vibrance 100%,6,#5F6681,0.2578,0.5044
+Competing hues,Vibrance 100%,7,#6D6771,0.0826,0.4421
+Competing hues,Vibrance 100%,8,#646181,0.2536,0.5077
+Competing hues,Shadow 50%,0,#525864,0.1774,0.3921
+Competing hues,Shadow 50%,1,#5F4C60,0.2037,0.3755
+Competing hues,Shadow 50%,2,#51576A,0.2416,0.4170
+Competing hues,Shadow 50%,3,#5C4E64,0.2254,0.3933
+Competing hues,Shadow 50%,4,#505570,0.2815,0.4378
+Competing hues,Shadow 50%,5,#5A5160,0.1624,0.3781
+Competing hues,Shadow 50%,6,#50566C,0.2577,0.4248
+Competing hues,Shadow 50%,7,#59545C,0.0827,0.3605
+Competing hues,Shadow 50%,8,#54516D,0.2543,0.4282
+Competing hues,Shadow 100%,0,#41464F,0.1774,0.3112
+Competing hues,Shadow 100%,1,#4A3C4B,0.2037,0.2942
+Competing hues,Shadow 100%,2,#414656,0.2416,0.3369
+Competing hues,Shadow 100%,3,#493E50,0.2254,0.3124
+Competing hues,Shadow 100%,4,#42465B,0.2815,0.3587
+Competing hues,Shadow 100%,5,#473F4C,0.1624,0.2968
+Competing hues,Shadow 100%,6,#414658,0.2577,0.3451
+Competing hues,Shadow 100%,7,#444147,0.0827,0.2789
+Competing hues,Shadow 100%,8,#454259,0.2543,0.3486
+Competing hues,Both 100%,0,#41464F,0.1775,0.3111
+Competing hues,Both 100%,1,#4A3C4B,0.2034,0.2942
+Competing hues,Both 100%,2,#414656,0.2417,0.3368
+Competing hues,Both 100%,3,#493E50,0.2250,0.3124
+Competing hues,Both 100%,4,#42465B,0.2816,0.3585
+Competing hues,Both 100%,5,#473F4C,0.1622,0.2968
+Competing hues,Both 100%,6,#414658,0.2578,0.3449
+Competing hues,Both 100%,7,#444147,0.0826,0.2789
+Competing hues,Both 100%,8,#454259,0.2536,0.3485
+Neutral ramp,Natural,0,#454545,0.0000,0.2723
+Neutral ramp,Natural,1,#454545,0.0000,0.2692
+Neutral ramp,Natural,2,#454545,0.0000,0.2723
+Neutral ramp,Natural,3,#848484,0.0000,0.5174
+Neutral ramp,Natural,4,#848484,0.0000,0.5167
+Neutral ramp,Natural,5,#848484,0.0000,0.5174
+Neutral ramp,Natural,6,#C2C2C2,0.0000,0.7627
+Neutral ramp,Natural,7,#C3C3C3,0.0000,0.7645
+Neutral ramp,Natural,8,#C2C2C2,0.0000,0.7627
+Neutral ramp,Vibrance 50%,0,#454545,0.0000,0.2723
+Neutral ramp,Vibrance 50%,1,#454545,0.0000,0.2692
+Neutral ramp,Vibrance 50%,2,#454545,0.0000,0.2723
+Neutral ramp,Vibrance 50%,3,#848484,0.0000,0.5174
+Neutral ramp,Vibrance 50%,4,#848484,0.0000,0.5167
+Neutral ramp,Vibrance 50%,5,#848484,0.0000,0.5174
+Neutral ramp,Vibrance 50%,6,#C2C2C2,0.0000,0.7627
+Neutral ramp,Vibrance 50%,7,#C3C3C3,0.0000,0.7645
+Neutral ramp,Vibrance 50%,8,#C2C2C2,0.0000,0.7627
+Neutral ramp,Vibrance 100%,0,#454545,0.0000,0.2723
+Neutral ramp,Vibrance 100%,1,#454545,0.0000,0.2692
+Neutral ramp,Vibrance 100%,2,#454545,0.0000,0.2723
+Neutral ramp,Vibrance 100%,3,#848484,0.0000,0.5174
+Neutral ramp,Vibrance 100%,4,#848484,0.0000,0.5167
+Neutral ramp,Vibrance 100%,5,#848484,0.0000,0.5174
+Neutral ramp,Vibrance 100%,6,#C2C2C2,0.0000,0.7627
+Neutral ramp,Vibrance 100%,7,#C3C3C3,0.0000,0.7645
+Neutral ramp,Vibrance 100%,8,#C2C2C2,0.0000,0.7627
+Neutral ramp,Shadow 50%,0,#323232,0.0000,0.1979
+Neutral ramp,Shadow 50%,1,#323232,0.0000,0.1951
+Neutral ramp,Shadow 50%,2,#323232,0.0000,0.1979
+Neutral ramp,Shadow 50%,3,#707070,0.0000,0.4383
+Neutral ramp,Shadow 50%,4,#707070,0.0000,0.4376
+Neutral ramp,Shadow 50%,5,#707070,0.0000,0.4383
+Neutral ramp,Shadow 50%,6,#B5B5B5,0.0000,0.7114
+Neutral ramp,Shadow 50%,7,#B6B6B6,0.0000,0.7135
+Neutral ramp,Shadow 50%,8,#B5B5B5,0.0000,0.7114
+Neutral ramp,Shadow 100%,0,#1F1F1F,0.0000,0.1235
+Neutral ramp,Shadow 100%,1,#1F1F1F,0.0000,0.1210
+Neutral ramp,Shadow 100%,2,#1F1F1F,0.0000,0.1235
+Neutral ramp,Shadow 100%,3,#5C5C5C,0.0000,0.3592
+Neutral ramp,Shadow 100%,4,#5B5B5B,0.0000,0.3585
+Neutral ramp,Shadow 100%,5,#5C5C5C,0.0000,0.3592
+Neutral ramp,Shadow 100%,6,#A8A8A8,0.0000,0.6602
+Neutral ramp,Shadow 100%,7,#A9A9A9,0.0000,0.6626
+Neutral ramp,Shadow 100%,8,#A8A8A8,0.0000,0.6602
+Neutral ramp,Both 100%,0,#1F1F1F,0.0000,0.1235
+Neutral ramp,Both 100%,1,#1F1F1F,0.0000,0.1210
+Neutral ramp,Both 100%,2,#1F1F1F,0.0000,0.1235
+Neutral ramp,Both 100%,3,#5C5C5C,0.0000,0.3592
+Neutral ramp,Both 100%,4,#5B5B5B,0.0000,0.3585
+Neutral ramp,Both 100%,5,#5C5C5C,0.0000,0.3592
+Neutral ramp,Both 100%,6,#A8A8A8,0.0000,0.6602
+Neutral ramp,Both 100%,7,#A9A9A9,0.0000,0.6626
+Neutral ramp,Both 100%,8,#A8A8A8,0.0000,0.6602

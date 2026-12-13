@@ -1,0 +1,5 @@
+idle 3.66 VmRSS:	  121264 kB 39 [('llvmpipe', 2.67), ('before', 0.0), ('screenglow-devi', 0.0), ('screenglow-sign', 0.0), ('before:disk$0', 0.0), ('screenglow-engi', 0.0)]
+static 1.67 VmRSS:	  122524 kB 39 [('llvmpipe', 2.0), ('before', 0.0), ('screenglow-devi', 0.0), ('screenglow-sign', 0.0), ('before:disk$0', 0.0), ('screenglow-engi', 0.0)]
+moving 83.62 VmRSS:	  122552 kB 39 [('llvmpipe', 78.62), ('before', 4.33), ('screenglow-engi', 0.33), ('screenglow-devi', 0.0), ('screenglow-sign', 0.0), ('before:disk$0', 0.0)]
+selected 87.91 VmRSS:	  124008 kB 39 [('llvmpipe', 84.25), ('before', 4.66), ('screenglow-engi', 0.33), ('screenglow-devi', 0.0), ('screenglow-sign', 0.0), ('before:disk$0', 0.0)]
+overlays_off 81.26 VmRSS:	  124024 kB 39 [('llvmpipe', 77.26), ('before', 4.0), ('screenglow-engi', 0.33), ('screenglow-devi', 0.0), ('screenglow-sign', 0.0), ('before:disk$0', 0.0)]

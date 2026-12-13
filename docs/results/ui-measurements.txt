@@ -1,0 +1,19 @@
+UI measurements, 2026-12-12, private Xvfb 1600x1000, Mesa software rendering, window 1320x820,
+two emulated lights, process CPU in % of one core over 10 s (ui/measure.sh sampling /proc).
+
+idle-stopped-visible: CPU 2.60% · RSS 119 MiB
+running-preview-visible-no-selection: CPU 3.30% · RSS 120 MiB
+running-selected-light-mapping-and-side-view: CPU 5.50% · RSS 122 MiB
+running-selected-mapping-field-side-off: CPU 3.40% · RSS 123 MiB
+running-room-preview-off: CPU 3.00% · RSS 120 MiB
+calibration-static-bands-visible (cached previews): CPU 3.00% · RSS 124 MiB
+calibration-moving-marker-visible (before caching previews): CPU 144.50% · RSS 137 MiB
+calibration-moving-marker-visible (cached previews, engine-paced): CPU 88.70% · RSS 120-124 MiB, ui_fps 31
+headless-running-no-window (screenglow-cli --headless, capture 30 Hz): CPU 0.50% · RSS 6-7 MiB
+
+Clipboard checks with an external X11 client (clipboard_probe):
+copy HEX -> external: "#39DA70"
+external "#FF00AA" -> Ctrl+A, Ctrl+V into HEX: swatch (255, 0, 170)
+Ctrl+C from the display name: full 87-character Unicode name with emoji
+external "Телевизор 📺 «Гостиная»" -> Ctrl+V: saved verbatim
+Ctrl+X: external reader got the name, field empty; Ctrl+V restored it

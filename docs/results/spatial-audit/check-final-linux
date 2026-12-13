@@ -1,0 +1,246 @@
+    Checking screenglow-core v0.1.0 (/home/lexx/workspace/development/ScreenGlow/crates/screenglow-core)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.31s
+   Compiling screenglow-core v0.1.0 (/home/lexx/workspace/development/ScreenGlow/crates/screenglow-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.36s
+     Running unittests src/lib.rs (target/debug/deps/screenglow_app-e5761d98f2e48777)
+
+running 18 tests
+test alignment::tests::custom_layouts_align_by_their_point_center ... ok
+test alignment::tests::alignment_actions_change_only_what_they_name ... ok
+test alignment::tests::new_fixture_matches_the_display_span ... ok
+test bootstrap::tests::existing_plans_only_get_missing_aspects ... ok
+test app::tests::point_validation_follows_the_reference ... ok
+test bootstrap::tests::first_run_seeds_displays_lights_and_active_output ... ok
+test cli::tests::parses_flags_and_values ... ok
+test elevation::tests::image_position_weights_rows_and_sections ... ok
+test events_ui::tests::new_events_start_with_the_recommended_highlight ... ok
+test events_ui::tests::existing_pixel_mask_is_shown_and_kept ... ok
+test events_ui::tests::saving_a_draft_stores_every_field ... ok
+test events_ui::tests::rank_ranges_become_masks ... ok
+test events_ui::tests::targets_round_trip_through_choices ... ok
+test names::tests::shortening_respects_characters_not_bytes ... ok
+test names::tests::windows_identifiers_become_friendly_titles ... ok
+test room::tests::dragging_changes_plan_position_but_never_height ... ok
+test room::tests::rotation_handle_turns_toward_the_pointer ... ok
+test logging::tests::rotation_bounds_the_total_size ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/deps/screenglow-3ca2098d82b67211)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/cli_main.rs (target/debug/deps/screenglow_cli-eb36d0904787dfdc)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/screenglow_core-bcfc97649c143099)
+
+running 35 tests
+test audio::tests::pcm_levels_match_reference_formula ... ok
+test audio::tests::test_gain_preserves_color_and_black ... ok
+test audio::tests::test_onset_rises_smoothly_and_steady_audio_settles ... ok
+test audio::tests::test_short_peak_and_refractory_period ... ok
+test audio::tests::test_startup_on_steady_sound_has_no_flash ... ok
+test calibration::tests::bands_follow_the_documented_order ... ok
+test calibration::tests::marker_moves_and_stays_inside ... ok
+test color::tests::hex_round_trip ... ok
+test color::tests::hsv_matches_colorsys_examples ... ok
+test color::tests::resample_interpolates_between_ends ... ok
+test engine::runner::tests::notification_pressure_preserves_accepted_control_commands ... ok
+test events::tests::test_pulse_starts_and_ends_at_zero ... ok
+test events::tests::test_connection_events_and_cooldown ... ok
+test geometry::tests::test_horizontal_zones_use_room_coordinates ... ok
+test config::tests::validates_external_geometry_rates_and_colors ... ok
+test masks::tests::parse_pixels_keeps_sorted_unique_decimal_entries ... ok
+test geometry::tests::test_xyz_generators_and_hardware_resolution ... ok
+test model::tests::audio_route_falls_back_to_star_then_all ... ok
+test model::tests::keyword_fallbacks_follow_reference_semantics ... ok
+test numeric::tests::compensated_math_handles_large_and_subnormal_inputs ... ok
+test model::tests::device_object_wins_over_legacy_address ... ok
+test numeric::tests::hypot_matches_simple_cases ... ok
+test config::tests::rejects_newer_format_and_keeps_the_file ... ok
+test numeric::tests::python_modulo_and_rounding ... ok
+test projection::tests::tiny_negative_azimuth_wraps_within_the_row ... ok
+test projection::tests::test_directional_wrap_and_poles ... ok
+test protocol::tests::advertisement_classification ... ok
+test protocol::tests::test_segment_packet_addresses_18_points_in_order ... ok
+test protocol::tests::test_two_logical_zones_expand_to_native_point_count ... ok
+test routing::tests::routes_split_and_match_like_the_reference ... ok
+test sampling::tests::black_borders_are_trimmed_but_dark_interiors_kept ... ok
+test scenario::tests::scenarios_change_engine_settings_but_not_the_room ... ok
+test config::tests::imports_python_file_without_modifying_it ... ok
+test config::tests::migrates_version_1_and_keeps_the_original ... ok
+test config::tests::preserves_every_corrupt_document_and_uses_private_permissions ... ok
+
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/engine.rs (target/debug/deps/engine-d15dbecedb91fde4)
+
+running 22 tests
+test connection_confirmation_requires_addressable_points ... ok
+test follow_cursor_switches_after_the_delay ... ok
+test missing_active_display_does_not_spin ... ok
+test device_disconnect_during_an_event_interrupts_it ... ok
+test power_off_is_forwarded_and_blacks_the_preview ... ok
+test audio_output_change_resets_envelope_and_confirms_on_top_points ... ok
+test test_event_reports_missing_targets_and_stopped_lighting ... ok
+test events_mode_starts_neither_capture_nor_audio ... ok
+test static_scene_publishes_once_and_stops_composing ... ok
+test saved_events_keep_their_soft_pulse ... ok
+test event_completion_reveals_the_current_base_not_a_stale_one ... ok
+test stop_releases_devices_and_capture ... ok
+test stopped_hidden_engine_blocks_and_hidden_preview_is_skipped ... ok
+test test_event_reports_priority_cooldown_and_coalescing ... ok
+test test_event_uses_unsaved_parameters_and_touches_only_selected_points ... ok
+test screen_capture_reanalyzes_only_changed_frames ... ok
+test topology_changes_refresh_capture_without_a_ui_command ... ok
+test calibration_projects_the_pattern_and_restores_the_live_light ... ok
+test runner_applies_latest_settings_and_shuts_down ... ok
+test hiding_stopped_calibration_suspends_animation_without_discarding_its_plan ... ok
+test animated_calibration_paces_view_updates ... ok
+test animation_and_events_reuse_each_models_spatial_plan ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+     Running tests/glow_events.rs (target/debug/deps/glow_events-dd56dec0e0596c3f)
+
+running 7 tests
+test existing_pixel_masks_keep_their_meaning ... ok
+test masks_round_trip_through_their_text ... ok
+test matrix_and_custom_layouts_select_by_height ... ok
+test physical_order_runs_bottom_to_top_for_either_hardware_order ... ok
+test single_point_selection_and_boundaries ... ok
+test spans_scale_across_native_point_counts ... ok
+test top_two_bottom_two_center_and_whole_ranges ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/parity.rs (target/debug/deps/parity-cea0fc857d7777ab)
+
+running 15 tests
+test layouts_match_reference_zones ... ok
+test boost_matches_reference ... ok
+test gatt_writes_match_reference_bytes ... ok
+test audio_engine_matches_reference_checkpoints ... ok
+test every_reference_case_is_covered ... ok
+test glow_events_match_reference_priority_and_duration ... ok
+test sphere_taps_match_reference ... ok
+test routes_match_reference ... ok
+test notifications_match_reference ... ok
+test spatial_cache_invalidation_matches_reference ... ok
+test sampler_matches_reference_palette ... ok
+test compositor_sequence_matches_reference ... ok
+test legacy_configuration_migrates_like_reference ... ok
+test masks_match_reference ... ok
+test spatial_render_matches_reference_bake_and_frames ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/physical_projection.rs (target/debug/deps/physical_projection-7ce8601f33a4f648)
+
+running 16 tests
+test display_fit_matches_the_display_span_without_changing_physical_size ... ok
+test horizontal_position_never_shifts_the_vertical_mapping ... ok
+test multiple_displays_use_their_own_geometry ... ok
+test tilt_uses_each_point_height ... ok
+test light_mapping_preview_equals_the_baked_lookups ... ok
+test uniform_image_lights_every_point_alike ... ok
+test reference_models_shift_rows_with_depth ... ok
+test horizontal_single_point_and_custom_fixtures_follow_height ... ok
+test horizontal_bands_appear_top_to_bottom_on_an_aligned_bar ... ok
+test physical_height_shifts_the_vertical_mapping ... ok
+test fixtures_behind_the_display_are_lit_like_ambilight ... ok
+test local_virtual_emitters_still_blend_in ... ok
+test reversed_hardware_order_keeps_the_geometry ... ok
+test room_depth_never_shifts_the_vertical_mapping ... ok
+test display_rotation_aspect_and_orientation_are_respected ... ok
+test horizontal_movement_changes_the_horizontal_mapping ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/reference_tests.rs (target/debug/deps/reference_tests-67979964f4733ccf)
+
+running 11 tests
+test test_only_two_native_points_change_in_the_encoded_frame ... ok
+test test_direct_omits_virtual_work_and_events_omit_projections ... ok
+test test_event_and_audio_use_geometry_and_restore_latest_base ... ok
+test test_local_emitters_preserve_distance_and_skip_unused_points ... ok
+test coincident_custom_pixels_keep_native_indices_and_allow_large_coordinates ... ok
+test test_cache_survives_color_and_uses_separate_display_bakes ... ok
+test test_event_can_light_a_physical_point_via_a_virtual_emitter ... ok
+test test_xyz_generators_and_hardware_resolution ... ok
+test virtual_plan_with_no_consumers_produces_no_frames ... ok
+test test_vertical_zones_and_reverse_order ... ok
+test test_persistent_configuration_and_legacy_default ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/screenglow_devices-57d33533104e8afc)
+
+running 5 tests
+test bluez::tests::reads_managed_objects_from_the_system_bus ... ignored, needs the BlueZ system service
+test bluez::tests::gatt_characteristic_service_is_an_object_path ... ok
+test bluez::tests::property_helpers_read_bluez_shapes ... ok
+test simulated::tests::closing_simulated_sessions_releases_only_their_own_watch_channels ... ok
+test bluez::tests::saturated_notification_consumer_does_not_stall_dbus_stream ... ok
+
+test result: ok. 4 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scheduler.rs (target/debug/deps/scheduler-06d38d8dd6cc63a0)
+
+running 8 tests
+test eighteen_point_picture_is_one_87_byte_write ... ok
+test unaddressable_device_rejects_multi_point_frames ... ok
+test removing_every_frame_releases_links ... ok
+test picture_wakes_a_confirmed_off_lamp ... ok
+test power_requests_are_confirmed_and_gate_frames ... ok
+test reconnects_with_a_fresh_session_and_the_latest_frame ... ok
+test test_slow_device_coalesces_frames_and_does_not_block_others ... ok
+test rate_cap_coalesces_a_faster_producer_and_skips_identical_payloads ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.22s
+
+     Running unittests src/lib.rs (target/debug/deps/screenglow_platform-dcb3608962c6a29c)
+
+running 6 tests
+test linux::pipewire::tests::test_reset_all_default_metadata_clears_sink ... ok
+test linux::pipewire::tests::test_only_effective_default_sink_changes_are_used ... ok
+test linux::x11::tests::channels_scale_like_the_c_helper ... ok
+test linux::process::tests::reads_procfs ... ok
+test linux::pipewire::tests::pending_pcm_keeps_alignment_and_the_newest_ten_blocks ... ok
+test linux::x11::tests::converts_padded_little_endian_rows ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests screenglow_app
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests screenglow_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests screenglow_devices
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests screenglow_platform
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+    Finished `release` profile [optimized] target(s) in 0.10s
+53 deterministic cases
+Rust fixture matches the reference (3764efcb15a5027d64dd9e91bff8b8e080ebaf0cbbfe06745a01033ce2a9212a)

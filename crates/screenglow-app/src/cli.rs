@@ -1,0 +1,108 @@
+//! Command-line options.
+
+use std::path::PathBuf;
+
+/// Usage text.
+pub(crate) const USAGE: &str = "\
+Usage: screenglow [OPTIONS]
+
+Options:
+  --start                   Start lighting immediately
+  --seconds <SECONDS>       Close after the given time
+  --metrics                 Log capture, composition, CPU, RSS and device metrics
+  --config-root <DIR>       Use <DIR> instead of $XDG_CONFIG_HOME for configuration
+  --import-config <FILE>   Import a room.json or ScreenGlow configuration read-only
+  --import-python-config    Re-import the Python room.json (it is never modified)
+  --no-bluetooth            Do not use the system Bluetooth stack (emulated devices only)
+  --headless                Run the engine without a window (with --seconds or until SIGINT)
+  --tray                    Start hidden in the system tray (if the desktop has one)
+  --save                    In headless mode, save the configuration on exit
+  -h, --help                Show this help";
+
+/// Parsed options.
+#[derive(Debug, Default, Clone, PartialEq)]
+#[expect(clippy::struct_excessive_bools, reason = "independent command-line flags")]
+pub(crate) struct Options {
+    pub(crate) start: bool,
+    pub(crate) seconds: Option<f64>,
+    pub(crate) metrics: bool,
+    pub(crate) config_root: Option<PathBuf>,
+    pub(crate) import_python: bool,
+    pub(crate) import_config: Option<PathBuf>,
+    pub(crate) no_bluetooth: bool,
+    pub(crate) headless: bool,
+    pub(crate) tray: bool,
+    pub(crate) save: bool,
+    pub(crate) help: bool,
+}
+
+impl Options {
+    /// Parses arguments without the program name.
+    pub(crate) fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Self, String> {
+        let mut options = Self::default();
+        let mut arguments = arguments.into_iter();
+        while let Some(argument) = arguments.next() {
+            match argument.as_str() {
+                "--start" => options.start = true,
+                "--metrics" => options.metrics = true,
+                "--import-python-config" => options.import_python = true,
+                "--import-config" => {
+                    options.import_config = Some(PathBuf::from(
+                        arguments.next().ok_or("--import-config needs a file")?,
+                    ));
+                }
+                "--no-bluetooth" => options.no_bluetooth = true,
+                "--headless" => options.headless = true,
+                "--tray" => options.tray = true,
+                "--save" => options.save = true,
+                "-h" | "--help" => options.help = true,
+                "--seconds" => {
+                    let value = arguments.next().ok_or("--seconds needs a value")?;
+                    let seconds: f64 = value
+                        .parse()
+                        .map_err(|_| format!("invalid --seconds value {value:?}"))?;
+                    if seconds <= 0.0 || std::time::Duration::try_from_secs_f64(seconds).is_err() {
+                        return Err(format!("invalid --seconds value {value:?}"));
+                    }
+                    options.seconds = Some(seconds);
+                }
+                "--config-root" => {
+                    options.config_root = Some(PathBuf::from(
+                        arguments.next().ok_or("--config-root needs a directory")?,
+                    ));
+                }
+                other => return Err(format!("unknown option {other:?}")),
+            }
+        }
+        Ok(options)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(arguments: &[&str]) -> Result<Options, String> {
+        Options::parse(arguments.iter().map(|argument| (*argument).to_owned()))
+    }
+
+    #[test]
+    fn parses_flags_and_values() {
+        let options = parse(&[
+            "--start",
+            "--seconds",
+            "2.5",
+            "--config-root",
+            "/tmp/x",
+            "--metrics",
+        ])
+        .expect("valid");
+        assert!(options.start && options.metrics);
+        assert_eq!(options.seconds, Some(2.5));
+        assert_eq!(options.config_root, Some(PathBuf::from("/tmp/x")));
+        assert!(parse(&["--seconds"]).is_err());
+        assert!(parse(&["--seconds", "-1"]).is_err());
+        assert!(parse(&["--seconds", "1e300"]).is_err());
+        assert!(parse(&["--bogus"]).is_err());
+    }
+}

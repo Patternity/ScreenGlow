@@ -1,0 +1,508 @@
+//! The system tray icon: show or hide the window, start or stop lighting, quit.
+//!
+//! Linux uses a StatusNotifierItem over D-Bus (`ksni`, pure Rust; shown by KDE, by GNOME with
+//! the AppIndicator extension that Ubuntu enables, and by most other desktops). Windows uses the
+//! notification area (`tray-icon`). The window is only ever hidden while a tray host is
+//! actually present, so the application can never become unreachable.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, channel, sync_channel};
+
+/// A request from the tray icon or its menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TrayAction {
+    /// Show the window if hidden, hide it otherwise (left click, or the first menu item).
+    ToggleWindow,
+    /// Set lighting to the value shown by the menu item.
+    SetLighting(bool),
+    /// Request explicit hardware power without changing the engine state.
+    SetPower(bool),
+    /// Quit the application.
+    Quit,
+}
+
+/// Wakes the user interface after a tray action.
+pub(crate) type Wake = Arc<dyn Fn() + Send + Sync>;
+
+/// What the tray shows; the application pushes changes with [`Tray::set_state`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct TrayState {
+    /// The window is shown (not hidden to the tray).
+    pub(crate) window_shown: bool,
+    /// Lighting is running.
+    pub(crate) running: bool,
+    /// Whether there are physical devices in the room.
+    pub(crate) has_physical_lights: bool,
+    /// Latest explicit command progress, including unconfirmed devices.
+    pub(crate) power_status: String,
+}
+
+impl TrayState {
+    fn window_label(&self) -> &'static str {
+        if self.window_shown {
+            "Hide Window"
+        } else {
+            "Show Window"
+        }
+    }
+
+    fn lighting_label(&self) -> &'static str {
+        if self.running {
+            "Stop Lighting"
+        } else {
+            "Start Lighting"
+        }
+    }
+
+    fn tooltip(&self) -> &'static str {
+        if self.running {
+            "ScreenGlow · lighting on"
+        } else {
+            "ScreenGlow · lighting off"
+        }
+    }
+}
+
+/// The tray icon and the channel its actions arrive on.
+pub(crate) struct Tray {
+    platform: platform::PlatformTray,
+    actions: Receiver<TrayAction>,
+    available: Arc<AtomicBool>,
+    state: TrayState,
+}
+
+impl std::fmt::Debug for Tray {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Tray")
+            .field("available", &self.available())
+            .field("state", &self.state)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Tray {
+    /// Creates the tray icon; `None` when the desktop has no tray host. Must run on the
+    /// thread that owns the window's event loop (required on Windows).
+    pub(crate) fn start(wake: Wake, state: TrayState) -> Option<Self> {
+        let (sender, actions) = channel();
+        // The menu service invokes callbacks under its state lock. Waking egui can
+        // take a context lock, so the callback only signals this relay.
+        let (poke, wake_requests) = sync_channel(1);
+        std::thread::Builder::new()
+            .name("screenglow-tray-wake".into())
+            .spawn(move || {
+                while wake_requests.recv().is_ok() {
+                    wake();
+                }
+            })
+            .ok()?;
+        let wake = Arc::new(move || {
+            let _ = poke.try_send(());
+        });
+        let available = Arc::new(AtomicBool::new(true));
+        match platform::PlatformTray::start(sender, wake, Arc::clone(&available), &state) {
+            Ok(platform) => Some(Self {
+                platform,
+                actions,
+                available,
+                state,
+            }),
+            Err(error) => {
+                tracing::info!(%error, "no system tray available; minimizing works normally");
+                None
+            }
+        }
+    }
+
+    /// Whether a tray host currently shows the icon.
+    pub(crate) fn available(&self) -> bool {
+        self.available.load(Ordering::Relaxed)
+    }
+
+    /// The next pending action, if any.
+    pub(crate) fn next_action(&self) -> Option<TrayAction> {
+        self.actions.try_recv().ok()
+    }
+
+    /// Updates the menu labels and tooltip when the state changed.
+    pub(crate) fn set_state(&mut self, state: TrayState) {
+        if state != self.state {
+            self.platform.set_state(&state);
+            self.state = state;
+        }
+    }
+}
+
+/// The application icon: a soft teal glow with a bright core, `size × size` RGBA.
+pub(crate) fn icon_rgba(size: u32) -> Vec<u8> {
+    let mut rgba = Vec::with_capacity((size * size * 4) as usize);
+    let center = (f64::from(size) - 1.0) / 2.0;
+    let radius = f64::from(size) / 2.0;
+    for y in 0..size {
+        for x in 0..size {
+            let distance = (f64::from(x) - center).hypot(f64::from(y) - center) / radius;
+            // Core disc, a magenta-to-teal ring and a fading halo.
+            let (color, alpha): ([f64; 3], f64) = if distance <= 0.42 {
+                ([235.0, 252.0, 250.0], 1.0)
+            } else if distance <= 0.72 {
+                let t = (distance - 0.42) / 0.30;
+                ([46.0 + t * 209.0, 230.0 - t * 169.0, 214.0 - t * 11.0], 1.0)
+            } else if distance <= 1.0 {
+                let t = (distance - 0.72) / 0.28;
+                ([255.0, 61.0, 203.0], (1.0 - t).powi(2) * 0.9)
+            } else {
+                ([0.0; 3], 0.0)
+            };
+            let byte = |value: f64| screenglow_core::numeric::channel_u8(value);
+            rgba.extend([
+                byte(color[0]),
+                byte(color[1]),
+                byte(color[2]),
+                byte(alpha * 255.0),
+            ]);
+        }
+    }
+    rgba
+}
+
+#[cfg(target_os = "linux")]
+mod platform {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::{Sender, SyncSender, sync_channel};
+    use std::sync::{Arc, Mutex};
+
+    use ksni::blocking::{Handle, TrayMethods as _};
+    use ksni::menu::{MenuItem, StandardItem};
+
+    use super::{TrayAction, TrayState, Wake, icon_rgba};
+
+    struct GlowTray {
+        sender: Sender<TrayAction>,
+        wake: Wake,
+        available: Arc<AtomicBool>,
+        state: TrayState,
+        icon: Vec<ksni::Icon>,
+    }
+
+    impl GlowTray {
+        fn send(&self, action: TrayAction) {
+            if self.sender.send(action).is_ok() {
+                (self.wake)();
+            }
+        }
+    }
+
+    impl ksni::Tray for GlowTray {
+        fn id(&self) -> String {
+            "screenglow".into()
+        }
+
+        fn title(&self) -> String {
+            "ScreenGlow".into()
+        }
+
+        fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+            self.icon.clone()
+        }
+
+        fn tool_tip(&self) -> ksni::ToolTip {
+            ksni::ToolTip {
+                title: self.state.tooltip().into(),
+                ..ksni::ToolTip::default()
+            }
+        }
+
+        fn activate(&mut self, _x: i32, _y: i32) {
+            self.send(TrayAction::ToggleWindow);
+        }
+
+        fn menu(&self) -> Vec<MenuItem<Self>> {
+            vec![
+                StandardItem {
+                    label: self.state.window_label().into(),
+                    activate: Box::new(|tray: &mut Self| tray.send(TrayAction::ToggleWindow)),
+                    ..StandardItem::default()
+                }
+                .into(),
+                StandardItem {
+                    label: self.state.lighting_label().into(),
+                    activate: Box::new(|tray: &mut Self| {
+                        tray.send(TrayAction::SetLighting(!tray.state.running));
+                    }),
+                    ..StandardItem::default()
+                }
+                .into(),
+                MenuItem::Separator,
+                StandardItem {
+                    label: "Turn All Lights On".into(),
+                    enabled: self.state.has_physical_lights,
+                    activate: Box::new(|tray: &mut Self| tray.send(TrayAction::SetPower(true))),
+                    ..StandardItem::default()
+                }
+                .into(),
+                StandardItem {
+                    label: "Turn All Lights Off".into(),
+                    enabled: self.state.has_physical_lights,
+                    activate: Box::new(|tray: &mut Self| tray.send(TrayAction::SetPower(false))),
+                    ..StandardItem::default()
+                }
+                .into(),
+                StandardItem {
+                    label: self.state.power_status.clone(),
+                    enabled: false,
+                    visible: !self.state.power_status.is_empty(),
+                    ..StandardItem::default()
+                }
+                .into(),
+                MenuItem::Separator,
+                StandardItem {
+                    label: "Quit ScreenGlow".into(),
+                    activate: Box::new(|tray: &mut Self| tray.send(TrayAction::Quit)),
+                    ..StandardItem::default()
+                }
+                .into(),
+            ]
+        }
+
+        fn watcher_online(&self) {
+            self.available.store(true, Ordering::Relaxed);
+            (self.wake)();
+        }
+
+        fn watcher_offline(&self, _reason: ksni::OfflineReason) -> bool {
+            // The window must come back while no tray can show the icon; keep the service so
+            // the icon reappears when the host returns.
+            self.available.store(false, Ordering::Relaxed);
+            (self.wake)();
+            true
+        }
+    }
+
+    pub(super) struct PlatformTray {
+        handle: Handle<GlowTray>,
+        pending: Arc<Mutex<TrayState>>,
+        update: SyncSender<()>,
+    }
+
+    impl PlatformTray {
+        pub(super) fn start(
+            sender: Sender<TrayAction>,
+            wake: Wake,
+            available: Arc<AtomicBool>,
+            state: &TrayState,
+        ) -> Result<Self, ksni::Error> {
+            const SIZE: u32 = 32;
+            // ksni wants ARGB32 in network byte order.
+            let data = icon_rgba(SIZE)
+                .chunks_exact(4)
+                .flat_map(|pixel| [pixel[3], pixel[0], pixel[1], pixel[2]])
+                .collect();
+            let pending = Arc::new(Mutex::new(state.clone()));
+            let tray = GlowTray {
+                sender,
+                wake,
+                available,
+                state: state.clone(),
+                icon: vec![ksni::Icon {
+                    width: SIZE.cast_signed(),
+                    height: SIZE.cast_signed(),
+                    data,
+                }],
+            };
+            // Fails when no StatusNotifierWatcher exists, so the window is never hidden then.
+            let handle = tray.spawn()?;
+            // The blocking ksni update waits for the D-Bus service to acknowledge
+            // the new menu. Keep this round trip off the window event loop.
+            let (update, receiver) = sync_channel(1);
+            let worker_handle = handle.clone();
+            let latest = Arc::clone(&pending);
+            std::thread::spawn(move || {
+                while receiver.recv().is_ok() {
+                    let state = latest.lock().expect("tray state lock poisoned").clone();
+                    let _ = worker_handle.update(|tray| tray.state = state);
+                }
+            });
+            Ok(Self {
+                handle,
+                pending,
+                update,
+            })
+        }
+
+        pub(super) fn set_state(&mut self, state: &TrayState) {
+            *self.pending.lock().expect("tray state lock poisoned") = state.clone();
+            let _ = self.update.try_send(());
+        }
+    }
+
+    impl Drop for PlatformTray {
+        fn drop(&mut self) {
+            let _ = self.handle.shutdown();
+        }
+    }
+}
+
+#[cfg(windows)]
+mod platform {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::Sender;
+
+    use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+    use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+
+    use super::{TrayAction, TrayState, Wake, icon_rgba};
+
+    pub(super) struct PlatformTray {
+        icon: TrayIcon,
+        window_item: MenuItem,
+        lighting_item: MenuItem,
+        power_on_item: MenuItem,
+        power_off_item: MenuItem,
+        power_status_item: MenuItem,
+        running: Arc<AtomicBool>,
+    }
+
+    impl PlatformTray {
+        pub(super) fn start(
+            sender: Sender<TrayAction>,
+            wake: Wake,
+            _available: Arc<AtomicBool>,
+            state: &TrayState,
+        ) -> Result<Self, Box<dyn std::error::Error>> {
+            const SIZE: u32 = 32;
+            let window_item = MenuItem::with_id("window", state.window_label(), true, None);
+            let lighting_item = MenuItem::with_id("lighting", state.lighting_label(), true, None);
+            let power_on_item =
+                MenuItem::with_id("power-on", "Turn All Lights On", state.has_physical_lights, None);
+            let power_off_item = MenuItem::with_id(
+                "power-off",
+                "Turn All Lights Off",
+                state.has_physical_lights,
+                None,
+            );
+            let power_status_item = MenuItem::new("No pending power request", false, None);
+            let running = Arc::new(AtomicBool::new(state.running));
+            let menu_running = Arc::clone(&running);
+            let quit_item = MenuItem::with_id("quit", "Quit ScreenGlow", true, None);
+            let menu = Menu::new();
+            menu.append_items(&[
+                &window_item,
+                &lighting_item,
+                &PredefinedMenuItem::separator(),
+                &power_on_item,
+                &power_off_item,
+                &power_status_item,
+                &PredefinedMenuItem::separator(),
+                &quit_item,
+            ])?;
+            let icon = TrayIconBuilder::new()
+                .with_id("screenglow")
+                .with_tooltip(state.tooltip())
+                .with_icon(Icon::from_rgba(icon_rgba(SIZE), SIZE, SIZE)?)
+                .with_menu(Box::new(menu))
+                .with_menu_on_left_click(false)
+                .build()?;
+            let menu_sender = sender.clone();
+            let menu_wake = Arc::clone(&wake);
+            MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
+                let action = match event.id.0.as_str() {
+                    "window" => TrayAction::ToggleWindow,
+                    "lighting" => TrayAction::SetLighting(!menu_running.load(Ordering::Relaxed)),
+                    "power-on" => TrayAction::SetPower(true),
+                    "power-off" => TrayAction::SetPower(false),
+                    "quit" => TrayAction::Quit,
+                    _ => return,
+                };
+                if menu_sender.send(action).is_ok() {
+                    menu_wake();
+                }
+            })));
+            TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                    && sender.send(TrayAction::ToggleWindow).is_ok()
+                {
+                    wake();
+                }
+            }));
+            Ok(Self {
+                icon,
+                window_item,
+                lighting_item,
+                power_on_item,
+                power_off_item,
+                power_status_item,
+                running,
+            })
+        }
+
+        pub(super) fn set_state(&mut self, state: &TrayState) {
+            self.window_item.set_text(state.window_label());
+            self.lighting_item.set_text(state.lighting_label());
+            self.running.store(state.running, Ordering::Relaxed);
+            self.power_on_item.set_enabled(state.has_physical_lights);
+            self.power_off_item.set_enabled(state.has_physical_lights);
+            self.power_status_item.set_text(if state.power_status.is_empty() {
+                "No pending power request"
+            } else {
+                &state.power_status
+            });
+            let _ = self.icon.set_tooltip(Some(state.tooltip()));
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+mod platform {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::mpsc::Sender;
+
+    use super::{TrayAction, TrayState, Wake};
+
+    pub(super) struct PlatformTray;
+
+    impl PlatformTray {
+        pub(super) fn start(
+            _sender: Sender<TrayAction>,
+            _wake: Wake,
+            _available: Arc<AtomicBool>,
+            _state: &TrayState,
+        ) -> Result<Self, &'static str> {
+            Err("no tray implementation on this platform")
+        }
+
+        pub(super) fn set_state(&mut self, _state: &TrayState) {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn icon_is_square_rgba_with_a_transparent_corner() {
+        let icon = icon_rgba(32);
+        assert_eq!(icon.len(), 32 * 32 * 4);
+        assert_eq!(icon[3], 0, "corner is transparent");
+        let center = (16 * 32 + 16) * 4;
+        assert_eq!(icon[center + 3], 255, "core is opaque");
+    }
+
+    #[test]
+    fn labels_follow_the_state() {
+        let state = TrayState {
+            window_shown: false,
+            running: true,
+            ..TrayState::default()
+        };
+        assert_eq!(state.window_label(), "Show Window");
+        assert_eq!(state.lighting_label(), "Stop Lighting");
+    }
+}

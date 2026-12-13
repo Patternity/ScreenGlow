@@ -1,0 +1,223 @@
+# Architecture
+
+See the [independent spatial and performance audit](PERFORMANCE_REGRESSION_AUDIT.md) for measured repaint costs, plan reuse and release verification.
+
+See [Windows handoff](WINDOWS_HANDOFF.md) and [Windows port report](WINDOWS_PORT_REPORT.md) for the MSVC build, Proton checks and pending native validation.
+
+## Principles carried over
+
+Keep it simple. Bake the geometry, render only the light. Compose independently, share common
+computation. Deliver the latest state, not obsolete frames. Do not compute what nobody
+consumes. Configure the room, not the scenarios. Measure before optimizing.
+
+## Stage 2026-12-12 additions
+
+- `projection::bake_physical`: the Physical Display projection (default). Rows depend only
+  on point height (and the light's `vertical_fit`); distance blurs, widens and attenuates.
+  The reference cone and directional sphere remain as `ProjectionModel::Cone` and
+  `ProjectionModel::Directional`; the projection model is independent of the lighting mode.
+  See [SPATIAL_PROJECTION.md](SPATIAL_PROJECTION.md).
+- `spatial::light_mapping`: the exact per-point lookups of one light for the editor, from the
+  same `bake_device` code as the plan.
+- `masks::MaskSpec::Span`: normalized physical ranges (`span:LOW,HIGH`) with
+  `Masks::physical_order`; existing masks unchanged.
+- `events`: `EventBlend::{Soft, Replace}` envelopes, `PulseOutcome` from `trigger`,
+  recommended rule for new events.
+- `calibration::Pattern`: synthetic 128×72 test images. `Command::Calibrate` makes the engine
+  sample a pattern instead of capturing; device publishing follows the "send to lights" flag.
+- `Command::TestEvent(EventRule)`: an unsaved event through the normal event path, with an
+  `EventReport` (status, lights, points) in `EngineView`. The view also carries the current
+  palette and band count while the preview is visible.
+- `config`: format 2 with an explicit v1 migration that keeps `config.v1.json`.
+- `screenglow-app` is a library with two binaries (`screenglow`, GUI subsystem on Windows;
+  `screenglow-cli`, console), a rotating file logger, and UI modules: `room` (plan, zoom/pan,
+  rotation handles, mapping overlay), `elevation` (side view and display map), `inspector`,
+  `events_ui`, `calibration_ui`, `settings_ui`, `widgets`, `names`, `alignment`.
+
+## Stage 2026-12-13 additions
+
+See [COLOR_ENHANCEMENT_REPORT.md](COLOR_ENHANCEMENT_REPORT.md).
+
+- `sampling::Sampler::sample_with_accents`: the legacy traversal plus fixed-size
+  `AccentStats` (accent centroid, support, chroma and peak sums per band and region). The
+  legacy `sample` shares the traversal and does no accent work.
+- `enhance`: `enhance_palette` (Selective Accents on the three region cells of each palette
+  row, ambient untouched, dark guard against the natural peak) and `shadow_depth`
+  (ratio-preserving tone curve). `spatial` applies `enhance_palette` in `refresh_palette`
+  and `shadow_depth` on screen-derived lookups before adjustment, smoothing and overlays.
+- `PaletteInput { accents, vibrance }` and its revision drive palette refresh; `BaseKey`
+  includes vibrance and shadow depth. Baked plans never depend on them. The engine
+  re-analyzes the held capture (`ensure_accents`) when vibrance is first enabled.
+- `Settings::{color_vibrance, shadow_depth, minimize_to_tray, close_to_tray}`; format
+  version unchanged (missing fields default).
+- `screenglow-app::tray`: one `Tray` API (actions over a channel, a wake closure that
+  repaints egui) over `ksni` StatusNotifierItem on Linux and `tray-icon` on Windows. The app
+  hides the window with `ViewportCommand::Visible(false)`; eframe keeps running `logic`, so
+  the tray, signals and engine view work while hidden. `--tray` starts hidden.
+- `X11Display::open_with_size` (experiment only; `open()` stays 128×72).
+
+## Workspace
+
+```text
+crates/
+  screenglow-core      portable: model, config, geometry, sampling, projection, spatial,
+                       masks, routing, compositor, events, audio, protocol, scenario, engine
+  screenglow-devices   latest-state scheduler, SurpLife link, emulated + BlueZ transports
+  screenglow-platform  Linux backends: X11 capture, PipeWire monitor, procfs metrics
+  screenglow-app       the `screenglow` binary: bootstrap, CLI, egui room editor
+```
+
+Dependency direction: `core ← devices ← app`, `core ← platform ← app`. The core has no
+platform, async or GUI dependencies (serde, serde_json, thiserror, tracing only) and is
+fully testable without a display, audio device or Bluetooth adapter.
+
+| Library | Why |
+| --- | --- |
+| `eframe`/`egui` 0.38 (glow, x11) | Immediate-mode UI with a custom painter for the room plan, cross-platform (Windows later), small runtime, loads X11/GL dynamically so no dev headers are needed; repaints only on input or engine notification |
+| `x11rb` 0.13 (randr, render) | Pure-Rust X protocol: RandR discovery and server-side XRender downscale without Xlib or a C helper; same version winit already uses |
+| `zbus` 6 (tokio) | Pure-Rust D-Bus for a minimal BlueZ adapter that reproduces Bleak's exact calls (AcquireWrite MTU, StartNotify, `type=command` writes); libdbus headers are not installed and btleplug does not expose MTU acquisition |
+| `tokio` (current-thread) | One runtime, one worker thread, one task per device |
+| `rustix` | Safe non-blocking pipes, SIGTERM and procfs parameters for the PipeWire subprocesses and metrics |
+| `serde`/`serde_json`, `thiserror`, `anyhow` | Configuration and vectors, library errors, application errors |
+| `tracing`/`tracing-subscriber` | Structured metrics and diagnostics (no logging in hot loops) |
+| `signal-hook` | Orderly shutdown on SIGINT/SIGTERM |
+
+`unsafe` is denied workspace-wide; the only exception is the allocation-counting allocator in
+the core benchmark binary, which forwards to `System`.
+
+## Threads and data flow
+
+```text
+UI thread (egui)                 engine thread                      device thread (tokio)
+  Settings (owned, edited) ──►  latest-state slot ──► Engine ──► DriverHandle::publish ──► one task/device
+  Presence (visible, tab, drag)►  latest-state slot     │          (one frame slot per device)
+  Commands (bounded 64) ──────►  queue                  │                      │
+  ◄── EngineView (Arc snapshot) + request_repaint ──────┘◄── statuses ─────────┘
+```
+
+- **UI** owns the editable `Settings`; every change sends an `Arc<Settings>` snapshot to a
+  latest-state slot (a 60 Hz drag never queues stale copies) and schedules a 350 ms
+  debounced atomic save. It reports `Presence` (window visible, audio tab visible,
+  dragging) and reads the engine's `EngineView` (outputs, active display, link statuses,
+  capacities, audio meter/sink/status, preview colors, metrics). The engine requests a
+  repaint only when the view changes; an idle editor repaints about once per 2 s.
+- **Engine** (`core::engine::Engine`, hosted by `runner::EngineHandle`) sleeps on a condvar
+  until the earliest deadline or a message. With nothing due (stopped, hidden) it blocks
+  without a timeout.
+- **Devices** (`devices::Driver`) run on one current-thread Tokio runtime.
+
+## Independent update rates
+
+| Activity | Rate | Runs only when |
+| --- | --- | --- |
+| Screen capture | `capture_rate` (default 30 Hz) | running, base = Screen, a consumer exists, the active display is in the room |
+| Color sampling | on changed capture only | the reduced frame differs from the previous one |
+| Directional field | `field_rate` (default 30 Hz) | Virtual, cells exist, a new palette arrived |
+| Audio analysis | every 16 ms, ≤ 10 blocks per read | running, audio effects on, base ≠ Events, route not Disabled |
+| Composition | `composition_rate` (default 30 Hz) | screen capture active, or something is dirty or time-varying (pulse, audio, decorative, smoothing) |
+| Device updates | per-device cap (`device_rate` or `update_rate`, default 20 Hz) | frame changed; identical payloads are skipped |
+| Link status / follow cursor | 150 ms | running or window visible |
+| Editor preview | ≤ 15 Hz | window visible and Room Light Preview on |
+| Metrics | 2 s | running or window visible |
+
+Deadlines advance with `max(previous + period, now + period / 2)`: missed slots are never
+replayed. A settled static scene schedules no composition at all.
+
+## Coordinate system and layouts (`geometry`)
+
+X across the plan, Y depth of the plan, Z height above the floor. The editor is a top view;
+dragging changes X/Y only and Z has its own control.
+
+
+Origin at the upper-left of the floor plan; X right, Y down in the plan, Z up; one room unit.
+A screen has an XYZ center, width, aspect and horizontal rotation; right = `(cos a, sin a)`,
+forward = `(-sin a, cos a)`, clockwise positive. Layout generators produce ordered local
+points that are pitched about local Y, rotated, then translated:
+`(X + q·cos a − y·sin a, Y + q·sin a + y·cos a, Z + h)` with `q = x cos b − z sin b`,
+`h = x sin b + z cos b`. The index of a point is its hardware index; reverse order reverses the
+sequence, not the coordinates. A physical device uses its native point count; matrix and custom
+layouts are resampled along the ordered XYZ sequence (`device_zones`). Single-color hardware
+gets one color; it is never presented as addressable.
+
+## Spatial Baking (`projection`, `spatial`, `masks`)
+
+`SpatialPlan::new` precomputes, per physical point:
+
+- a **Direct** palette lookup (`Sample`: up to 7 weighted palette taps plus a distance gain);
+- in Virtual mode, a **directional** lookup: up to 4 bilinear taps into a dense list of the
+  azimuth/elevation grid cells (16×8 … 128×64) that some receiver actually references; each
+  cell itself is a baked Direct lookup of a virtual point at 1.5 display widths;
+- up to four **local emitter influences** (nearest/second-nearest emitter pixel, blend
+  fraction, radius/falloff weight), selected by bounding-sphere rejection and ranked by weight;
+- the **Spatial Audio** radial gain;
+- geometric **masks** (Top/Bottom/Left/Right/Front/Back) from world coordinates and the
+  active display's axes.
+
+Emitters keep only the pixels some receiver reads, unless the preview is visible. Rendering is
+then: unpack the palette once per new capture (into a reused buffer), refresh the field when
+due, evaluate referenced emitter pixels, and for each point read taps, apply HSV
+saturation/brightness/attenuation, blend influences. Steady-state frames allocate nothing.
+
+`SpatialCache` keeps up to 12 plans keyed by display, band count, preview visibility and base
+source. Its signature contains every geometric input (mode, field width, spread, attenuation,
+spatial-audio flag, room size, screens, relevant light geometry, native counts); brightness,
+colors, intensity, audio and effects never invalidate it. While dragging, a bake is reused for
+100 ms (rebake ≤ 10 Hz). The 50-device/32-emitter/128×64 stress bake takes about 5 ms, so
+baking stays synchronous (no background bake was needed).
+
+## Composition (`compositor`) and events (`events`)
+
+Per frame and device: base (spatial or static) → smoothing (`1 − exp(−Δt/τ)`, snap below
+0.25) → audio gain (hue-preserving `boost`, route target and mask, Spatial Audio weights) →
+decorative tint → notification pulse (masked smoothstep tint) → manual override. The
+smoothing state stores the unmodulated base, so an ended effect reveals the newest base.
+`LampFeedback` keeps one pulse per recipient (device or emitter); equal/lower priority pulses
+coalesce during the pulse plus 0.2 s; duration is at least two device update intervals;
+disconnects drop pulses; events expire after 2 s and are only delivered to connected,
+powered devices and planned emitters. Effects never reach a transport directly.
+
+## Device scheduling (`devices::driver`)
+
+- `publish(map)` replaces the whole device set under one short lock. Each device has one
+  slot (newest frame + rate + pending timestamp); replacing a pending frame increments its
+  coalesced counter. Power is a separate revisioned slot: the newest desired state replaces
+  an unsent one but never interrupts one in flight.
+- The manager task reconciles one task per published device, moves removed devices to a
+  closing set and starts a replacement only after the previous task finished its
+  disconnect. It wakes on `Notify` (publish, search, task exit) with a 1 s fallback.
+- A device task connects (retry 0.6 s doubling to 5 s), queries state, then loops: apply
+  power changes; encode the newest frame when the rate gate allows; skip identical payloads;
+  wake a confirmed-off lamp before a multi-point picture; send; set
+  `next_send = max(start + 1/rate, finish)`. It sleeps on its `Notify`, the rate deadline or
+  link loss — no polling. Cancellation drops the in-flight operation and then always awaits
+  the disconnect.
+- Writes count host-side completion only.
+
+## SurpLife protocol (`core::protocol`, `devices::link`)
+
+`00 seq 80 00 00 len len+1 kind payload`, sequence incremented before each write and wrapped.
+State query `0A 81 8A 8B 96`; power `0B 71 23 0F A3` / `71 24 0F A4`; single color
+`3B A1 hue/2 S% max(1,V%)` + 8 zero bytes; segmented picture `E1 03 01 14 00 00 n` +
+`A1 hh hl V%` per point with `(hue<<7)|S%` big-endian (18 points = 87 bytes in one write).
+Notifications: 8-byte wrapper + JSON `{"payload": hex}`; `EA 81`, byte 6 power, capability
+record gives native points (1–61). Rounding is ties-to-even throughout. The link ensures a
+21-byte capacity at open (MTU property or AcquireWrite) and never fragments.
+
+## Platform boundaries (`core::engine::backend`)
+
+`DisplayBackend` (outputs, reduced 128×72 capture, cursor), `AudioMonitor` (playback
+loopback of the default output with route-aware recording and a generation counter) and
+`DeviceOutput` (publish, set_power, statuses). Linux implements them in
+`screenglow-platform` (X11, PipeWire) and `screenglow-devices` (BlueZ). The X11 backend
+composites the output into a private pixmap on the server and reads back only that pixmap.
+The PipeWire backend uses the same `pw-metadata`/`pw-record` subprocesses as the reference
+because libpipewire headers are unavailable here; a native binding can replace it behind the
+same trait.
+
+## Windows preparation
+
+The engine, baking, composition, events, protocol, scheduler and configuration are portable.
+A Windows port adds: a `DisplayBackend` (DXGI desktop duplication or Windows.Graphics.Capture
+with GPU downscale), an `AudioMonitor` (WASAPI loopback of the default render endpoint), a
+`Gatt` variant over WinRT GATT, and a `%APPDATA%` path (already selected by `ConfigPaths`).
+eframe already runs on Windows. Nothing in `screenglow-core` needs to change.

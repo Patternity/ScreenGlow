@@ -1,0 +1,103 @@
+boundary_px,variant,rgb,max_channel_change
+56,Natural,#5BA32D,0
+57,Natural,#64992C,10
+58,Natural,#64992C,0
+59,Natural,#6E902B,10
+60,Natural,#6E902B,0
+61,Natural,#77872A,9
+62,Natural,#77872A,0
+63,Natural,#817E29,10
+64,Natural,#817E29,0
+65,Natural,#8A7628,9
+66,Natural,#8A7628,0
+67,Natural,#946D27,10
+68,Natural,#946D27,0
+69,Natural,#9D6426,9
+70,Natural,#9D6426,0
+71,Natural,#A75B25,10
+72,Natural,#A75B25,0
+56,Vibrance 50%,#5AA32D,0
+57,Vibrance 50%,#649A2C,10
+58,Vibrance 50%,#649A2C,0
+59,Vibrance 50%,#6E912B,10
+60,Vibrance 50%,#6E912B,0
+61,Vibrance 50%,#77882A,9
+62,Vibrance 50%,#77882A,0
+63,Vibrance 50%,#817F29,10
+64,Vibrance 50%,#817F29,0
+65,Vibrance 50%,#8A7628,9
+66,Vibrance 50%,#8A7628,0
+67,Vibrance 50%,#946D27,10
+68,Vibrance 50%,#946D27,0
+69,Vibrance 50%,#9D6426,9
+70,Vibrance 50%,#9D6426,0
+71,Vibrance 50%,#A65B25,9
+72,Vibrance 50%,#A65B25,0
+56,Vibrance 100%,#5AA32D,0
+57,Vibrance 100%,#649A2C,10
+58,Vibrance 100%,#649A2C,0
+59,Vibrance 100%,#6D912B,9
+60,Vibrance 100%,#6D912B,0
+61,Vibrance 100%,#77882A,10
+62,Vibrance 100%,#77882A,0
+63,Vibrance 100%,#817F29,10
+64,Vibrance 100%,#817F29,0
+65,Vibrance 100%,#8A7628,9
+66,Vibrance 100%,#8A7628,0
+67,Vibrance 100%,#936D27,9
+68,Vibrance 100%,#936D27,0
+69,Vibrance 100%,#9D6426,10
+70,Vibrance 100%,#9D6426,0
+71,Vibrance 100%,#A65C25,9
+72,Vibrance 100%,#A65C25,0
+56,Shadow 50%,#519128,0
+57,Shadow 50%,#588726,10
+58,Shadow 50%,#588726,0
+59,Shadow 50%,#5F7D25,10
+60,Shadow 50%,#5F7D25,0
+61,Shadow 50%,#667324,10
+62,Shadow 50%,#667324,0
+63,Shadow 50%,#6D6B22,8
+64,Shadow 50%,#6D6B22,0
+65,Shadow 50%,#776522,10
+66,Shadow 50%,#776522,0
+67,Shadow 50%,#815F22,10
+68,Shadow 50%,#815F22,0
+69,Shadow 50%,#8B5822,10
+70,Shadow 50%,#8B5822,0
+71,Shadow 50%,#955221,10
+72,Shadow 50%,#955221,0
+56,Shadow 100%,#477F23,0
+57,Shadow 100%,#4C7421,11
+58,Shadow 100%,#4C7421,0
+59,Shadow 100%,#506A1F,10
+60,Shadow 100%,#506A1F,0
+61,Shadow 100%,#545F1D,11
+62,Shadow 100%,#545F1D,0
+63,Shadow 100%,#58571C,8
+64,Shadow 100%,#58571C,0
+65,Shadow 100%,#63541C,11
+66,Shadow 100%,#63541C,0
+67,Shadow 100%,#6E511D,11
+68,Shadow 100%,#6E511D,0
+69,Shadow 100%,#794D1D,11
+70,Shadow 100%,#794D1D,0
+71,Shadow 100%,#84481D,11
+72,Shadow 100%,#84481D,0
+56,Both 100%,#478023,0
+57,Both 100%,#4C7521,11
+58,Both 100%,#4C7521,0
+59,Both 100%,#506A1F,11
+60,Both 100%,#506A1F,0
+61,Both 100%,#54601D,10
+62,Both 100%,#54601D,0
+63,Both 100%,#58571C,9
+64,Both 100%,#58571C,0
+65,Both 100%,#62541C,10
+66,Both 100%,#62541C,0
+67,Both 100%,#6D511D,11
+68,Both 100%,#6D511D,0
+69,Both 100%,#784D1D,11
+70,Both 100%,#784D1D,0
+71,Both 100%,#84491D,12
+72,Both 100%,#84491D,0
