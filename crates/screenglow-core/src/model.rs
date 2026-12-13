@@ -290,6 +290,9 @@ impl fmt::Display for DeviceId {
 pub struct Screen {
     /// Operating-system output name, such as `DP-2`; the stable binding key.
     pub output: String,
+    /// Excludes this display from image lighting when disabled.
+    #[serde(default = "enabled", skip_serializing_if = "Clone::clone")]
+    pub enabled: bool,
     /// User-defined display name; empty uses the system label or `Display N`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
@@ -315,6 +318,7 @@ impl Screen {
     pub fn new(output: impl Into<String>, x: f64, y: f64, width: f64) -> Self {
         Self {
             output: output.into(),
+            enabled: true,
             name: String::new(),
             x,
             y,
@@ -395,6 +399,9 @@ pub struct Light {
     pub columns: u32,
     /// Ordered local XYZ points of a Custom layout.
     pub custom_points: Vec<[f64; 3]>,
+    /// Whether this virtual emitter contributes light.
+    #[serde(skip_serializing_if = "Clone::clone")]
+    pub enabled: bool,
     /// Emitter intensity.
     pub intensity: f64,
     /// Emitter influence radius in room units.
@@ -422,6 +429,7 @@ impl Light {
             x,
             y,
             device: None,
+            enabled: true,
             zone_count: 1,
             zone_axis: ZoneAxis::Vertical,
             zone_reverse: false,
@@ -496,6 +504,8 @@ struct LightRecord {
     columns: u32,
     #[serde(default)]
     custom_points: Vec<[f64; 3]>,
+    #[serde(default = "enabled")]
+    enabled: bool,
     #[serde(default = "default_intensity")]
     intensity: f64,
     #[serde(default = "two_f64")]
@@ -560,6 +570,7 @@ impl<'de> Deserialize<'de> for Light {
             rows: record.rows,
             columns: record.columns,
             custom_points: record.custom_points,
+            enabled: record.enabled,
             intensity: record.intensity,
             radius: record.radius,
             falloff: record.falloff,

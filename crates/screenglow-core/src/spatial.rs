@@ -647,6 +647,9 @@ fn render_emitters(
         let Some(light) = input.lights.get(&settings.room, &emitter.id) else {
             continue;
         };
+        if !light.enabled {
+            continue;
+        }
         let pulse = input.pulses.get(&emitter.id);
         let weight = pulse.map_or(0.0, |pulse| pulse.weight(input.now));
         if input.events_only && weight == 0.0 {

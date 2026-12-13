@@ -1732,7 +1732,12 @@ impl Engine {
             self.error.clear();
             return;
         }
-        let matches_live_room_display = |output: &&Output| self.settings.room.screen(&output.name).is_some();
+        let matches_live_room_display = |output: &&Output| {
+            self.settings
+                .room
+                .screen(&output.name)
+                .is_some_and(|screen| screen.enabled)
+        };
         let Some(output) = self
             .outputs
             .iter()

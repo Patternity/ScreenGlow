@@ -22,7 +22,7 @@ use crate::bootstrap::{default_screen, new_id};
 use crate::calibration_ui::CalibrationPanel;
 use crate::events_ui::{EditorContext, EventEditor};
 use crate::names::{self, display_title, light_title, output_name_title, shorten};
-use crate::room::{self, CanvasState, Drag, PlanView, Selection};
+use crate::room::{self, CanvasState, Drag, ObjectActions, PlanView, Selection};
 use crate::theme;
 use crate::tray::{Tray, TrayAction, TrayState};
 use crate::widgets;
@@ -100,6 +100,8 @@ pub(crate) struct ScreenGlowApp {
     pub(crate) view: EngineView,
     pub(crate) tab: Tab,
     pub(crate) selection: Option<Selection>,
+    object_actions: Option<ObjectActions>,
+    object_power: Option<(DeviceId, bool, Instant)>,
     pub(crate) drag: Option<Drag>,
     pub(crate) canvas: CanvasState,
     pub(crate) presence: Presence,
@@ -153,6 +155,8 @@ impl ScreenGlowApp {
             view,
             tab: Tab::Room,
             selection: None,
+            object_actions: None,
+            object_power: None,
             drag: None,
             canvas: CanvasState::default(),
             presence: Presence::default(),
@@ -656,16 +660,11 @@ impl ScreenGlowApp {
     }
 
     pub(crate) fn remove_selected(&mut self) {
-        match self.selection.take() {
-            Some(Selection::Screen(output)) => self
-                .settings
-                .room
-                .screens
-                .retain(|screen| screen.output != output),
-            Some(Selection::Light(id)) => self.settings.room.lights.retain(|light| light.id != id),
-            Some(Selection::Listener) => self.settings.room.listener = None,
-            None => return,
-        }
+        let Some(selection) = self.selection.take() else {
+            return;
+        };
+        remove_room_object(&mut self.settings, &selection);
+        self.object_actions = None;
         self.changed();
     }
 
@@ -1000,6 +999,7 @@ impl ScreenGlowApp {
                 screen_overlays: !native,
                 selection: &mut self.selection,
                 edit_requested: &mut edit_requested,
+                actions: &mut self.object_actions,
                 drag: &mut self.drag,
                 canvas: &mut self.canvas,
                 preview: &preview,
@@ -1019,6 +1019,163 @@ impl ScreenGlowApp {
         if show_side {
             self.draw_selected_mapping(ui, crate::elevation::side_view);
         }
+    }
+
+    fn show_object_actions(&mut self, context: &egui::Context) {
+        let Some(mut actions) = self.object_actions.take() else {
+            return;
+        };
+        if context.input(|input| input.key_pressed(egui::Key::Escape)) {
+            return;
+        }
+        let exists = match &actions.selection {
+            Selection::Light(id) => self.settings.room.lights.iter().any(|light| &light.id == id),
+            Selection::Screen(id) => self.settings.room.screen(id).is_some(),
+            Selection::Listener => self.settings.game.enabled || self.settings.room.listener.is_some(),
+        };
+        if !exists {
+            return;
+        }
+        let power = self.object_power_action(context, &actions.selection);
+        let mut close = false;
+        let size = egui::vec2(if actions.confirm_delete { 185.0 } else { 124.0 }, 42.0);
+        let popup = egui::Area::new(egui::Id::unique("room-object-actions"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(actions.position(size))
+            .constrain_to(actions.bounds)
+            .show(context, |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        if actions.confirm_delete {
+                            ui.label("Remove object?");
+                            if ui.small_button("Remove").clicked() {
+                                self.selection = Some(actions.selection.clone());
+                                self.remove_selected();
+                                close = true;
+                            }
+                            if ui.small_button("Cancel").clicked() {
+                                actions.confirm_delete = false;
+                            }
+                            return;
+                        }
+                        if let Some((on, label, device)) = &power
+                            && ui.small_button("⏻").on_hover_text(*label).clicked()
+                        {
+                            if let Some(device) = device {
+                                let started = Instant::now();
+                                if let Some(engine) = self.engine() {
+                                    match engine.send(Command::SetPower(device.clone(), *on)) {
+                                        Ok(()) => self.object_power = Some((device.clone(), *on, started)),
+                                        Err(error) => self.notify(error.to_string()),
+                                    }
+                                }
+                            } else {
+                                self.set_object_enabled(&actions.selection, *on);
+                            }
+                        }
+                        if ui.small_button("⚙").on_hover_text("Object settings").clicked() {
+                            self.selection = Some(actions.selection.clone());
+                            self.edit_selection();
+                            close = true;
+                        }
+                        if ui.small_button("×").on_hover_text("Remove object").clicked() {
+                            actions.confirm_delete = true;
+                        }
+                    });
+                });
+            });
+        let outside =
+            context.input(|input| input.pointer.primary_clicked()) && popup.response.clicked_elsewhere();
+        if !close && !outside {
+            self.object_actions = Some(actions);
+        }
+    }
+
+    fn object_power_action(
+        &self,
+        context: &egui::Context,
+        selection: &Selection,
+    ) -> Option<(bool, &'static str, Option<DeviceId>)> {
+        use screenglow_devices::PowerProgress;
+        match selection {
+            Selection::Light(id) => {
+                let light = self.settings.room.lights.iter().find(|light| &light.id == id)?;
+                match &light.device {
+                    Some(device) => {
+                        let requested = self
+                            .object_power
+                            .as_ref()
+                            .filter(|(candidate, _, _)| candidate == device);
+                        let progress =
+                            requested.and_then(|(_, on, at)| self.devices.power_progress(device, *on, *at));
+                        let on = requested
+                            .map(|(_, on, _)| *on)
+                            .or_else(|| self.view.statuses.get(device).and_then(|status| status.power));
+                        let label = match progress {
+                            Some(PowerProgress::Pending) => "Power command pending",
+                            Some(PowerProgress::Unconfirmed) => "Requested power was not confirmed",
+                            Some(PowerProgress::Confirmed) | None if on == Some(true) => "Turn light off",
+                            _ => "Turn light on",
+                        };
+                        if progress == Some(PowerProgress::Pending) {
+                            context.request_repaint_after(Duration::from_millis(250));
+                        }
+                        Some((!on.unwrap_or(false), label, Some(device.clone())))
+                    }
+                    None => Some((
+                        !light.enabled,
+                        if light.enabled {
+                            "Disable emitter"
+                        } else {
+                            "Enable emitter"
+                        },
+                        None,
+                    )),
+                }
+            }
+            Selection::Screen(id) => {
+                let screen = self.settings.room.screen(id)?;
+                Some((
+                    !screen.enabled,
+                    if screen.enabled {
+                        "Disable display lighting"
+                    } else {
+                        "Enable display lighting"
+                    },
+                    None,
+                ))
+            }
+            Selection::Listener => None,
+        }
+    }
+
+    fn set_object_enabled(&mut self, selection: &Selection, enabled: bool) {
+        match selection {
+            Selection::Light(id) => {
+                if let Some(light) = self
+                    .settings
+                    .room
+                    .lights
+                    .iter_mut()
+                    .find(|light| &light.id == id && light.device.is_none())
+                {
+                    light.enabled = enabled;
+                }
+            }
+            Selection::Screen(id) => {
+                if let Some(screen) = self
+                    .settings
+                    .room
+                    .screens
+                    .iter_mut()
+                    .find(|screen| &screen.output == id)
+                {
+                    screen.enabled = enabled;
+                }
+            }
+            Selection::Listener => return,
+        }
+        self.changed();
     }
 
     fn plan_toolbar(&mut self, ui: &mut Ui, native: bool) {
@@ -1263,6 +1420,59 @@ pub(crate) fn parse_points(text: &str) -> Option<Vec<[f64; 3]>> {
     points.filter(|points| (1..=256).contains(&points.len()))
 }
 
+fn remove_room_object(settings: &mut Settings, selection: &Selection) {
+    use screenglow_core::routing::Target;
+
+    match selection {
+        Selection::Screen(id) => {
+            settings.room.screens.retain(|screen| &screen.output != id);
+            if &settings.active == id {
+                settings.active = settings
+                    .room
+                    .screens
+                    .iter()
+                    .find(|screen| screen.enabled)
+                    .map_or_else(String::new, |screen| screen.output.clone());
+            }
+            if let Some(listener) = settings.room.listener.as_mut()
+                && &listener.display == id
+            {
+                listener.display.clone_from(&settings.active);
+            }
+        }
+        Selection::Light(id) => {
+            let removed = settings.room.lights.iter().find(|light| &light.id == id).cloned();
+            settings.room.lights.retain(|light| &light.id != id);
+            let Some(removed) = removed else { return };
+            let disable_removed = |rule: &mut String| {
+                let (expression, mask) = rule.split_once('|').unwrap_or((rule, ""));
+                let target = Target::parse(expression);
+                if matches!(target, Target::Light(_))
+                    && target.matches(&removed)
+                    && !settings.room.lights.iter().any(|light| target.matches(light))
+                {
+                    *rule = if mask.is_empty() {
+                        "Disabled".into()
+                    } else {
+                        format!("Disabled|{mask}")
+                    };
+                }
+            };
+            disable_removed(&mut settings.manual_target);
+            disable_removed(&mut settings.game.event_target);
+            for route in settings.audio_routes.values_mut() {
+                disable_removed(route);
+            }
+            for event in settings.event_rules.values_mut() {
+                if let Some(target) = event.target.as_mut() {
+                    disable_removed(target);
+                }
+            }
+        }
+        Selection::Listener => settings.room.listener = None,
+    }
+}
+
 impl eframe::App for ScreenGlowApp {
     fn logic(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         if let Some(services) = &self.services {
@@ -1301,6 +1511,7 @@ impl eframe::App for ScreenGlowApp {
                 .show(ui, |ui| self.side_panel(ui));
         }
         egui::CentralPanel::default().show(ui, |ui| self.room_canvas(ui));
+        self.show_object_actions(&context);
         self.dialogs(&context);
         self.update_presence(&context);
         self.flush_changes(&context);
@@ -1318,6 +1529,41 @@ impl eframe::App for ScreenGlowApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deleting_a_display_rebinds_the_capture_and_listener() {
+        let mut settings = Settings {
+            active: "one".into(),
+            ..Settings::default()
+        };
+        settings.room.screens = vec![
+            Screen::new("one", 0.0, 0.0, 1.0),
+            Screen::new("two", 1.0, 1.0, 1.0),
+        ];
+        settings.room.listener = Some(screenglow_core::model::Listener::in_front_of(
+            &settings.room.screens[0],
+            4.0,
+            4.0,
+        ));
+        remove_room_object(&mut settings, &Selection::Screen("one".into()));
+        assert_eq!(settings.active, "two");
+        assert_eq!(settings.room.listener.expect("listener").display, "two");
+    }
+
+    #[test]
+    fn deleting_a_light_disables_only_its_explicit_routes() {
+        let mut settings = Settings::default();
+        let light = Light::new("desk", "Desk", 1.0, 1.0);
+        let id = light.id.clone();
+        settings.room.lights.push(light);
+        settings.manual_target = "device:desk".into();
+        settings.game.event_target = "Physical".into();
+        settings.audio_routes.insert("*".into(), "desk|Top".into());
+        remove_room_object(&mut settings, &Selection::Light(id));
+        assert_eq!(settings.manual_target, "Disabled");
+        assert_eq!(settings.audio_routes["*"], "Disabled|Top");
+        assert_eq!(settings.game.event_target, "Physical");
+    }
 
     #[test]
     fn point_validation_follows_the_reference() {

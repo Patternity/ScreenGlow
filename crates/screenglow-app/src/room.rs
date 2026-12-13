@@ -88,6 +88,21 @@ impl Default for CanvasState {
     }
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct ObjectActions {
+    pub(crate) selection: Selection,
+    pub(crate) anchor: Pos2,
+    pub(crate) bounds: Rect,
+    pub(crate) confirm_delete: bool,
+}
+
+impl ObjectActions {
+    pub(crate) fn position(&self, size: Vec2) -> Pos2 {
+        self.anchor
+            .clamp(self.bounds.min, (self.bounds.max - size).max(self.bounds.min))
+    }
+}
+
 /// Inputs for drawing the plan.
 pub(crate) struct PlanView<'a> {
     pub(crate) room: &'a mut Room,
@@ -97,6 +112,7 @@ pub(crate) struct PlanView<'a> {
     pub(crate) screen_overlays: bool,
     pub(crate) selection: &'a mut Option<Selection>,
     pub(crate) edit_requested: &'a mut bool,
+    pub(crate) actions: &'a mut Option<ObjectActions>,
     pub(crate) drag: &'a mut Option<Drag>,
     pub(crate) canvas: &'a mut CanvasState,
     pub(crate) preview: &'a HashMap<LightId, Vec<Rgb8>>,
@@ -253,6 +269,25 @@ pub(crate) fn show(ui: &mut egui::Ui, view: &mut PlanView<'_>) -> bool {
             return true;
         }
         return false;
+    }
+    if response.secondary_clicked()
+        && let Some(pointer) = response.interact_pointer_pos()
+    {
+        *view.actions = pick(&geometry, view, pointer).map(|selection| {
+            *view.selection = Some(selection.clone());
+            ObjectActions {
+                selection,
+                anchor: pointer + Vec2::new(8.0, 8.0),
+                bounds: rect,
+                confirm_delete: false,
+            }
+        });
+    }
+    if response.drag_started() {
+        *view.actions = None;
+    }
+    if let Some(actions) = view.actions.as_mut() {
+        actions.bounds = rect;
     }
     let changed = interact(ui, &response, &geometry, view);
     hover_details(&response, &geometry, view);
@@ -901,6 +936,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn object_actions_are_clamped_to_the_plan() {
+        let bounds = Rect::from_min_size(Pos2::new(10.0, 20.0), Vec2::new(200.0, 100.0));
+        let actions = ObjectActions {
+            selection: Selection::Listener,
+            anchor: bounds.max,
+            bounds,
+            confirm_delete: false,
+        };
+        let size = Vec2::new(100.0, 40.0);
+        assert!(bounds.contains_rect(Rect::from_min_size(actions.position(size), size)));
+    }
+
+    #[test]
     fn canvas_requests_an_inspector_only_on_double_click() {
         use egui::{Context, Event, Modifiers, PointerButton, RawInput};
 
@@ -927,6 +975,7 @@ mod tests {
                 ]
             });
             let mut edit_requested = false;
+            let mut actions = None;
             let mut output = context.run_ui(
                 RawInput {
                     screen_rect: Some(viewport),
@@ -946,6 +995,7 @@ mod tests {
                             screen_overlays: false,
                             selection: &mut selection,
                             edit_requested: &mut edit_requested,
+                            actions: &mut actions,
                             drag: &mut drag,
                             canvas: &mut canvas,
                             preview: &HashMap::new(),
