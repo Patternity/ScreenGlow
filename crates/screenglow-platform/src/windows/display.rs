@@ -6,7 +6,11 @@
 
 use std::time::{Duration, Instant};
 
-use screenglow_core::engine::backend::{BackendError, CAPTURE_BYTES, DisplayBackend, Output};
+use screenglow_core::engine::backend::{
+    BackendError, CAPTURE_BYTES, DisplayBackend, Output, WindowIdentity, WindowTarget,
+};
+
+mod window;
 use windows::Win32::Foundation::{HMODULE, POINT};
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::{
@@ -142,6 +146,7 @@ fn discover() -> Result<Vec<Monitor>> {
 pub struct DxgiDisplay {
     displays: Vec<Monitor>,
     session: Option<(String, Capture)>,
+    window_session: Option<(WindowIdentity, window::WindowCapture)>,
     next_poll: Instant,
     retry_after: Instant,
     retry_message: String,
@@ -154,6 +159,7 @@ impl DxgiDisplay {
         Ok(Self {
             displays: Vec::new(),
             session: None,
+            window_session: None,
             next_poll: now,
             retry_after: now,
             retry_message: String::new(),
@@ -237,7 +243,47 @@ impl DisplayBackend for DxgiDisplay {
         Some((point.x, point.y))
     }
 
+    fn window_capture_supported(&self) -> bool {
+        true
+    }
+
+    fn active_window(&mut self) -> Option<WindowTarget> {
+        window::foreground()
+    }
+
+    fn windows(&mut self) -> Vec<WindowTarget> {
+        window::enumerate()
+    }
+
+    fn capture_window(
+        &mut self,
+        identity: WindowIdentity,
+        rgb: &mut [u8],
+    ) -> std::result::Result<bool, BackendError> {
+        if rgb.len() != CAPTURE_BYTES {
+            return Err(BackendError("Invalid reduced frame buffer".into()));
+        }
+        let failure = |error| BackendError(format!("Windows Graphics Capture: {error}"));
+        if self
+            .window_session
+            .as_ref()
+            .is_none_or(|(current, _)| *current != identity)
+        {
+            self.window_session = None;
+            let adapter = self.displays.first().map(|monitor| &monitor.adapter);
+            self.window_session = Some((
+                identity,
+                window::WindowCapture::open(identity, adapter).map_err(failure)?,
+            ));
+        }
+        let Some((_, capture)) = self.window_session.as_mut() else {
+            return Ok(false);
+        };
+        capture.read(identity, rgb).map_err(failure)
+    }
+
     fn stop_capture(&mut self) {
+        self.window_session = None;
         self.session = None;
         self.retry_after = Instant::now();
         self.retry_message.clear();
@@ -246,7 +292,7 @@ impl DisplayBackend for DxgiDisplay {
 
 #[derive(Debug)]
 struct Capture {
-    duplication: IDXGIOutputDuplication,
+    duplication: Option<IDXGIOutputDuplication>,
     device: ID3D11Device,
     context: ID3D11DeviceContext,
     vertex: ID3D11VertexShader,
@@ -299,33 +345,55 @@ fn texture(device: &ID3D11Device, desc: &D3D11_TEXTURE2D_DESC) -> Result<ID3D11T
     required(texture)
 }
 
+fn open_device(adapter: Option<&IDXGIAdapter1>) -> Result<(ID3D11Device, ID3D11DeviceContext)> {
+    let adapter = adapter
+        .map(windows::core::Interface::cast::<windows::Win32::Graphics::Dxgi::IDXGIAdapter>)
+        .transpose()?;
+    // SAFETY: descriptors and out pointers have their SDK-defined layouts.
+    unsafe {
+        let mut device = None;
+        let mut context = None;
+        D3D11CreateDevice(
+            adapter.as_ref(),
+            if adapter.is_some() {
+                D3D_DRIVER_TYPE_UNKNOWN
+            } else {
+                windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE
+            },
+            HMODULE::default(),
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            None,
+            D3D11_SDK_VERSION,
+            Some(&raw mut device),
+            None,
+            Some(&raw mut context),
+        )?;
+        Ok((required(device)?, required(context)?))
+    }
+}
+
 impl Capture {
     fn open(monitor: &Monitor) -> Result<Self> {
-        // SAFETY: descriptors and out pointers have their SDK-defined layouts. The device uses
-        // the adapter that owns the duplicated output. The immediate context has one owner.
+        let (device, context) = open_device(Some(&monitor.adapter))?;
+        // SAFETY: the capture device was created on the output's adapter.
+        let duplication = unsafe { monitor.native.cast::<IDXGIOutput1>()?.DuplicateOutput(&device)? };
+        let entry = match monitor.rotation {
+            DXGI_MODE_ROTATION_ROTATE90 => s!("Rotate90"),
+            DXGI_MODE_ROTATION_ROTATE180 => s!("Rotate180"),
+            DXGI_MODE_ROTATION_ROTATE270 => s!("Rotate270"),
+            _ => s!("Identity"),
+        };
+        Self::with_device(device, context, entry, Some(duplication))
+    }
+
+    fn with_device(
+        device: ID3D11Device,
+        context: ID3D11DeviceContext,
+        entry: PCSTR,
+        duplication: Option<IDXGIOutputDuplication>,
+    ) -> Result<Self> {
+        // SAFETY: resource descriptors match this device and its single-owner immediate context.
         unsafe {
-            let mut device = None;
-            let mut context = None;
-            D3D11CreateDevice(
-                &monitor.adapter,
-                D3D_DRIVER_TYPE_UNKNOWN,
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                None,
-                D3D11_SDK_VERSION,
-                Some(&raw mut device),
-                None,
-                Some(&raw mut context),
-            )?;
-            let device = required(device)?;
-            let context = required(context)?;
-            let duplication = monitor.native.cast::<IDXGIOutput1>()?.DuplicateOutput(&device)?;
-            let entry = match monitor.rotation {
-                DXGI_MODE_ROTATION_ROTATE90 => s!("Rotate90"),
-                DXGI_MODE_ROTATION_ROTATE180 => s!("Rotate180"),
-                DXGI_MODE_ROTATION_ROTATE270 => s!("Rotate270"),
-                _ => s!("Identity"),
-            };
             let vs = compile(s!("Vertex"), s!("vs_4_0"))?;
             let ps = compile(entry, s!("ps_4_0"))?;
             let mut vertex = None;
@@ -387,13 +455,11 @@ impl Capture {
     }
 
     fn read(&mut self, rgb: &mut [u8]) -> Result<()> {
+        let duplication = required(self.duplication.clone())?;
         let mut resource = None;
         let mut information = DXGI_OUTDUPL_FRAME_INFO::default();
         // SAFETY: both output pointers are writable and the previous acquisition was released.
-        let result = unsafe {
-            self.duplication
-                .AcquireNextFrame(0, &raw mut information, &raw mut resource)
-        };
+        let result = unsafe { duplication.AcquireNextFrame(0, &raw mut information, &raw mut resource) };
         if let Err(error) = result {
             if error.code() == DXGI_ERROR_WAIT_TIMEOUT
                 && let Some(previous) = &self.previous
@@ -403,7 +469,6 @@ impl Capture {
             }
             return Err(error);
         }
-        let duplication = self.duplication.clone();
         let lease = FrameLease(Some(duplication));
         let source = required(resource)?.cast::<ID3D11Texture2D>()?;
         self.reduce(&source, rgb)?;
