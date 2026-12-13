@@ -372,6 +372,20 @@ impl Screen {
         }
     }
 
+    /// Whether both displays can reuse one capture and sampled palette.
+    pub fn shares_image_with(&self, other: &Self) -> bool {
+        match (&self.image_source, &other.image_source) {
+            (
+                None | Some(ImageSource::PhysicalDisplay { .. }),
+                None | Some(ImageSource::PhysicalDisplay { .. }),
+            ) => self
+                .physical_output()
+                .is_some_and(|output| other.physical_output() == Some(output)),
+            (Some(source), Some(secondary)) => source == secondary,
+            _ => false,
+        }
+    }
+
     /// Changes the capture binding and leaves the spatial identity untouched.
     pub fn bind_output(&mut self, output: String) {
         if self.id.is_empty() {
@@ -931,6 +945,9 @@ pub struct Settings {
     /// Whether the desktop inspector is open.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub inspector_visible: bool,
+    /// Blend up to four enabled room displays in Virtual mode.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub blend_room_displays: bool,
     /// Minimizing the window hides it to the system tray (when a tray is available).
     pub minimize_to_tray: bool,
     /// The window's close button hides it to the system tray instead of quitting.
@@ -987,6 +1004,7 @@ impl Default for Settings {
             spatial_audio: false,
             audio_routes: BTreeMap::new(),
             room_preview: true,
+            blend_room_displays: false,
             inspector_visible: false,
             minimize_to_tray: true,
             close_to_tray: false,

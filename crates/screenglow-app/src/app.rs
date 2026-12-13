@@ -840,7 +840,10 @@ impl ScreenGlowApp {
                 self.set_window_binding(&id, binding);
             }
             if pinned && ui.small_button("Unpin window").clicked() {
-                self.send(Command::PinWindow(None));
+                self.send(Command::PinWindow {
+                    display: id.clone(),
+                    window: None,
+                });
                 self.set_window_binding(&id, None);
             }
             let mut chosen = None;
@@ -867,7 +870,10 @@ impl ScreenGlowApp {
                 });
             });
             if let Some(window) = chosen {
-                self.send(Command::PinWindow(Some(window)));
+                self.send(Command::PinWindow {
+                    display: id.clone(),
+                    window: Some(window),
+                });
                 self.set_window_binding(&id, Some(ImageSource::PinnedWindow));
             }
             if let Some(title) = self.view.captured_window.as_deref() {

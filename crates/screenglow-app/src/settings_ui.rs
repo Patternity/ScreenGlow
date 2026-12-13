@@ -86,6 +86,17 @@ impl ScreenGlowApp {
             .show(ui, |ui| self.diagnostics_section(ui));
     }
 
+    fn display_blend_setting(&mut self, ui: &mut Ui) -> bool {
+        if self.settings.lighting_mode != LightingMode::Virtual {
+            return false;
+        }
+        let changed = ui
+            .checkbox(&mut self.settings.blend_room_displays, "Blend room displays")
+            .changed();
+        ui.end_row();
+        changed
+    }
+
     fn lighting_section(&mut self, ui: &mut Ui) {
         widgets::section(ui, "Lighting");
         let mut changed = false;
@@ -148,6 +159,7 @@ impl ScreenGlowApp {
                     changed = true;
                 }
                 ui.end_row();
+                changed |= self.display_blend_setting(ui);
                 let s = &mut self.settings;
                 changed |= percent(ui, "Saturation", &mut s.saturation, 2.0);
                 changed |= percent(ui, "Color vibrance", &mut s.color_vibrance, 1.0);

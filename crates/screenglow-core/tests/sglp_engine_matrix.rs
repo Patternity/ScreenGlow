@@ -488,3 +488,208 @@ fn automatic_recovers_live_capture_without_releasing_receivers() {
     assert!(!engine.native_active());
     assert_eq!(engine.published().expect("screen receiver").len(), 1);
 }
+
+#[derive(Default)]
+struct SourceProbe {
+    captures: Vec<String>,
+    window_alive: bool,
+}
+
+struct MultipleCapture {
+    outputs: Vec<screenglow_core::engine::backend::Output>,
+    probe: Arc<Mutex<SourceProbe>>,
+}
+
+impl screenglow_core::engine::backend::DisplayBackend for MultipleCapture {
+    fn outputs(
+        &mut self,
+    ) -> Result<Vec<screenglow_core::engine::backend::Output>, screenglow_core::engine::backend::BackendError>
+    {
+        Ok(self.outputs.clone())
+    }
+
+    fn capture(
+        &mut self,
+        output: &screenglow_core::engine::backend::Output,
+        frame: &mut [u8],
+    ) -> Result<(), screenglow_core::engine::backend::BackendError> {
+        self.probe
+            .lock()
+            .expect("probe")
+            .captures
+            .push(output.name.clone());
+        frame.fill(90);
+        Ok(())
+    }
+
+    fn capture_window(
+        &mut self,
+        _: screenglow_core::engine::backend::WindowIdentity,
+        frame: &mut [u8],
+    ) -> Result<bool, screenglow_core::engine::backend::BackendError> {
+        use screenglow_core::engine::backend::BackendError;
+        let mut probe = self.probe.lock().expect("probe");
+        if !probe.window_alive {
+            return Err(BackendError("window destroyed".into()));
+        }
+        probe.captures.push("window".into());
+        frame.fill(110);
+        Ok(true)
+    }
+
+    fn cursor(&mut self) -> Option<(i32, i32)> {
+        None
+    }
+}
+
+#[test]
+fn shared_image_is_captured_once_while_a_distinct_provider_is_also_sampled() {
+    use screenglow_core::{
+        engine::backend::Output,
+        model::{LightingMode, Screen},
+    };
+
+    let outputs = ["monitor-a", "monitor-b"]
+        .map(|name| Output {
+            name: name.into(),
+            label: None,
+            width: 1920,
+            height: 1080,
+            x: 0,
+            y: 0,
+            mode: String::new(),
+            hz: String::new(),
+        })
+        .to_vec();
+    let mut settings = Settings {
+        lighting_mode: LightingMode::Virtual,
+        blend_room_displays: true,
+        active: "first".into(),
+        ..Settings::default()
+    };
+    for (id, output, x) in [
+        ("first", "monitor-a", 1.0),
+        ("second", "monitor-a", 3.0),
+        ("third", "monitor-b", 4.0),
+    ] {
+        let mut screen = Screen::new(output, x, 0.5, 1.0);
+        id.clone_into(&mut screen.id);
+        screen.bind_output(output.into());
+        settings.room.screens.push(screen);
+    }
+    let ids = add_test_receivers(&mut settings);
+    let probe = Arc::new(Mutex::new(SourceProbe::default()));
+    let mut engine = Engine::new(
+        Arc::new(settings),
+        Backends {
+            display: Some(Box::new(MultipleCapture {
+                outputs: outputs.clone(),
+                probe: Arc::clone(&probe),
+            })),
+            audio: None,
+            devices: Box::new(Receivers(ids)),
+            resources: None,
+        },
+        outputs,
+        0.0,
+    );
+    engine.handle(Command::SetRunning(true), 0.0);
+    engine.tick(0.1);
+    assert_eq!(probe.lock().expect("probe").captures, ["monitor-a", "monitor-b"]);
+    assert_eq!(engine.bake_stats().bakes, 3);
+    engine.tick(0.2);
+    assert_eq!(
+        probe.lock().expect("probe").captures,
+        ["monitor-a", "monitor-b", "monitor-a", "monitor-b"]
+    );
+    assert_eq!(engine.bake_stats().bakes, 3);
+}
+
+#[test]
+fn pinned_window_is_restored_after_a_game_then_falls_back_to_its_monitor() {
+    use screenglow_core::{
+        engine::backend::{Output, WindowIdentity, WindowTarget},
+        model::{ImageSource, Screen},
+    };
+
+    let output = Output {
+        name: "monitor".into(),
+        label: None,
+        width: 1920,
+        height: 1080,
+        x: 0,
+        y: 0,
+        mode: String::new(),
+        hz: String::new(),
+    };
+    let mut settings = Settings {
+        active: "fixture-display".into(),
+        ..Settings::default()
+    };
+    settings.game.enabled = true;
+    let mut screen = Screen::new("monitor", 1.0, 0.5, 1.0);
+    "fixture-display".clone_into(&mut screen.id);
+    screen.image_source = Some(ImageSource::PinnedWindow);
+    settings.room.screens.push(screen);
+    let ids = add_test_receivers(&mut settings);
+    let probe = Arc::new(Mutex::new(SourceProbe {
+        window_alive: true,
+        ..SourceProbe::default()
+    }));
+    let sessions = Sessions::default();
+    let mut engine = Engine::new(
+        Arc::new(settings),
+        Backends {
+            display: Some(Box::new(MultipleCapture {
+                outputs: vec![output.clone()],
+                probe: Arc::clone(&probe),
+            })),
+            audio: None,
+            devices: Box::new(Receivers(ids)),
+            resources: None,
+        },
+        vec![output],
+        0.0,
+    );
+    engine.set_game_link(Box::new(sessions.clone()));
+    engine.handle(
+        Command::PinWindow {
+            display: "fixture-display".into(),
+            window: Some(WindowTarget {
+                identity: WindowIdentity {
+                    handle: 17,
+                    process: 42,
+                },
+                title: "Video".into(),
+            }),
+        },
+        0.0,
+    );
+    engine.handle(Command::SetRunning(true), 0.0);
+    engine.tick(0.1);
+    assert_eq!(probe.lock().expect("probe").captures, ["window"]);
+    sessions.0.lock().expect("sessions").push(producer(16, 60));
+    engine.game_changed();
+    engine.tick(0.2);
+    assert!(engine.native_active());
+    assert_eq!(probe.lock().expect("probe").captures, ["window"]);
+    sessions.0.lock().expect("sessions").clear();
+    engine.game_changed();
+    engine.tick(0.3);
+    assert_eq!(probe.lock().expect("probe").captures, ["window", "window"]);
+    let bakes = engine.bake_stats().bakes;
+    probe.lock().expect("probe").window_alive = false;
+    engine.tick(0.4);
+    assert_eq!(
+        probe.lock().expect("probe").captures,
+        ["window", "window", "monitor"]
+    );
+    assert!(
+        engine
+            .take_view()
+            .expect("view")
+            .capture_error
+            .contains("bound monitor")
+    );
+    assert_eq!(engine.bake_stats().bakes, bakes);
+}

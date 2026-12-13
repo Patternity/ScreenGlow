@@ -131,6 +131,9 @@ pub trait DisplayBackend: Send {
         ))
     }
 
+    /// Discards capture sessions for physical outputs no longer sampled.
+    fn retain_capture_outputs(&mut self, _outputs: &[&str]) {}
+
     /// Releases an inactive capture session.
     fn stop_capture(&mut self) {}
 

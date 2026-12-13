@@ -68,6 +68,16 @@ impl FrameSet {
         &mut frame.colors
     }
 
+    pub(crate) fn average_toward(&mut self, other: &Self, samples: u32) {
+        let fraction = 1.0 / f64::from(samples);
+        for (frame, other) in self.frames[..self.active].iter_mut().zip(other.iter()) {
+            debug_assert_eq!(frame.id, other.id);
+            for (color, other) in frame.colors.iter_mut().zip(&other.colors) {
+                *color = crate::color::mix(*color, *other, fraction);
+            }
+        }
+    }
+
     /// The frames in order.
     pub fn as_slice(&self) -> &[LightFrame] {
         &self.frames[..self.active]

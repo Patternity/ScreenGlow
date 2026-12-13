@@ -126,7 +126,10 @@ pub enum Command {
     /// Request a fresh list of selectable windows.
     RefreshWindows,
     /// Set or clear the process-local pinned window.
-    PinWindow(Option<super::backend::WindowTarget>),
+    PinWindow {
+        display: String,
+        window: Option<super::backend::WindowTarget>,
+    },
     /// Emit a named event now.
     EmitEvent(String),
     /// Request a device power state.
@@ -666,7 +669,7 @@ pub struct Engine {
     candidate_since: f64,
     source: Option<ScreenSource>,
     window_focus: WindowFocus,
-    pinned_window: Option<super::backend::WindowTarget>,
+    pinned_windows: HashMap<String, super::backend::WindowTarget>,
     failed_window: Option<(super::backend::WindowIdentity, f64)>,
     calibration: Option<CalibrationSource>,
     test_serial: u64,
@@ -684,6 +687,10 @@ pub struct Engine {
     dirty: Dirty,
     base_key: Option<BaseKey>,
     base_frames: FrameSet,
+    shared_display_frames: FrameSet,
+    shared_display_keys: Vec<(PlanKey, Option<usize>)>,
+    additional_sources: Vec<ScreenSource>,
+    next_additional_capture: f64,
     rendered: FrameSet,
     rendered_generation: u64,
     preview_generation: u64,
@@ -775,7 +782,7 @@ impl Engine {
             candidate_since: 0.0,
             source: None,
             window_focus: WindowFocus::default(),
-            pinned_window: None,
+            pinned_windows: HashMap::new(),
             failed_window: None,
             calibration: None,
             test_serial: 0,
@@ -797,6 +804,10 @@ impl Engine {
             },
             base_key: None,
             base_frames: FrameSet::new(),
+            shared_display_frames: FrameSet::new(),
+            shared_display_keys: Vec::new(),
+            additional_sources: Vec::new(),
+            next_additional_capture: 0.0,
             rendered: FrameSet::new(),
             rendered_generation: 0,
             preview_generation: 0,
@@ -851,6 +862,8 @@ impl Engine {
     pub fn apply_settings(&mut self, settings: Arc<Settings>, now: f64) {
         let previous = std::mem::replace(&mut self.settings, settings);
         self.lights = LightIndex::new(&self.settings.room);
+        self.pinned_windows
+            .retain(|display, _| self.settings.room.screen(display).is_some());
         if previous.mode != self.settings.mode || previous.active != self.settings.active {
             self.candidate = None;
             if self.settings.mode == DisplayMode::Manual {
@@ -1082,8 +1095,14 @@ impl Engine {
                     .into();
                 self.dirty.view = true;
             }
-            Command::PinWindow(window) => {
-                self.pinned_window = window;
+            Command::PinWindow { display, window } => {
+                if let Some(window) = window {
+                    if self.settings.room.screen(&display).is_some() {
+                        self.pinned_windows.insert(display, window);
+                    }
+                } else {
+                    self.pinned_windows.remove(&display);
+                }
                 self.failed_window = None;
                 self.next_capture = now;
             }
@@ -1819,6 +1838,8 @@ impl Engine {
     }
 
     fn release_capture(&mut self) {
+        self.additional_sources.clear();
+        self.next_additional_capture = 0.0;
         if self.source.take().is_some()
             && let Some(display) = self.display.as_mut()
         {
@@ -1827,6 +1848,11 @@ impl Engine {
     }
 
     fn capture_lighting(&mut self, now: f64) {
+        self.capture_primary(now);
+        self.capture_additional_displays(now);
+    }
+
+    fn capture_primary(&mut self, now: f64) {
         if self.calibration.is_some()
             || self.plan_source().0 != PlanSource::Screen
             || !self.has_consumers(self.preview_visible())
@@ -1908,7 +1934,7 @@ impl Engine {
     fn capture_bound_window(&mut self, screen: &crate::model::Screen, now: f64) {
         self.set_active(screen.key().to_owned());
         let target = if screen.image_source == Some(crate::model::ImageSource::PinnedWindow) {
-            self.pinned_window.clone()
+            self.pinned_windows.get(screen.key()).cloned()
         } else {
             if now >= self.window_focus.next_scan {
                 self.window_focus.next_scan = now + WINDOW_SCAN_INTERVAL;
@@ -1963,6 +1989,7 @@ impl Engine {
         if self.source.as_ref().is_none_or(|source| source.input != input) {
             self.release_capture();
             self.source = Some(ScreenSource::new(input, now));
+            self.next_additional_capture = now;
             self.next_capture = 0.0;
         }
         if now < self.next_capture {
@@ -2216,8 +2243,178 @@ impl Engine {
         self.dirty.compose = false;
     }
 
+    fn blending_displays(&self) -> bool {
+        self.settings.blend_room_displays
+            && self.settings.lighting_mode == LightingMode::Virtual
+            && self.calibration.is_none()
+            && self.source.is_some()
+    }
+
+    fn additional_input(
+        &self,
+        alias: &crate::model::Screen,
+        primary: &crate::model::Screen,
+    ) -> Option<ImageInput> {
+        use crate::model::ImageSource;
+        let primary_input = &self.source.as_ref()?.input;
+        let same_pin = alias.image_source != Some(ImageSource::PinnedWindow)
+            || self
+                .pinned_windows
+                .get(primary.key())
+                .map(|window| window.identity)
+                == self.pinned_windows.get(alias.key()).map(|window| window.identity);
+        if same_pin
+            && primary.shares_image_with(alias)
+            && !matches!(primary_input, ImageInput::Display(output) if alias.physical_output() != Some(&output.name))
+        {
+            return Some(primary_input.clone());
+        }
+        if let Some(ImageSource::CalibrationPattern { pattern }) = alias.image_source {
+            return Some(ImageInput::Pattern(pattern));
+        }
+        let output = alias.physical_output()?;
+        self.outputs
+            .iter()
+            .find(|candidate| candidate.name == output)
+            .cloned()
+            .map(ImageInput::Display)
+    }
+
+    fn capture_additional_displays(&mut self, now: f64) {
+        if !self.blending_displays() {
+            if !self.additional_sources.is_empty() {
+                self.additional_sources.clear();
+                self.retain_capture_outputs();
+            }
+            return;
+        }
+        if now < self.next_additional_capture {
+            return;
+        }
+        self.next_additional_capture =
+            advance_due(self.next_additional_capture, now, self.settings.capture_rate);
+        let Some(primary) = self.settings.room.screen(&self.active) else {
+            return;
+        };
+        let Some(source) = self.source.as_ref() else {
+            return;
+        };
+        let mut inputs = Vec::new();
+        for alias in self
+            .settings
+            .room
+            .screens
+            .iter()
+            .filter(|alias| alias.enabled && alias.key() != primary.key())
+            .filter_map(|alias| self.additional_input(alias, primary))
+            .take(3)
+        {
+            if alias != source.input && !inputs.contains(&alias) {
+                inputs.push(alias);
+            }
+        }
+        self.additional_sources
+            .retain(|source| inputs.contains(&source.input));
+        for input in inputs {
+            if !self.additional_sources.iter().any(|source| source.input == input) {
+                self.additional_sources.push(ScreenSource::new(input, now));
+            }
+        }
+        self.retain_capture_outputs();
+        let accents = self.settings.color_vibrance > 0.0;
+        for source in &mut self.additional_sources {
+            let previous = source.generation;
+            if source
+                .sample(
+                    self.display.as_mut().map(Box::as_mut),
+                    now,
+                    accents,
+                    &mut self.palette_generation,
+                )
+                .is_err()
+            {
+                if source.data.take().is_some() {
+                    source.primed = false;
+                    self.dirty.compose = true;
+                }
+            } else if previous != source.generation {
+                self.dirty.compose = true;
+            }
+        }
+    }
+
+    fn retain_capture_outputs(&mut self) {
+        let outputs = self
+            .source
+            .iter()
+            .chain(&self.additional_sources)
+            .filter_map(|source| match &source.input {
+                ImageInput::Display(output) => Some(output.name.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if let Some(display) = self.display.as_mut() {
+            display.retain_capture_outputs(&outputs);
+        }
+    }
+
+    fn prepare_shared_displays(&mut self, settings: &Settings, primary: &PlanKey, now: f64) {
+        let mut keys = std::mem::take(&mut self.shared_display_keys);
+        keys.clear();
+        if self.blending_displays()
+            && primary.source == PlanSource::Screen
+            && let Some(screen) = settings.room.screen(&primary.display)
+            && let Some(source) = self.source.as_ref()
+        {
+            for alias in settings
+                .room
+                .screens
+                .iter()
+                .filter(|alias| alias.enabled && alias.key() != screen.key())
+            {
+                let Some(input) = self.additional_input(alias, screen) else {
+                    continue;
+                };
+                let secondary = if input == source.input {
+                    None
+                } else {
+                    let Some(index) = self
+                        .additional_sources
+                        .iter()
+                        .position(|source| source.input == input)
+                    else {
+                        continue;
+                    };
+                    Some(index)
+                };
+                let data = secondary
+                    .map_or(source, |index| &self.additional_sources[index])
+                    .data
+                    .as_ref();
+                if let Some(data) = data {
+                    keys.push((
+                        PlanKey {
+                            display: alias.key().to_owned(),
+                            bands: data.bands.len(),
+                            ..primary.clone()
+                        },
+                        secondary,
+                    ));
+                    if keys.len() == 3 {
+                        break;
+                    }
+                }
+            }
+        }
+        for (key, _) in &keys {
+            self.prepare_plan(key, now);
+        }
+        self.shared_display_keys = keys;
+    }
+
     /// Re-renders the spatial base when its inputs, effects or the directional field changed.
     fn render_base(&mut self, settings: &Settings, key: &PlanKey, audio: f64, route: &Route, now: f64) {
+        self.prepare_shared_displays(settings, key, now);
         let source_kind = key.source;
         let dark = self.game.reason == SourceReason::WaitingDark;
         let static_color = if source_kind == PlanSource::Static && !dark {
@@ -2295,6 +2492,21 @@ impl Engine {
             }),
         };
         plan.render(&input, &mut self.base_frames);
+        let mut samples = 1;
+        for (key, secondary) in &self.shared_display_keys {
+            if let Some(plan) = self.cache.get_mut(key) {
+                let alias = RenderInput {
+                    palette: secondary.map_or(input.palette, |index| {
+                        self.additional_sources[index].palette(settings.color_vibrance)
+                    }),
+                    ..input
+                };
+                plan.render(&alias, &mut self.shared_display_frames);
+                samples += 1;
+                self.base_frames
+                    .average_toward(&self.shared_display_frames, samples);
+            }
+        }
         self.counters.spatial_ms += started.elapsed().as_secs_f64() * 1000.0;
         self.base_key = Some(base_key);
         self.dirty.compose = true;

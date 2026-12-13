@@ -145,7 +145,8 @@ fn discover() -> Result<Vec<Monitor>> {
 #[derive(Debug)]
 pub struct DxgiDisplay {
     displays: Vec<Monitor>,
-    session: Option<(String, Capture)>,
+    sessions: Vec<(String, Capture)>,
+    retry_output: String,
     window_session: Option<(WindowIdentity, window::WindowCapture)>,
     next_poll: Instant,
     retry_after: Instant,
@@ -158,12 +159,20 @@ impl DxgiDisplay {
         let now = Instant::now();
         Ok(Self {
             displays: Vec::new(),
-            session: None,
+            sessions: Vec::new(),
+            retry_output: String::new(),
             window_session: None,
             next_poll: now,
             retry_after: now,
             retry_message: String::new(),
         })
+    }
+
+    fn delay_retry(&mut self, output: &Output, delay: Duration, error: &Error) -> BackendError {
+        self.retry_after = Instant::now() + delay;
+        self.retry_output.clone_from(&output.name);
+        self.retry_message = format!("Desktop duplication: {error}");
+        BackendError(self.retry_message.clone())
     }
 
     fn refresh(&mut self) -> Result<bool> {
@@ -174,7 +183,7 @@ impl DxgiDisplay {
                 .zip(&self.displays)
                 .any(|(a, b)| a.output != b.output || a.rotation != b.rotation);
         if changed {
-            self.session = None;
+            self.sessions.clear();
         }
         self.displays = seen;
         Ok(changed)
@@ -200,38 +209,30 @@ impl DisplayBackend for DxgiDisplay {
         if rgb.len() != CAPTURE_BYTES {
             return Err(BackendError("Invalid reduced frame buffer".into()));
         }
-        if self.session.as_ref().is_none_or(|(id, _)| id != &output.name) {
-            if Instant::now() < self.retry_after {
+        let index = if let Some(index) = self.sessions.iter().position(|(id, _)| id == &output.name) {
+            index
+        } else {
+            if self.retry_output == output.name && Instant::now() < self.retry_after {
                 return Err(BackendError(self.retry_message.clone()));
             }
-            self.session = None;
             let monitor = self
                 .displays
                 .iter()
-                .find(|m| m.output.name == output.name)
+                .find(|monitor| monitor.output.name == output.name)
                 .ok_or_else(|| BackendError("Selected display is unavailable".into()))?;
-            self.session = match Capture::open(monitor) {
-                Ok(capture) => Some((output.name.clone(), capture)),
-                Err(error) => {
-                    self.retry_after = Instant::now() + Duration::from_millis(750);
-                    self.retry_message = format!("Desktop duplication: {error}");
-                    return Err(BackendError(self.retry_message.clone()));
-                }
-            };
-        }
-        let (_, capture) = self
-            .session
-            .as_mut()
-            .ok_or_else(|| BackendError("No DXGI session".into()))?;
-        match capture.read(rgb) {
+            let capture = Capture::open(monitor)
+                .map_err(|error| self.delay_retry(output, Duration::from_millis(750), &error))?;
+            self.sessions.push((output.name.clone(), capture));
+            self.sessions.len() - 1
+        };
+        match self.sessions[index].1.read(rgb) {
             Ok(()) => Ok(()),
-            Err(error) => {
-                if error.code() != DXGI_ERROR_WAIT_TIMEOUT {
-                    self.session = None;
-                    self.retry_after = Instant::now() + Duration::from_millis(500);
-                    self.retry_message = format!("Desktop duplication: {error}");
-                }
+            Err(error) if error.code() == DXGI_ERROR_WAIT_TIMEOUT => {
                 Err(BackendError(format!("Desktop duplication: {error}")))
+            }
+            Err(error) => {
+                self.sessions.swap_remove(index);
+                Err(self.delay_retry(output, Duration::from_millis(500), &error))
             }
         }
     }
@@ -282,9 +283,13 @@ impl DisplayBackend for DxgiDisplay {
         capture.read(identity, rgb).map_err(failure)
     }
 
+    fn retain_capture_outputs(&mut self, outputs: &[&str]) {
+        self.sessions.retain(|(id, _)| outputs.contains(&id.as_str()));
+    }
+
     fn stop_capture(&mut self) {
         self.window_session = None;
-        self.session = None;
+        self.sessions.clear();
         self.retry_after = Instant::now();
         self.retry_message.clear();
     }
