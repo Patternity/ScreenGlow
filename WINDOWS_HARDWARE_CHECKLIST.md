@@ -31,3 +31,11 @@ Every row is **PENDING NATIVE WINDOWS VERIFICATION**. Use a scratch config root 
 | 25 | Stop/release | Stop during connect, notify setup, writes, and retry. Confirm events are unregistered and this client's objects release without affecting other clients. Reconnect from another client. |
 | 26 | Resource use | Record CPU, memory, capture and device cadence in idle, Direct, Virtual, audio and minimized states. Distinguish host write timing from optical response. |
 | 27 | Games | Compare a repeatable scene's frame time with capture off/on at 15/30/60 FPS, including HDR and fullscreen mode. Record GPU and driver. |
+
+## Native window capture acceptance
+
+- Open the development GUI on real Windows 10/11 and run a familiar SDR window. Verify enumeration, foreground debounce, self-exclusion and pinning.
+- Compare an occluded pinned window with an overlapping window of another color. Move and resize it across mixed-DPI displays. Verify native geometry stays fixed and the frame uses only the target.
+- Minimize, restore and close the pin. Verify explicit input/fallback status and no indefinite stale image. Repeat a native SGLP round trip with and without a still-valid pin.
+- Test multi-display Virtual blending with distinct monitors and aliases, then verify Direct, calibration, tray, BLE and DP capture still work.
+- Record OS build, GPU, display topology, observed decorations/capture indicator, CPU and optical result. There has been no native Windows acceptance for this milestone.

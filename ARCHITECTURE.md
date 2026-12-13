@@ -221,3 +221,9 @@ A Windows port adds: a `DisplayBackend` (DXGI desktop duplication or Windows.Gra
 with GPU downscale), an `AudioMonitor` (WASAPI loopback of the default render endpoint), a
 `Gatt` variant over WinRT GATT, and a `%APPDATA%` path (already selected by `ConfigPaths`).
 eframe already runs on Windows. Nothing in `screenglow-core` needs to change.
+
+## Room displays and window sources
+
+Format 3 separates each room display's stable identity, geometry and optional image binding. The renderer keys the spatial plan by display ID and palette topology. Capture providers are keyed by actual image input. Direct uses the selected display. Optional Virtual blending reuses identical sources, samples distinct monitor/pattern sources as needed, and averages up to four display contributions before the shared compositor. The selected display provides display-relative masks. Details are in [virtual display architecture](VIRTUAL_DISPLAY_REPORT.md) and [configuration migration](CONFIGURATION_V3.md).
+
+The selected display can consume a normalized foreground or pinned window. X11 uses XComposite/XRender. Windows uses Graphics Capture and the same reduced staging path as DXGI. Studio calibration and native SGLP continue to gate capture independently. See [window capture](WINDOW_CAPTURE_REPORT.md) for lifecycle and acceptance boundaries.

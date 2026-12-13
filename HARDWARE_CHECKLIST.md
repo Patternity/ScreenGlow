@@ -17,3 +17,11 @@ See the [hardware verification report](HARDWARE_VERIFICATION.md) for completed a
 13. **Reconnect** — with permission, interrupt the link during lighting and verify reconnect, current-frame delivery and no stale notification.
 14. **Stop and release** — stop during an active connection and during reconnect. Confirm the application releases the link and another controller can reconnect.
 15. **Restore** — restore original power, color/scene and controlling application, then confirm the visible result with the user.
+
+## Room and window capture milestone
+
+- Right-click a physical fixture and inspect power, settings and confirmed deletion on a disposable room. Right-drag and middle-drag must pan. Exercise the compact and expanded inspector.
+- Add an unbound virtual display, then bind a real output without changing its layout. Bind two displays to one provider and enable Virtual blending, then test a distinct monitor or pattern. Inspect bakes and capture work.
+- On GNOME X11, play a small window, follow it, focus a transient, then pin it and focus another app. Cover, move, resize, minimize and close the pin. Verify genuine window pixels and the selected monitor fallback.
+- Start native SGLP with a usable pin. Confirm screen acquisition pauses and the pin resumes after the sender ends. Repeat with the pin closed while SGLP is active.
+- On the physical fixture, confirm the LED order and color behavior visually. A GATT write alone does not establish optical acceptance.
