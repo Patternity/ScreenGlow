@@ -2406,8 +2406,17 @@ impl Engine {
                 }
             }
         }
-        for (key, _) in &keys {
+        for (key, secondary) in &keys {
             self.prepare_plan(key, now);
+            let source = secondary.map_or(self.source.as_ref(), |index| self.additional_sources.get(index));
+            let palette = source.and_then(|source| source.palette(settings.color_vibrance));
+            if self
+                .cache
+                .get_mut(key)
+                .is_some_and(|plan| plan.field_due(palette, now, settings.field_rate))
+            {
+                self.dirty.compose = true;
+            }
         }
         self.shared_display_keys = keys;
     }

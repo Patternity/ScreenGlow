@@ -493,6 +493,7 @@ fn automatic_recovers_live_capture_without_releasing_receivers() {
 struct SourceProbe {
     captures: Vec<String>,
     window_alive: bool,
+    secondary_gray: Option<u8>,
 }
 
 struct MultipleCapture {
@@ -513,12 +514,13 @@ impl screenglow_core::engine::backend::DisplayBackend for MultipleCapture {
         output: &screenglow_core::engine::backend::Output,
         frame: &mut [u8],
     ) -> Result<(), screenglow_core::engine::backend::BackendError> {
-        self.probe
-            .lock()
-            .expect("probe")
-            .captures
-            .push(output.name.clone());
-        frame.fill(90);
+        let mut probe = self.probe.lock().expect("probe");
+        probe.captures.push(output.name.clone());
+        frame.fill(if output.name == "monitor-b" {
+            probe.secondary_gray.unwrap_or(90)
+        } else {
+            90
+        });
         Ok(())
     }
 
@@ -546,7 +548,7 @@ impl screenglow_core::engine::backend::DisplayBackend for MultipleCapture {
 fn shared_image_is_captured_once_while_a_distinct_provider_is_also_sampled() {
     use screenglow_core::{
         engine::backend::Output,
-        model::{LightingMode, Screen},
+        model::{LightingMode, ProjectionModel, Screen},
     };
 
     let outputs = ["monitor-a", "monitor-b"]
@@ -564,6 +566,9 @@ fn shared_image_is_captured_once_while_a_distinct_provider_is_also_sampled() {
     let mut settings = Settings {
         lighting_mode: LightingMode::Virtual,
         blend_room_displays: true,
+        projection: ProjectionModel::Directional,
+        field_rate: 1,
+        smoothing: 0.0,
         active: "first".into(),
         ..Settings::default()
     };
@@ -602,6 +607,12 @@ fn shared_image_is_captured_once_while_a_distinct_provider_is_also_sampled() {
         probe.lock().expect("probe").captures,
         ["monitor-a", "monitor-b", "monitor-a", "monitor-b"]
     );
+    assert_eq!(engine.bake_stats().bakes, 3);
+    let before = engine.published().expect("first frames").clone();
+    probe.lock().expect("probe").secondary_gray = Some(190);
+    engine.tick(0.3);
+    engine.tick(1.3);
+    assert_ne!(engine.published().expect("updated directional frames"), &before);
     assert_eq!(engine.bake_stats().bakes, 3);
 }
 
