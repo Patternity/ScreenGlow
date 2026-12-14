@@ -17,6 +17,8 @@ use screenglow_update::transaction::{History, Phase, ProfileFiles, TRANSACTION_F
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const CLI: &str = env!("CARGO_BIN_EXE_screenglow-cli");
+/// A light the user switched off must stay off across the update.
+const STATE: &str = r#"{"format_version":1,"lighting_running":false,"powered_off":[{"transport":"ble","value":"02:00:00:00:00:09"}]}"#;
 
 struct Scenario {
     root: PathBuf,
@@ -59,6 +61,8 @@ fn scenario(name: &str, new_cli: Option<&str>, restart: Option<Vec<String>>) -> 
     fs::write(&paths.config, r#"{"format_version":3,"brightness":0.42}"#).expect("config");
     fs::create_dir_all(&paths.credentials).expect("credentials");
     fs::write(paths.sglp_token(), "b".repeat(64)).expect("token");
+    fs::create_dir_all(&paths.state).expect("state directory");
+    fs::write(paths.state_file(), STATE).expect("state");
     let staging = paths.updates().join(VERSION).join("staging");
     fs::create_dir_all(&staging).expect("staging");
     fs::copy(CLI, staging.join("screenglow")).expect("new gui");
@@ -160,6 +164,7 @@ impl Scenario {
             fs::read_to_string(self.paths.sglp_token()).expect("token"),
             "b".repeat(64)
         );
+        assert_eq!(fs::read_to_string(self.paths.state_file()).expect("state"), STATE);
         assert_eq!(
             fs::read_to_string(self.app.join("my-notes.txt")).expect("user file"),
             "the user's file"
@@ -274,4 +279,57 @@ fn the_updater_refuses_a_foreign_transaction_file() {
         fs::read_to_string(scenario.app.join("README.txt")).expect("readme"),
         "old readme"
     );
+}
+
+#[test]
+fn a_normal_launch_waits_out_a_running_updater_and_never_takes_the_profile() {
+    let scenario = scenario("busy", None, None);
+    fs::create_dir_all(scenario.root.join("run")).expect("runtime directory");
+    fs::set_permissions(scenario.root.join("run"), fs::Permissions::from_mode(0o700)).expect("mode");
+    let lock = fs::File::create(scenario.paths.updates().join("updater.lock")).expect("lock");
+    lock.lock().expect("updater lock held");
+    let started = std::time::Instant::now();
+    let output = scenario
+        .command(Path::new(CLI))
+        .args([
+            "--headless",
+            "--no-bluetooth",
+            "--seconds",
+            "0.2",
+            "--config-root",
+        ])
+        .arg(scenario.root.join("profile"))
+        .output()
+        .expect("runs");
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("being updated"));
+    assert!(
+        started.elapsed() >= std::time::Duration::from_secs(9),
+        "it waited for the updater"
+    );
+    assert!(
+        !scenario.paths.logs.join("screenglow.log").exists(),
+        "no instance started: nothing was logged, migrated or connected"
+    );
+    // Once the updater is gone, the same launch starts normally.
+    drop(lock);
+    let output = scenario
+        .command(Path::new(CLI))
+        .args([
+            "--headless",
+            "--no-bluetooth",
+            "--seconds",
+            "0.2",
+            "--config-root",
+        ])
+        .arg(scenario.root.join("profile"))
+        .output()
+        .expect("runs");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(scenario.paths.logs.join("screenglow.log").exists());
+    scenario.assert_profile_kept();
 }

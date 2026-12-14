@@ -1,14 +1,21 @@
-# Builds, tests, packages and signs ScreenGlow release artifacts.
+# Builds, packages and independently verifies ScreenGlow release artifacts.
 #
-# A pushed tag vX.Y.Z (or a manual run) builds Linux and Windows x86_64 on native runners,
-# runs formatting, strict Clippy and the workspace tests, packages versioned ZIP archives
-# with LICENSE, THIRD_PARTY_NOTICES and BUILD_INFO, writes the release manifest, signs it
-# with the release key and verifies the signature. For a tag it creates a DRAFT release;
-# a maintainer reviews and publishes it by hand. See RELEASE_PROCESS.md.
+# Stages are separated so that a compromised build never yields a trusted update:
 #
-# Repository secrets:
-#   SGLP_DEPLOY_KEY                  read-only SSH deploy key for Patternity/sglp (private dependency)
-#   SCREENGLOW_RELEASE_SIGNING_KEY   hex PKCS#8 Ed25519 private key (from screenglow-release keygen)
+#   build    (Linux and Windows runners)  format, strict Clippy, tests, release executables
+#   package  (no signing secret)          versioned ZIPs, UNSIGNED manifest, SHA256SUMS
+#   verify   (Linux and Windows runners)  re-check archives and per-file hashes, smoke-run
+#   draft    (tags only, no signing key)  DRAFT GitHub release with the unsigned assets
+#   sign     (optional, disabled)         protected environment with manual approval
+#
+# The application installs only manifests signed by a key listed in
+# crates/screenglow-update/release-trust.json. The default is OFFLINE signing by a
+# maintainer (RELEASE_PROCESS.md): the private key never reaches GitHub. The optional
+# `sign` job runs only when the repository variable SCREENGLOW_CI_SIGNING is "true", in the
+# `release-signing` environment (required reviewers, protected tags), whose secret
+# SCREENGLOW_RELEASE_SIGNING_KEY no other job can read. Publishing the draft is manual.
+#
+# Repository secrets: SGLP_DEPLOY_KEY (read-only deploy key for the private SGLP dependency).
 name: Release
 
 on:
@@ -39,6 +46,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.SGLP_DEPLOY_KEY }}
@@ -66,10 +75,13 @@ jobs:
   package:
     needs: build
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      notes: ${{ steps.version.outputs.notes }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.SGLP_DEPLOY_KEY }}
@@ -89,21 +101,13 @@ jobs:
             echo "tag $GITHUB_REF_NAME does not match version $version" >&2
             exit 1
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
           notes="release/notes/$version.md"
           [[ -f "$notes" ]] || { echo "missing $notes" >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "notes=$notes" >> "$GITHUB_OUTPUT"
-      - name: Package and sign
-        env:
-          SIGNING_KEY: ${{ secrets.SCREENGLOW_RELEASE_SIGNING_KEY }}
+      - name: Package (unsigned)
         run: |
           chmod +x binaries/*/screenglow binaries/*/screenglow-cli
-          umask 077
-          key_file="$RUNNER_TEMP/release-key.hex"
-          if [[ -n "$SIGNING_KEY" ]]; then
-            printf '%s\n' "$SIGNING_KEY" > "$key_file"
-            export SCREENGLOW_RELEASE_KEY_FILE="$key_file"
-          fi
           prerelease=()
           [[ "${{ steps.version.outputs.version }}" == *-* ]] && prerelease=(--prerelease)
           tools/package-release.sh "${{ steps.version.outputs.version }}" "${{ steps.version.outputs.notes }}" \
@@ -111,20 +115,126 @@ jobs:
             --prebuilt-linux binaries/binaries-x86_64-unknown-linux-gnu \
             --prebuilt-windows binaries/binaries-x86_64-pc-windows-msvc \
             "${prerelease[@]}"
-          rm -f "$key_file"
+          test ! -e dist-release/*.sig
       - uses: actions/upload-artifact@v4
         with:
-          name: release-${{ steps.version.outputs.version }}
+          name: release-unsigned
           path: dist-release/
           if-no-files-found: error
-      - name: Draft GitHub release
-        if: github.ref_type == 'tag'
+
+  verify:
+    needs: package
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux-x86_64
+            cli: screenglow-cli
+          - os: windows-2022
+            platform: windows-x86_64
+            cli: screenglow-cli.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.SGLP_DEPLOY_KEY }}
+      - name: Install Rust ${{ env.RUST_TOOLCHAIN }}
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-unsigned
+          path: dist-release
+      - name: Inspect archives, per-file hashes, licenses and provenance
+        shell: bash
+        run: |
+          version="${{ needs.package.outputs.version }}"
+          cargo run --locked --release -p screenglow-update --features release-tool --bin screenglow-release -- \
+            inspect --manifest "dist-release/ScreenGlow-$version-manifest.json" --artifacts dist-release
+          (cd dist-release && sha256sum -c SHA256SUMS)
+      - name: Smoke-run the packaged program
+        shell: bash
+        run: |
+          version="${{ needs.package.outputs.version }}"
+          mkdir -p smoke && cd smoke
+          python3 -I -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall('.')" \
+            "../dist-release/ScreenGlow-$version-${{ matrix.platform }}.zip"
+          chmod +x ScreenGlow/screenglow* || true
+          output=$(./ScreenGlow/${{ matrix.cli }} --update-self-test --config-root "$RUNNER_TEMP/profile")
+          test "$output" = "ScreenGlow $version"
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: [package, verify]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-unsigned
+          path: dist-release
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: release/notes
+      - name: Draft GitHub release (unsigned until a maintainer adds the signature)
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          test -f "dist-release/ScreenGlow-${{ steps.version.outputs.version }}-manifest.json.sig" || {
-            echo "refusing to draft an unsigned release" >&2; exit 1; }
-          flags=(--draft --verify-tag --title "ScreenGlow ${{ steps.version.outputs.version }}"
-                 --notes-file "${{ steps.version.outputs.notes }}")
-          [[ "${{ steps.version.outputs.version }}" == *-* ]] && flags+=(--prerelease)
-          gh release create "$GITHUB_REF_NAME" "${flags[@]}" dist-release/*.zip dist-release/*.json dist-release/*.sig dist-release/SHA256SUMS
+          flags=(--draft --verify-tag --title "ScreenGlow ${{ needs.package.outputs.version }}"
+                 --notes-file "${{ needs.package.outputs.notes }}")
+          [[ "${{ needs.package.outputs.version }}" == *-* ]] && flags+=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" dist-release/*.zip dist-release/*.json dist-release/SHA256SUMS
+
+  sign:
+    if: github.ref_type == 'tag' && vars.SCREENGLOW_CI_SIGNING == 'true'
+    needs: [package, verify, draft]
+    runs-on: ubuntu-24.04
+    environment: release-signing
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.SGLP_DEPLOY_KEY }}
+      - name: Install Rust ${{ env.RUST_TOOLCHAIN }}
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-unsigned
+          path: dist-release
+      - name: Sign, verify against the compiled trust anchors, attach the signature
+        env:
+          SIGNING_KEY: ${{ secrets.SCREENGLOW_RELEASE_SIGNING_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${{ needs.package.outputs.version }}"
+          manifest="dist-release/ScreenGlow-$version-manifest.json"
+          tool() { cargo run --locked --release -q -p screenglow-update --features release-tool --bin screenglow-release -- "$@"; }
+          tool inspect --manifest "$manifest" --artifacts dist-release
+          umask 077
+          key_file="$RUNNER_TEMP/release-key.hex"
+          trap 'rm -f "$key_file"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key_file"
+          tool sign --private-key "$key_file" --manifest "$manifest"
+          rm -f "$key_file"
+          trusted=$(python3 -I -c 'import json; print(" ".join(json.load(open("crates/screenglow-update/release-trust.json"))["keys"]))')
+          verified=0
+          for key in $trusted; do
+            tool verify --public-key "$key" --manifest "$manifest" --artifacts dist-release && verified=1 && break
+          done
+          [[ $verified == 1 ]] || { echo "the signature does not verify against release-trust.json" >&2; exit 1; }
+          gh release upload "$GITHUB_REF_NAME" "$manifest.sig"

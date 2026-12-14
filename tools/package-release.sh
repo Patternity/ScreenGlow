@@ -11,9 +11,9 @@
 #   --prerelease              mark the manifest as a prerelease
 #   --allow-dirty             package a working tree with uncommitted changes (never for releases)
 #
-# Signing: set SCREENGLOW_RELEASE_KEY_FILE to a file holding the hex PKCS#8 private key.
-# The key is read by screenglow-release only; it is never printed or copied. Without it the
-# manifest is left unsigned and the application will not install the release.
+# Signing: official releases are signed offline afterwards (RELEASE_PROCESS.md). For a local
+# test, set SCREENGLOW_RELEASE_KEY_FILE to a file holding a hex PKCS#8 TEST key; it is read by
+# screenglow-release only and never printed or copied. Without it the manifest is unsigned.
 set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
@@ -121,6 +121,6 @@ else
 fi
 
 rm -rf "$output/stage" "$output"/*.artifact.json
-(cd "$output" && sha256sum -- *.zip *.json *.sig 2>/dev/null > SHA256SUMS || true)
+(cd "$output" && shopt -s nullglob && sha256sum -- *.zip *.json *.sig > SHA256SUMS)
 printf '\nRelease files in %s:\n' "$output"
 ls -l "$output"

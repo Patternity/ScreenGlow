@@ -108,6 +108,8 @@ const NEW: [(&str, &str); 4] = [
     ("LICENSE.txt", "license"),
 ];
 const CONFIG: &str = r#"{"format_version":3,"room":{"width":6.0}}"#;
+/// Application state with a light the user switched off (device power intent).
+const STATE: &str = r#"{"format_version":1,"lighting_running":true,"powered_off":[{"transport":"ble","value":"02:00:00:00:00:09"}]}"#;
 
 fn setup(name: &str, restart: bool) -> Setup {
     let root = std::env::temp_dir().join(format!("screenglow update {name} ✓ {}", std::process::id()));
@@ -138,7 +140,7 @@ fn setup(name: &str, restart: bool) -> Setup {
         config_root: None,
     };
     fs::write(&profile.config, CONFIG).expect("config");
-    fs::write(&profile.state, r#"{"format_version":1,"powered_off":[]}"#).expect("state");
+    fs::write(&profile.state, STATE).expect("state");
     let credential = root.join("state").join("credentials").join("sglp-token");
     fs::write(&credential, "a".repeat(64)).expect("token");
     let autostart = root.join("config").join("screenglow.desktop");
@@ -229,6 +231,11 @@ impl Setup {
 
     fn assert_profile_untouched(&self) {
         assert_eq!(fs::read_to_string(&self.profile.config).expect("config"), CONFIG);
+        assert_eq!(
+            fs::read_to_string(&self.profile.state).expect("state"),
+            STATE,
+            "power intent kept"
+        );
         assert_eq!(
             fs::read_to_string(&self.credential).expect("token"),
             "a".repeat(64)
@@ -542,4 +549,39 @@ fn the_updater_waits_for_the_running_instance_to_release_its_lock() {
     holder.join().expect("holder");
     assert!(system.wait_for_release(&root.join("absent.lock"), Duration::ZERO));
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn an_interruption_at_any_swap_step_recovers_a_working_version() {
+    // Three steps per file (record, move aside, move in) for four files, plus completion.
+    for crash in 0..=12 {
+        let setup = setup(&format!("crash-{crash}"), true);
+        let path = setup.transaction.clone();
+        let mut transaction = Transaction::load(&path).expect("load");
+        copy_in(&transaction).expect("copied");
+        transaction.phase = Phase::Replacing;
+        transaction.save(&path).expect("save");
+        CRASH_AFTER.set(Some(crash));
+        let interrupted = swap(&mut transaction, &path).is_err();
+        CRASH_AFTER.set(None);
+        assert_eq!(interrupted, crash < 11, "crash point {crash}");
+        // The next start (still the old program on disk or a mix) restores the old version.
+        let outcome = recover(&setup.updates, "0.1.0").expect("recovered");
+        assert!(
+            matches!(outcome, Outcome::RolledBack { .. }),
+            "crash point {crash}: {outcome:?}"
+        );
+        setup.assert_version(&OLD);
+        setup.assert_profile_untouched();
+    }
+}
+
+#[test]
+fn an_interrupted_copy_leaves_no_new_files_behind() {
+    let setup = setup("copy-interrupted", true);
+    let transaction = Transaction::load(&setup.transaction).expect("load");
+    copy_in(&transaction).expect("copied");
+    // Power is lost before the swap began: the transaction is still prepared.
+    assert_eq!(recover(&setup.updates, "0.1.0"), None);
+    setup.assert_version(&OLD);
 }

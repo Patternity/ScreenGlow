@@ -7,6 +7,7 @@
 //! screenglow-release manifest --version V --commit SHA --sglp-revision SHA --toolchain TEXT
 //!                             --config-format N --notes FILE [--prerelease] --output FILE ARTIFACT_JSON...
 //! screenglow-release sign --private-key FILE --manifest FILE
+//! screenglow-release inspect --manifest FILE --artifacts DIR
 //! screenglow-release verify --public-key HEX --manifest FILE [--artifacts DIR]
 //! ```
 //!
@@ -212,15 +213,72 @@ fn verify(arguments: &Arguments) -> Result<()> {
         manifest.product, manifest.version
     );
     if let Some(directory) = arguments.options.get("artifacts") {
-        for artifact in &manifest.artifacts {
-            let file = fs::File::open(Path::new(directory).join(&artifact.name))
-                .map_err(|error| format!("{}: {error}", artifact.name))?;
-            let (digest, size) = screenglow_update::sha256_reader(file).map_err(|error| error.to_string())?;
-            if digest != artifact.sha256 || size != artifact.size {
-                return Err(format!("{} does not match the manifest", artifact.name));
-            }
-            println!("{}: size and SHA-256 match", artifact.name);
+        inspect_artifacts(&manifest, Path::new(directory))?;
+    }
+    Ok(())
+}
+
+/// Checks an (unsigned or signed) manifest against the archives without any key.
+fn inspect(arguments: &Arguments) -> Result<()> {
+    let bytes = fs::read(arguments.required("manifest")?).map_err(|error| error.to_string())?;
+    let manifest = Manifest::parse(&bytes).map_err(|error| error.to_string())?;
+    println!(
+        "{} {}: manifest is well formed",
+        manifest.product, manifest.version
+    );
+    inspect_artifacts(&manifest, Path::new(arguments.required("artifacts")?))
+}
+
+/// Verifies every archive's size and SHA-256, extracts it with the application's checks
+/// (layout, per-file size and SHA-256) and checks the license files and build provenance.
+fn inspect_artifacts(manifest: &Manifest, directory: &Path) -> Result<()> {
+    for artifact in &manifest.artifacts {
+        let archive = directory.join(&artifact.name);
+        let file = fs::File::open(&archive).map_err(|error| format!("{}: {error}", artifact.name))?;
+        let (digest, size) = screenglow_update::sha256_reader(file).map_err(|error| error.to_string())?;
+        if digest != artifact.sha256 || size != artifact.size {
+            return Err(format!("{} does not match the manifest", artifact.name));
         }
+        let staging = std::env::temp_dir().join(format!(
+            "screenglow-release-inspect-{}-{}",
+            std::process::id(),
+            artifact.name
+        ));
+        let _ = fs::remove_dir_all(&staging);
+        let result = (|| {
+            screenglow_update::archive::extract(&archive, &staging, artifact)
+                .map_err(|error| error.to_string())?;
+            for required in [
+                "LICENSE.txt",
+                "THIRD_PARTY_NOTICES.txt",
+                "BUILD_INFO.txt",
+                "README.txt",
+            ] {
+                if artifact.file(required).is_none() {
+                    return Err(format!("{} lacks {required}", artifact.name));
+                }
+            }
+            let info =
+                fs::read_to_string(staging.join("BUILD_INFO.txt")).map_err(|error| error.to_string())?;
+            for expected in [
+                format!("ScreenGlow {}", manifest.version),
+                format!("Source commit: {}", manifest.commit),
+                format!("SGLP dependency revision: {}", manifest.sglp_revision),
+                format!("Target: {}", artifact.target),
+            ] {
+                if !info.lines().any(|line| line == expected) {
+                    return Err(format!("{}: BUILD_INFO.txt lacks {expected:?}", artifact.name));
+                }
+            }
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(&staging);
+        result?;
+        println!(
+            "{}: archive and {} files match; license, notices and provenance present",
+            artifact.name,
+            artifact.files.len()
+        );
     }
     Ok(())
 }
@@ -237,7 +295,11 @@ fn main() -> ExitCode {
         "manifest" => manifest(&parsed),
         "sign" => sign(&parsed),
         "verify" => verify(&parsed),
-        _ => Err("usage: screenglow-release keygen|public-key|package|manifest|sign|verify (see the source header)".into()),
+        "inspect" => inspect(&parsed),
+        _ => Err(
+            "usage: screenglow-release keygen|public-key|package|manifest|inspect|sign|verify (see the source header)"
+                .into(),
+        ),
     });
     match result {
         Ok(()) => ExitCode::SUCCESS,

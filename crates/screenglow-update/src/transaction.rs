@@ -496,6 +496,31 @@ fn remove_new_files(transaction: &Transaction) {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Simulated power loss: the number of file system steps `swap` may still take.
+    static CRASH_AFTER: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// One durable step of the swap; tests stop the swap here to simulate an interruption.
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::unnecessary_wraps,
+        reason = "only tests simulate an interruption here"
+    )
+)]
+fn step() -> io::Result<()> {
+    #[cfg(test)]
+    if let Some(remaining) = CRASH_AFTER.get() {
+        if remaining == 0 {
+            return Err(io::Error::other("simulated interruption"));
+        }
+        CRASH_AFTER.set(Some(remaining - 1));
+    }
+    Ok(())
+}
+
 fn swap(transaction: &mut Transaction, path: &Path) -> io::Result<()> {
     for file in transaction.files.clone() {
         let target = transaction.app_dir.join(&file.path);
@@ -506,13 +531,16 @@ fn swap(transaction: &mut Transaction, path: &Path) -> io::Result<()> {
             name: file.path.clone(),
             had_previous,
         });
+        step()?;
         transaction
             .save(path)
             .map_err(|error| io::Error::other(error.to_string()))?;
         if had_previous {
+            step()?;
             let _ = fs::remove_file(&old);
             fs::rename(&target, &old)?;
         }
+        step()?;
         fs::rename(
             transaction.app_dir.join(Transaction::new_name(&file.path)),
             &target,
@@ -683,6 +711,9 @@ pub fn recover(updates: &Path, running_version: &str) -> Option<Outcome> {
     };
     let outcome = match transaction.phase {
         Phase::Prepared | Phase::Failed | Phase::Completed | Phase::RolledBack => {
+            // An updater stopped while copying leaves `.sg-update-new` files; nothing else
+            // changed, so they are only removed.
+            remove_new_files(&transaction);
             let _ = fs::remove_file(&path);
             return None;
         }
