@@ -98,6 +98,8 @@ fn settings_of(value: &Value) -> Settings {
         screenglow_core::model::LightingMode::Virtual => screenglow_core::model::ProjectionModel::Directional,
         screenglow_core::model::LightingMode::Direct => screenglow_core::model::ProjectionModel::Cone,
     };
+    // The reference prototype is the Traditional Ambilight model.
+    settings.sampling = screenglow_core::model::SamplingModel::Ambilight;
     settings
 }
 
@@ -834,6 +836,10 @@ fn legacy_configuration_migrates_like_reference() {
     }
     // Format 2 additions, checked at their migrated values, are not part of the reference.
     assert_eq!(object.remove("projection"), Some(Value::from("Physical")));
+    // Migrated configurations sample the complete display physically; black-bar removal
+    // stays enabled for Traditional Ambilight.
+    assert_eq!(object.remove("sampling"), Some(Value::from("Physical")));
+    assert_eq!(object.remove("black_bars"), Some(Value::from(true)));
     // SDR color enhancement controls default to zero (the natural colors).
     assert_eq!(object.remove("color_vibrance"), Some(Value::from(0.0)));
     assert_eq!(object.remove("shadow_depth"), Some(Value::from(0.0)));

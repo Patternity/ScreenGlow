@@ -149,6 +149,28 @@ keyword_enum!(
     }
 );
 
+keyword_enum!(
+    /// How a screen image is turned into light. `Physical` treats the display as a
+    /// light-emitting surface: the complete image is always used, dark areas are valid light,
+    /// and every point gets its own continuous sampling kernel. `Ambilight` is the traditional
+    /// content-oriented model of the reference prototype: left, center and right region colors
+    /// per band, brightness-weighted, with optional removal of black bars at the image edges.
+    SamplingModel, fallback = Physical, {
+        Physical => "Physical",
+        Ambilight => "Ambilight",
+    }
+);
+
+impl SamplingModel {
+    /// A short user-facing name.
+    pub fn label(self) -> &'static str {
+        match self {
+            SamplingModel::Physical => "Physical surface",
+            SamplingModel::Ambilight => "Traditional Ambilight",
+        }
+    }
+}
+
 impl ProjectionModel {
     /// A short user-facing name.
     pub fn label(self) -> &'static str {
@@ -996,6 +1018,11 @@ pub struct Settings {
     pub lighting_mode: LightingMode,
     /// How screen colors are projected onto room points.
     pub projection: ProjectionModel,
+    /// How the screen image is sampled (see [`SamplingModel`]).
+    pub sampling: SamplingModel,
+    /// Traditional Ambilight only: remove black bars touching the image edges. Physical
+    /// sampling never crops.
+    pub black_bars: bool,
     /// Screen, Static or Events base.
     pub base_source: BaseSource,
     /// Directional field width (16, 32, 64 or 128).
@@ -1068,6 +1095,8 @@ impl Default for Settings {
             audio_output_color: "#FFA428".to_owned(),
             lighting_mode: LightingMode::Direct,
             projection: ProjectionModel::Physical,
+            sampling: SamplingModel::Physical,
+            black_bars: true,
             base_source: BaseSource::Screen,
             sphere_width: 64,
             spatial_audio: false,

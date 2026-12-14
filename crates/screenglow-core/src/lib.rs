@@ -28,3 +28,4 @@ pub mod sampling_map;
 pub mod scenario;
 pub mod spatial;
 pub mod state;
+pub mod surface;

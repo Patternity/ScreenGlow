@@ -6,6 +6,8 @@
 //! default measures the reference models (cone in Direct, sphere in Virtual), which keeps
 //! the numbers comparable with earlier reports. `SCREENGLOW_BENCH_ENHANCE=1` samples with
 //! accent statistics and renders with Color Vibrance and Shadow Depth at 100%.
+//! `SCREENGLOW_BENCH_SAMPLING=physical` samples the complete surface for Physical sampling
+//! (continuous kernels with the Physical projection); the default is Traditional Ambilight.
 #![expect(
     unsafe_code,
     reason = "a counting global allocator measures allocations per frame; it only delegates to System"
@@ -30,6 +32,7 @@ use screenglow_core::model::{
 use screenglow_core::routing::Target;
 use screenglow_core::sampling::{AccentStats, LightingData, Sampler};
 use screenglow_core::spatial::{BakeOptions, PaletteInput, RenderInput, SpatialPlan};
+use screenglow_core::surface::{Surface, SurfaceSampler};
 
 /// Counts allocations; every call forwards unchanged to the system allocator.
 struct Counting;
@@ -88,9 +91,53 @@ const SHAPES: [Shape; 6] = [
 ];
 
 /// The reference `scene()`: Direct legacy bars, or mixed Virtual layouts with emitters.
+/// Whether the run measures Physical surface sampling.
+fn physical_sampling() -> bool {
+    std::env::var("SCREENGLOW_BENCH_SAMPLING").is_ok_and(|value| value == "physical")
+}
+
+/// The analyzed frames of a run: traditional palettes or physical surfaces.
+struct Frames {
+    palettes: Vec<LightingData>,
+    accents: Vec<AccentStats>,
+    surfaces: Vec<Surface>,
+}
+
+impl Frames {
+    fn input(&self, k: u32, vibrance: f64) -> PaletteInput<'_> {
+        let generation = u64::from(k) + 1;
+        if self.surfaces.is_empty() {
+            let index = k as usize % self.palettes.len();
+            PaletteInput {
+                accents: (vibrance > 0.0).then(|| &self.accents[index]),
+                vibrance,
+                ..PaletteInput::natural(generation, &self.palettes[index])
+            }
+        } else {
+            PaletteInput::physical_enhanced(
+                generation,
+                &self.surfaces[k as usize % self.surfaces.len()],
+                vibrance,
+            )
+        }
+    }
+
+    fn bands(&self) -> usize {
+        self.surfaces.first().map_or_else(
+            || self.palettes[0].bands.len(),
+            |surface| surface.regions.bands.len(),
+        )
+    }
+}
+
 fn scene(devices: usize, emitters: usize, width: u32, legacy: bool) -> (Settings, Screen) {
     let physical = std::env::var("SCREENGLOW_BENCH_PROJECTION").is_ok_and(|value| value == "physical");
     let mut settings = Settings {
+        sampling: if physical_sampling() {
+            screenglow_core::model::SamplingModel::Physical
+        } else {
+            screenglow_core::model::SamplingModel::Ambilight
+        },
         lighting_mode: if emitters > 0 {
             LightingMode::Virtual
         } else {
@@ -149,22 +196,14 @@ fn enhance() -> bool {
     std::env::var("SCREENGLOW_BENCH_ENHANCE").is_ok_and(|value| value == "1")
 }
 
-fn benchmark(
-    devices: usize,
-    emitters: usize,
-    width: u32,
-    rate: u32,
-    palettes: &[LightingData],
-    accents: &[AccentStats],
-    legacy: bool,
-) {
+fn benchmark(devices: usize, emitters: usize, width: u32, rate: u32, frames: &Frames, legacy: bool) {
     let (mut settings, screen) = scene(devices, emitters, width, legacy);
     settings.field_rate = rate;
     let vibrance = if enhance() { 1.0 } else { 0.0 };
     settings.color_vibrance = vibrance;
     settings.shadow_depth = vibrance;
     let options = BakeOptions {
-        bands: palettes[0].bands.len(),
+        bands: frames.bands(),
         preview: false,
         screen_enabled: true,
         local_enabled: true,
@@ -196,16 +235,10 @@ fn benchmark(
     let (mut spatial, mut compose, mut allocations) = (Vec::new(), Vec::new(), Vec::new());
     for k in 0..120_u32 {
         let stamp = f64::from(k) / f64::from(rate);
-        let palette = &palettes[k as usize % palettes.len()];
         let before = ALLOCATIONS.load(Ordering::Relaxed);
         let start = Instant::now();
         let input = RenderInput {
-            palette: Some(PaletteInput {
-                generation: u64::from(k) + 1,
-                data: palette,
-                accents: (vibrance > 0.0).then(|| &accents[k as usize % accents.len()]),
-                vibrance,
-            }),
+            palette: Some(frames.input(k, vibrance)),
             static_color: BLACK,
             settings: &settings,
             lights: &lights,
@@ -363,12 +396,27 @@ fn main() {
     }
     let raw: Vec<u8> = (0..=255_u8).cycle().take(256 * 108).collect();
     let mut sampler = Sampler::new();
-    let (mut samples, mut palettes, mut accent_sets) = (Vec::new(), Vec::new(), Vec::new());
+    let mut surface_sampler = SurfaceSampler::new();
+    let mut frames = Frames {
+        palettes: Vec::new(),
+        accents: Vec::new(),
+        surfaces: Vec::new(),
+    };
+    let mut samples = Vec::new();
     let mut accents = AccentStats::default();
+    let mut surface = Surface::default();
     for i in 0..80 {
         let mut frame = raw[i..].to_vec();
         frame.extend_from_slice(&raw[..i]);
         let start = Instant::now();
+        if physical_sampling() {
+            surface_sampler.sample_into(black_box(&frame), 128, 72, enhance(), &mut surface);
+            samples.push(start.elapsed().as_secs_f64() * 1000.0);
+            if i % 10 == 0 {
+                frames.surfaces.push(surface.clone());
+            }
+            continue;
+        }
         let data = if enhance() {
             sampler.sample_with_accents(black_box(&frame), 128, 72, &mut accents)
         } else {
@@ -376,20 +424,25 @@ fn main() {
         };
         samples.push(start.elapsed().as_secs_f64() * 1000.0);
         if i % 10 == 0 {
-            palettes.push(data);
-            accent_sets.push(accents.clone());
+            frames.palettes.push(data);
+            frames.accents.push(accents.clone());
         }
     }
     let (median, p95, max) = distribution(samples);
+    let model = if physical_sampling() {
+        "physical surface"
+    } else {
+        "traditional palette"
+    };
     println!(
-        "Changed-frame color sampling: {median:.4}/{p95:.4}/{max:.4} ms median/p95/max (80 frames, 128×72)\n"
+        "Changed-frame color sampling ({model}): {median:.4}/{p95:.4}/{max:.4} ms median/p95/max (80 frames, 128×72)\n"
     );
     println!(
         "| Devices | Emitters | Sphere | Target FPS | Used cells | Bake ms | Mapping KiB | Spatial ms med/p95/max | Mix ms med/p95/max | Max allocs/frame |"
     );
     println!("| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
     for devices in [1, 4, 20, 50] {
-        benchmark(devices, 0, 0, 30, &palettes, &accent_sets, true);
+        benchmark(devices, 0, 0, 30, &frames, true);
     }
     for (devices, emitters, width, rate) in [
         (1, 1, 16, 15),
@@ -398,7 +451,7 @@ fn main() {
         (20, 16, 64, 60),
         (50, 32, 128, 60),
     ] {
-        benchmark(devices, emitters, width, rate, &palettes, &accent_sets, false);
+        benchmark(devices, emitters, width, rate, &frames, false);
     }
     // Additional configurations requested for the port: every pixel layout alone, and
     // Direct versus Virtual at 15/30/60 FPS on the same 20-device scene.
@@ -418,7 +471,7 @@ fn main() {
             } else {
                 "20 devices, Direct"
             };
-            bench_simple(label, &settings, &screen, rate, &palettes);
+            bench_simple(label, &settings, &screen, rate, &frames);
         }
     }
     for shape in SHAPES {
@@ -430,7 +483,7 @@ fn main() {
             &settings,
             &screen,
             30,
-            &palettes,
+            &frames,
         );
     }
     println!(
@@ -440,9 +493,9 @@ fn main() {
     );
 }
 
-fn bench_simple(label: &str, settings: &Settings, screen: &Screen, rate: u32, palettes: &[LightingData]) {
+fn bench_simple(label: &str, settings: &Settings, screen: &Screen, rate: u32, frames: &Frames) {
     let options = BakeOptions {
-        bands: palettes[0].bands.len(),
+        bands: frames.bands(),
         preview: false,
         screen_enabled: true,
         local_enabled: true,
@@ -459,10 +512,7 @@ fn bench_simple(label: &str, settings: &Settings, screen: &Screen, rate: u32, pa
         let stamp = f64::from(k) / f64::from(rate);
         let start = Instant::now();
         let input = RenderInput {
-            palette: Some(PaletteInput::natural(
-                u64::from(k) + 1,
-                &palettes[k as usize % palettes.len()],
-            )),
+            palette: Some(frames.input(k, 0.0)),
             static_color: BLACK,
             settings,
             lights: &lights,

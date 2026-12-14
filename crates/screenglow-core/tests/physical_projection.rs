@@ -4,6 +4,10 @@
 //! height. Moving a fixture across the room plan (X/Y) never shifts which rows its points
 //! read; changing height (Z) or tilt does, point by point. These tests drive the real
 //! sampler, the real bake and the real render; they never call a simplified model.
+//!
+//! They cover the Physical projection over the Traditional Ambilight palette (left, center and
+//! right region colors per band). Physical surface sampling has its own suite in
+//! `physical_sampling.rs`.
 
 use std::collections::HashMap;
 
@@ -41,6 +45,7 @@ fn bar(id: &str, x: f64, y: f64, z: f64) -> Light {
 
 fn settings_with(lights: Vec<Light>) -> Settings {
     let mut settings = Settings {
+        sampling: screenglow_core::model::SamplingModel::Ambilight,
         projection: ProjectionModel::Physical,
         ..Settings::default()
     };

@@ -4,7 +4,9 @@
 use eframe::egui::{self, RichText, Ui};
 use screenglow_core::color::{format_hex, parse_hex};
 use screenglow_core::engine::backend::{LinkState, LinkStatus};
-use screenglow_core::model::{BaseSource, DisplayMode, LightingMode, ProjectionModel, StartupLighting};
+use screenglow_core::model::{
+    BaseSource, DisplayMode, LightingMode, ProjectionModel, SamplingModel, StartupLighting,
+};
 use screenglow_core::projection::SPHERE_WIDTHS;
 
 use crate::app::ScreenGlowApp;
@@ -604,12 +606,32 @@ impl ScreenGlowApp {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "one settings form with its hints")]
     fn advanced_section(&mut self, ui: &mut Ui) {
         let mut changed = false;
         egui::Grid::new("advanced")
             .num_columns(2)
             .spacing([10.0, 6.0])
             .show(ui, |ui| {
+                ui.label("Screen sampling");
+                changed |= widgets::segmented(
+                    ui,
+                    &mut self.settings.sampling,
+                    &[
+                        (SamplingModel::Physical, SamplingModel::Physical.label()),
+                        (SamplingModel::Ambilight, SamplingModel::Ambilight.label()),
+                    ],
+                );
+                ui.end_row();
+                ui.label("Black bars");
+                let ambilight = self.settings.sampling == SamplingModel::Ambilight;
+                ui.add_enabled_ui(ambilight, |ui| {
+                    changed |= ui
+                        .checkbox(&mut self.settings.black_bars, "Detect and ignore automatically")
+                        .on_disabled_hover_text("Physical sampling always uses the complete display.")
+                        .changed();
+                });
+                ui.end_row();
                 ui.label("Projection model");
                 egui::ComboBox::from_id_salt("projection")
                     .selected_text(self.settings.projection.label())
@@ -673,6 +695,19 @@ impl ScreenGlowApp {
                 }
                 ui.end_row();
             });
+        widgets::hint(
+            ui,
+            match self.settings.sampling {
+                SamplingModel::Physical => {
+                    "Physical surface: the complete display is light. Dark areas stay dark and never move or \
+                     resize what a light samples; every point reads its own window of the image."
+                }
+                SamplingModel::Ambilight => {
+                    "Traditional Ambilight: each light blends the left, center and right colors of the image. \
+                     Black bars at the image edges (letterboxed and pillarboxed video) can be ignored."
+                }
+            },
+        );
         widgets::hint(
             ui,
             match self.settings.projection {

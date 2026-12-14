@@ -27,12 +27,13 @@ use crate::game::{
 use crate::masks::{MaskSpec, pixel_indices};
 use crate::model::{
     BaseSource, DeviceId, DisplayMode, EventRule, Light, LightId, LightIndex, LightingMode, LightingSource,
-    NativeFallback, Settings,
+    NativeFallback, SamplingModel, Settings,
 };
 use crate::numeric::channel_u8;
 use crate::routing::{Route, Target};
-use crate::sampling::{AccentStats, LightingData, SampleLayout, Sampler};
+use crate::sampling::{AccentStats, Crop, LightingData, SampleLayout, Sampler};
 use crate::spatial::{NativeInput, PaletteInput, PlanKey, PlanSource, RenderInput, SpatialCache};
+use crate::surface::{Surface, SurfaceSampler};
 
 /// Seconds between link-status and follow-cursor checks.
 const STATUS_PERIOD: f64 = 0.15;
@@ -392,6 +393,112 @@ enum ImageInput {
     Window(super::backend::WindowIdentity),
 }
 
+/// What an analysis of a source frame must provide: the sampling policy and whether accent
+/// statistics are needed (Color Vibrance in use).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Need {
+    sampling: SamplingModel,
+    black_bars: bool,
+    accents: bool,
+}
+
+/// The analysis of one source frame under the configured sampling policy.
+///
+/// Physical sampling reads the complete, unmodified frame into a [`Surface`]; Traditional
+/// Ambilight runs the reference sampler with steady black-bar removal (or none). Both
+/// policies analyze the same held frame, so switching re-analyzes without a new capture.
+#[derive(Debug, Default)]
+struct Analysis {
+    sampler: Sampler,
+    surface_sampler: SurfaceSampler,
+    done: Option<Need>,
+    data: Option<LightingData>,
+    accents: AccentStats,
+    surface: Surface,
+}
+
+impl Analysis {
+    fn analyze(&mut self, frame: &[u8], need: Need) {
+        match need.sampling {
+            SamplingModel::Physical => {
+                self.surface_sampler.sample_into(
+                    frame,
+                    CAPTURE_WIDTH,
+                    CAPTURE_HEIGHT,
+                    need.accents,
+                    &mut self.surface,
+                );
+                self.data = None;
+            }
+            SamplingModel::Ambilight => {
+                let crop = if need.black_bars { Crop::Stable } else { Crop::Off };
+                let accents = need.accents.then_some(&mut self.accents);
+                self.data =
+                    Some(
+                        self.sampler
+                            .sample_cropped(frame, CAPTURE_WIDTH, CAPTURE_HEIGHT, crop, accents),
+                    );
+            }
+        }
+        self.done = Some(need);
+    }
+
+    fn ready(&self) -> bool {
+        self.done.is_some()
+    }
+
+    /// Forgets the analysis; returns whether there was one.
+    fn clear(&mut self) -> bool {
+        self.data = None;
+        self.done.take().is_some()
+    }
+
+    /// Whether the held analysis must be redone to provide `need`.
+    fn stale(&self, need: Need) -> bool {
+        self.done.is_some_and(|done| {
+            done.sampling != need.sampling
+                || (need.sampling == SamplingModel::Ambilight && done.black_bars != need.black_bars)
+                || (need.accents && !done.accents)
+        })
+    }
+
+    fn palette(&self, generation: u64, vibrance: f64) -> Option<PaletteInput<'_>> {
+        let done = self.done?;
+        let enhance = vibrance > 0.0 && done.accents;
+        match done.sampling {
+            SamplingModel::Physical if enhance => Some(PaletteInput::physical_enhanced(
+                generation,
+                &self.surface,
+                vibrance,
+            )),
+            SamplingModel::Physical => Some(PaletteInput::physical(generation, &self.surface)),
+            SamplingModel::Ambilight => self.data.as_ref().map(|data| PaletteInput {
+                generation,
+                data,
+                accents: enhance.then_some(&self.accents),
+                vibrance,
+                surface: None,
+            }),
+        }
+    }
+
+    /// The traditional sampler's grouping (crop and bands); `None` for Physical sampling.
+    fn layout(&self) -> Option<SampleLayout> {
+        self.done
+            .filter(|done| done.sampling == SamplingModel::Ambilight)
+            .map(|_| self.sampler.layout())
+    }
+
+    /// Palette bands of the analysis.
+    fn bands(&self) -> Option<usize> {
+        let done = self.done?;
+        match done.sampling {
+            SamplingModel::Physical => Some(self.surface.regions.bands.len()),
+            SamplingModel::Ambilight => self.data.as_ref().map(|data| data.bands.len()),
+        }
+    }
+}
+
 /// Captured frames of the active output and their analyzed palette.
 #[derive(Debug)]
 struct ScreenSource {
@@ -400,10 +507,7 @@ struct ScreenSource {
     previous: Box<[u8]>,
     primed: bool,
     started_at: f64,
-    sampler: Sampler,
-    data: Option<LightingData>,
-    accents: AccentStats,
-    accents_ready: bool,
+    analysis: Analysis,
     generation: u64,
     capture_ms: f64,
     sample_ms: f64,
@@ -417,23 +521,20 @@ impl ScreenSource {
             previous: vec![0; CAPTURE_BYTES].into_boxed_slice(),
             primed: false,
             started_at: now,
-            sampler: Sampler::new(),
-            data: None,
-            accents: AccentStats::default(),
-            accents_ready: false,
+            analysis: Analysis::default(),
             generation: 0,
             capture_ms: 0.0,
             sample_ms: 0.0,
         }
     }
 
-    /// Captures once and re-analyzes only if the reduced frame changed. Accent statistics
-    /// are gathered in the same pass only when `accents` is set (Color Vibrance in use).
+    /// Captures once and re-analyzes only if the reduced frame changed, under the sampling
+    /// policy of `need` (accent statistics only when Color Vibrance is in use).
     fn sample(
         &mut self,
         display: Option<&mut (dyn DisplayBackend + 'static)>,
         now: f64,
-        accents: bool,
+        need: Need,
         next_generation: &mut u64,
     ) -> Result<bool, String> {
         let started = std::time::Instant::now();
@@ -458,17 +559,7 @@ impl ScreenSource {
         self.capture_ms = started.elapsed().as_secs_f64() * 1000.0;
         let sampled = std::time::Instant::now();
         if !self.primed || self.current != self.previous {
-            self.data = Some(if accents {
-                self.sampler.sample_with_accents(
-                    &self.current,
-                    CAPTURE_WIDTH,
-                    CAPTURE_HEIGHT,
-                    &mut self.accents,
-                )
-            } else {
-                self.sampler.sample(&self.current, CAPTURE_WIDTH, CAPTURE_HEIGHT)
-            });
-            self.accents_ready = accents;
+            self.analysis.analyze(&self.current, need);
             *next_generation += 1;
             self.generation = *next_generation;
             std::mem::swap(&mut self.current, &mut self.previous);
@@ -478,35 +569,24 @@ impl ScreenSource {
         Ok(true)
     }
 
-    /// Re-analyzes the last analyzed frame with accent statistics when Color Vibrance was
-    /// turned on for an unchanged capture; returns whether anything was done.
-    fn ensure_accents(&mut self, next_generation: &mut u64) -> bool {
-        if self.accents_ready || self.data.is_none() {
+    /// Re-analyzes the last analyzed frame when the sampling policy changed or Color
+    /// Vibrance was turned on for an unchanged capture; returns whether anything was done.
+    fn ensure(&mut self, need: Need, next_generation: &mut u64) -> bool {
+        if !self.analysis.stale(need) {
             return false;
         }
-        self.data = Some(self.sampler.sample_with_accents(
-            &self.previous,
-            CAPTURE_WIDTH,
-            CAPTURE_HEIGHT,
-            &mut self.accents,
-        ));
-        self.accents_ready = true;
+        self.analysis.analyze(&self.previous, need);
         *next_generation += 1;
         self.generation = *next_generation;
         true
     }
 
     fn palette(&self, vibrance: f64) -> Option<PaletteInput<'_>> {
-        self.data.as_ref().map(|data| PaletteInput {
-            generation: self.generation,
-            data,
-            accents: (vibrance > 0.0 && self.accents_ready).then_some(&self.accents),
-            vibrance,
-        })
+        self.analysis.palette(self.generation, vibrance)
     }
 
     fn layout(&self) -> Option<SampleLayout> {
-        self.data.as_ref().map(|_| self.sampler.layout())
+        self.analysis.layout()
     }
 }
 
@@ -517,10 +597,7 @@ struct CalibrationSource {
     started: f64,
     frame: Box<[u8]>,
     previous: Box<[u8]>,
-    sampler: Sampler,
-    data: Option<LightingData>,
-    accents: AccentStats,
-    accents_ready: bool,
+    analysis: Analysis,
     generation: u64,
     next_frame: f64,
 }
@@ -532,67 +609,47 @@ impl CalibrationSource {
             started: now,
             frame: vec![0; CAPTURE_BYTES].into_boxed_slice(),
             previous: vec![0; CAPTURE_BYTES].into_boxed_slice(),
-            sampler: Sampler::new(),
-            data: None,
-            accents: AccentStats::default(),
-            accents_ready: false,
+            analysis: Analysis::default(),
             generation: 0,
             next_frame: now,
         }
     }
 
     /// Renders and samples the pattern when it is due; static patterns render once.
-    fn update(&mut self, now: f64, rate: u32, accents: bool, next_generation: &mut u64) {
-        if self.data.is_some() && (!self.request.pattern.is_animated() || now < self.next_frame) {
+    fn update(&mut self, now: f64, rate: u32, need: Need, next_generation: &mut u64) {
+        if self.analysis.ready() && (!self.request.pattern.is_animated() || now < self.next_frame) {
             return;
         }
         self.next_frame = advance_due(self.next_frame, now, rate);
         self.request
             .pattern
             .render(now - self.started, CAPTURE_WIDTH, CAPTURE_HEIGHT, &mut self.frame);
-        if self.data.is_some() && self.frame == self.previous {
+        if self.analysis.ready() && self.frame == self.previous {
             return;
         }
-        self.data = Some(if accents {
-            self.sampler
-                .sample_with_accents(&self.frame, CAPTURE_WIDTH, CAPTURE_HEIGHT, &mut self.accents)
-        } else {
-            self.sampler.sample(&self.frame, CAPTURE_WIDTH, CAPTURE_HEIGHT)
-        });
-        self.accents_ready = accents;
+        self.analysis.analyze(&self.frame, need);
         std::mem::swap(&mut self.frame, &mut self.previous);
         *next_generation += 1;
         self.generation = *next_generation;
     }
 
-    /// Re-analyzes the last pattern image with accent statistics; see [`ScreenSource::ensure_accents`].
-    fn ensure_accents(&mut self, next_generation: &mut u64) -> bool {
-        if self.accents_ready || self.data.is_none() {
+    /// Re-analyzes the last pattern image; see [`ScreenSource::ensure`].
+    fn ensure(&mut self, need: Need, next_generation: &mut u64) -> bool {
+        if !self.analysis.stale(need) {
             return false;
         }
-        self.data = Some(self.sampler.sample_with_accents(
-            &self.previous,
-            CAPTURE_WIDTH,
-            CAPTURE_HEIGHT,
-            &mut self.accents,
-        ));
-        self.accents_ready = true;
+        self.analysis.analyze(&self.previous, need);
         *next_generation += 1;
         self.generation = *next_generation;
         true
     }
 
     fn palette(&self, vibrance: f64) -> Option<PaletteInput<'_>> {
-        self.data.as_ref().map(|data| PaletteInput {
-            generation: self.generation,
-            data,
-            accents: (vibrance > 0.0 && self.accents_ready).then_some(&self.accents),
-            vibrance,
-        })
+        self.analysis.palette(self.generation, vibrance)
     }
 
     fn layout(&self) -> Option<SampleLayout> {
-        self.data.as_ref().map(|_| self.sampler.layout())
+        self.analysis.layout()
     }
 }
 
@@ -1292,19 +1349,30 @@ impl Engine {
         }
     }
 
-    /// Makes accent statistics available for the current frame when Color Vibrance is on.
-    fn ensure_accents(&mut self) {
-        if self.settings.color_vibrance <= 0.0 {
-            return;
+    /// What source analyses must provide under the current settings.
+    fn need(&self) -> Need {
+        Need {
+            sampling: self.settings.sampling,
+            black_bars: self.settings.black_bars,
+            accents: self.settings.color_vibrance > 0.0,
         }
+    }
+
+    /// Re-analyzes held frames when the sampling policy changed or Color Vibrance needs
+    /// accent statistics, so a setting change applies without waiting for a new frame.
+    fn ensure_analysis(&mut self) {
+        let need = self.need();
         let generation = &mut self.palette_generation;
-        let refreshed = match self.calibration.as_mut() {
-            Some(calibration) => calibration.ensure_accents(generation),
+        let mut refreshed = match self.calibration.as_mut() {
+            Some(calibration) => calibration.ensure(need, generation),
             None => self
                 .source
                 .as_mut()
-                .is_some_and(|source| source.ensure_accents(generation)),
+                .is_some_and(|source| source.ensure(need, generation)),
         };
+        for source in &mut self.additional_sources {
+            refreshed |= source.ensure(need, generation);
+        }
         if refreshed {
             self.dirty.compose = true;
         }
@@ -1404,10 +1472,15 @@ impl Engine {
                 && self.has_consumers(self.preview_visible())
                 && let Some(calibration) = self.calibration.as_mut()
             {
+                let need = Need {
+                    sampling: self.settings.sampling,
+                    black_bars: self.settings.black_bars,
+                    accents: self.settings.color_vibrance > 0.0,
+                };
                 calibration.update(
                     now,
                     self.settings.capture_rate,
-                    self.settings.color_vibrance > 0.0,
+                    need,
                     &mut self.palette_generation,
                 );
             }
@@ -2028,11 +2101,15 @@ impl Engine {
         let Some(source) = self.source.as_mut() else {
             return;
         };
-        let accents = self.settings.color_vibrance > 0.0;
+        let need = Need {
+            sampling: self.settings.sampling,
+            black_bars: self.settings.black_bars,
+            accents: self.settings.color_vibrance > 0.0,
+        };
         match source.sample(
             self.display.as_mut().map(Box::as_mut),
             now,
-            accents,
+            need,
             &mut self.palette_generation,
         ) {
             Ok(true) => {
@@ -2170,7 +2247,7 @@ impl Engine {
     }
 
     fn render_lighting(&mut self, elapsed: f64, now: f64) {
-        self.ensure_accents();
+        self.ensure_analysis();
         let settings = Arc::clone(&self.settings);
         let preview = self.preview_visible();
         let (source_kind, reason) = self.plan_source();
@@ -2350,19 +2427,19 @@ impl Engine {
             }
         }
         self.retain_capture_outputs();
-        let accents = self.settings.color_vibrance > 0.0;
+        let need = self.need();
         for source in &mut self.additional_sources {
             let previous = source.generation;
             if source
                 .sample(
                     self.display.as_mut().map(Box::as_mut),
                     now,
-                    accents,
+                    need,
                     &mut self.palette_generation,
                 )
                 .is_err()
             {
-                if source.data.take().is_some() {
+                if source.analysis.clear() {
                     source.primed = false;
                     self.dirty.compose = true;
                 }
@@ -2416,15 +2493,15 @@ impl Engine {
                     };
                     Some(index)
                 };
-                let data = secondary
+                let bands = secondary
                     .map_or(source, |index| &self.additional_sources[index])
-                    .data
-                    .as_ref();
-                if let Some(data) = data {
+                    .analysis
+                    .bands();
+                if let Some(bands) = bands {
                     keys.push((
                         PlanKey {
                             display: alias.key().to_owned(),
-                            bands: data.bands.len(),
+                            bands,
                             ..primary.clone()
                         },
                         secondary,

@@ -239,10 +239,10 @@ mod linux {
         let center_vivid = taps[4].read(&vivid);
         let mean_saturation = taps.iter().map(|tap| saturation(tap.read(&natural))).sum::<f64>() / 9.0;
         let region = accents.whole[1];
-        let coverage = if region.count == 0 {
+        let coverage = if region.count <= 0.0 {
             0.0
         } else {
-            region.support / f64::from(region.count)
+            region.support / region.count
         };
         (center, center_vivid, mean_saturation, coverage)
     }

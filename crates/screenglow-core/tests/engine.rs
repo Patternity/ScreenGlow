@@ -313,7 +313,10 @@ fn the_sampler_layout_is_published_while_visible_and_follows_the_trim() {
     use screenglow_core::engine::backend::{CAPTURE_HEIGHT, CAPTURE_WIDTH};
     use screenglow_core::sampling::SampleLayout;
 
-    let mut h = harness(settings(BaseSource::Screen));
+    // Traditional Ambilight with black-bar detection (the default for that model).
+    let mut settings = settings(BaseSource::Screen);
+    settings.sampling = screenglow_core::model::SamplingModel::Ambilight;
+    let mut h = harness(settings);
     h.display.0.lock().expect("display").frame = vec![120; CAPTURE_BYTES];
     h.engine.handle(Command::SetRunning(true), 0.0);
     run_until(&mut h.engine, 0.0, 0.5, 0.016);
@@ -337,20 +340,93 @@ fn the_sampler_layout_is_published_while_visible_and_follows_the_trim() {
         h.engine.take_view().is_none(),
         "an unchanged layout is not republished"
     );
-    // A dark bar over the left eighth is trimmed and moves every section to the right.
-    let mut frame = vec![120; CAPTURE_BYTES];
-    for row in frame.chunks_exact_mut(CAPTURE_WIDTH * 3) {
-        row[..CAPTURE_WIDTH / 8 * 3].fill(0);
+    // A dark bar over the left eighth of a playing video is trimmed once it persists over
+    // the confirmation frames, and moves every section to the right.
+    let mut now = 1.5;
+    let mut layout = None;
+    for step in 0..2 * screenglow_core::sampling::CROP_CONFIRMATIONS {
+        let level = 100 + u8::try_from(step % 50).expect("small step");
+        let mut frame = vec![level; CAPTURE_BYTES];
+        for row in frame.chunks_exact_mut(CAPTURE_WIDTH * 3) {
+            row[..CAPTURE_WIDTH / 8 * 3].fill(0);
+        }
+        h.display.0.lock().expect("display").frame = frame;
+        run_until(&mut h.engine, now, now + 0.05, 0.016);
+        now += 0.05;
+        if let Some(view) = h.engine.take_view() {
+            layout = view.sampling.or(layout);
+        }
     }
-    h.display.0.lock().expect("display").frame = frame;
-    run_until(&mut h.engine, 1.5, 2.0, 0.016);
-    let layout = h
-        .engine
-        .take_view()
-        .and_then(|view| view.sampling)
-        .expect("layout");
+    let layout = layout.expect("layout");
     assert!(layout.trimmed());
     assert_eq!(layout.left, CAPTURE_WIDTH / 16, "{layout:?}");
+}
+
+#[test]
+fn frame_content_never_rebakes_physical_plans() {
+    let mut h = harness(settings(BaseSource::Screen));
+    h.engine.handle(Command::SetRunning(true), 0.0);
+    run_until(&mut h.engine, 0.0, 0.5, 0.016);
+    let baked = h.engine.bake_stats();
+    let width = screenglow_core::engine::backend::CAPTURE_WIDTH;
+    let frames: [Box<dyn Fn(usize, usize) -> u8>; 5] = [
+        Box::new(|x, _| if x < width / 4 { 0 } else { 150 }),
+        Box::new(|_, _| 0),
+        Box::new(|_, _| 255),
+        Box::new(|x, y| {
+            if (12..116).contains(&x) && (9..63).contains(&y) {
+                200
+            } else {
+                0
+            }
+        }),
+        Box::new(|x, y| {
+            if (40..90).contains(&x) && (20..50).contains(&y) {
+                0
+            } else {
+                90
+            }
+        }),
+    ];
+    let mut now = 0.5;
+    for pattern in &frames {
+        let mut frame = Vec::with_capacity(CAPTURE_BYTES);
+        for y in 0..72 {
+            for x in 0..width {
+                frame.extend([pattern(x, y); 3]);
+            }
+        }
+        h.display.0.lock().expect("display").frame = frame;
+        run_until(&mut h.engine, now, now + 0.3, 0.016);
+        now += 0.3;
+    }
+    assert_eq!(h.engine.bake_stats().bakes, baked.bakes, "content never rebakes");
+    // Switching the sampling model is a geometric change: one rebake, no new capture needed.
+    let ambilight = with(settings(BaseSource::Screen), |s| {
+        s.sampling = screenglow_core::model::SamplingModel::Ambilight;
+    });
+    h.engine.apply_settings(ambilight, now);
+    run_until(&mut h.engine, now, now + 0.3, 0.016);
+    assert_eq!(h.engine.bake_stats().bakes, baked.bakes + 1);
+}
+
+#[test]
+fn physical_sampling_never_crops_and_publishes_no_crop_layout() {
+    // Physical sampling (the default) has no content-dependent grouping to publish.
+    let mut h = harness(settings(BaseSource::Screen));
+    let mut frame = vec![120; CAPTURE_BYTES];
+    for row in frame.chunks_exact_mut(screenglow_core::engine::backend::CAPTURE_WIDTH * 3) {
+        row[..48].fill(0);
+    }
+    h.display.0.lock().expect("display").frame = frame;
+    h.engine.set_presence(Presence {
+        window_visible: true,
+        ..Presence::default()
+    });
+    h.engine.handle(Command::SetRunning(true), 0.0);
+    run_until(&mut h.engine, 0.0, 1.0, 0.016);
+    let view = h.engine.take_view().expect("view");
+    assert_eq!(view.sampling, None);
 }
 
 #[test]
@@ -1067,7 +1143,12 @@ fn neutral_scenes_stay_neutral_with_full_vibrance() {
 
 #[test]
 fn dark_scenes_are_not_lifted_by_vibrance() {
-    let base = settings(BaseSource::Screen);
+    // Traditional Ambilight: brightness-weighted region colors.
+    let base = with(settings(BaseSource::Screen), |s| {
+        s.sampling = screenglow_core::model::SamplingModel::Ambilight;
+    })
+    .as_ref()
+    .clone();
     let peak = |c: &[u8; 3]| c[0].max(c[1]).max(c[2]);
     // A small bright light on black, and a sparse light in a dim room (letterbox crop applies).
     for frame in [block_frame([8; 3], [250, 140, 27]), sparse_lights_frame()] {

@@ -57,11 +57,11 @@ fn chroma(color: Rgb) -> f64 {
 ///
 /// Returns `natural` unchanged when `vibrance` is zero or the region has no accent voters.
 pub fn accent_color(natural: Rgb, region: &RegionAccent, vibrance: f64) -> Rgb {
-    if vibrance <= 0.0 || region.support <= 0.0 || region.count == 0 || region.chroma <= 0.0 {
+    if vibrance <= 0.0 || region.support <= 0.0 || region.count <= 0.0 || region.chroma <= 0.0 {
         return natural;
     }
     let accent = region.rgb.map(|sum| sum / region.support);
-    let count = f64::from(region.count);
+    let count = region.count;
     let coverage = region.support / count;
     let coherence = (chroma(accent) * region.support / region.chroma).clamp(0.0, 1.0);
     let amount = vibrance.min(1.0)
@@ -154,7 +154,7 @@ mod tests {
             }
             region.chroma += chroma * strength * count_f;
             region.value += value * count_f;
-            region.count += count;
+            region.count += f64::from(*count);
         }
         region
     }

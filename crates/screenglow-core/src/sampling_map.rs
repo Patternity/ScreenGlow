@@ -14,9 +14,14 @@
 //! left edge (0) to the right edge (1), `v = (y + 0.5) / height` from top to bottom. The
 //! X11 and Windows captures scale the whole display into the frame, so `u` and `v` are also
 //! normalized display coordinates.
+//!
+//! [`SamplingMap::from_taps`] expands Traditional Ambilight taps (content weighted, cropped
+//! by the layout); [`SamplingMap::from_surface_taps`] expands Physical sampling taps, whose
+//! weights never depend on the image.
 
 use crate::projection::{Tap, palette_cell};
 use crate::sampling::{SampleLayout, sample_weight};
+use crate::surface::{SurfaceGeometry, SurfaceTarget, cover, overlaps};
 
 /// Effective weights of every captured pixel for one lookup.
 #[derive(Debug, Clone, PartialEq)]
@@ -56,6 +61,32 @@ pub struct SamplingStats {
     pub middle: f64,
     /// `u` and `v` of the largest pixel weight (the first one in row-major order on ties).
     pub peak: [f64; 2],
+}
+
+/// Adds `weight` spread as the area mean of the `sections` (thirds) of the image interval
+/// `span` (an ambient cell is the mean of its three sections).
+fn add_region(
+    cells: &mut [f64],
+    geometry: &SurfaceGeometry,
+    weight: f64,
+    span: (f64, f64),
+    sections: &[usize],
+) {
+    let (columns, rows) = (geometry.columns, geometry.rows);
+    let ys = overlaps(span.0, span.1, rows);
+    for &section in sections {
+        let xs = overlaps(section as f64 / 3.0, (section + 1) as f64 / 3.0, columns);
+        let total = ys.iter().map(|(_, wy)| wy).sum::<f64>() * xs.iter().map(|(_, wx)| wx).sum::<f64>();
+        if total <= 0.0 {
+            continue;
+        }
+        let share = weight / sections.len() as f64 / total;
+        for &(y, wy) in &ys {
+            for &(x, wx) in &xs {
+                cells[y * columns + x] += share * wx * wy;
+            }
+        }
+    }
 }
 
 impl SamplingMap {
@@ -123,6 +154,74 @@ impl SamplingMap {
                     value += band_share[row - 1][section] * weight / band_total;
                 }
                 weights[y * width + x] = value;
+            }
+        }
+        let stats = SamplingStats::measure(&weights, width, height);
+        Self {
+            width,
+            height,
+            weights,
+            stats,
+        }
+    }
+
+    /// The coefficients of `taps` baked for Physical sampling over a surface of `geometry`
+    /// (see [`crate::surface`]).
+    ///
+    /// Cells are area means of their source pixels, rows are full-width means of their
+    /// cells, and region colors are area means over exact thirds and bands; no weight
+    /// depends on the image, so the map is exact for every frame.
+    pub fn from_surface_taps(taps: &[Tap], geometry: &SurfaceGeometry) -> Self {
+        let (columns, rows) = (geometry.columns, geometry.rows);
+        let mut cells = vec![0.0; columns * rows];
+        for tap in taps {
+            match geometry.target(tap.index) {
+                Some(SurfaceTarget::Cell { x, y }) => cells[y * columns + x] += tap.weight,
+                Some(SurfaceTarget::Row(y)) => {
+                    for cell in &mut cells[y * columns..(y + 1) * columns] {
+                        *cell += tap.weight / columns as f64;
+                    }
+                }
+                Some(SurfaceTarget::Region { row, section }) => {
+                    let span = if row == 0 {
+                        (0.0, 1.0)
+                    } else if row <= geometry.bands {
+                        geometry.band_span(row - 1)
+                    } else {
+                        continue;
+                    };
+                    let sections: &[usize] = if section == 3 { &[0, 1, 2] } else { &[section] };
+                    add_region(&mut cells, geometry, tap.weight, span, sections);
+                }
+                None => {}
+            }
+        }
+        // Spread every cell over the source pixels it averages.
+        let (width, height) = (geometry.width, geometry.height);
+        let spans = |source: usize, count: usize| -> Vec<Vec<(usize, f64)>> {
+            (0..count)
+                .map(|cell| {
+                    cover(
+                        cell as f64 / count as f64,
+                        (cell + 1) as f64 / count as f64,
+                        source,
+                    )
+                })
+                .collect()
+        };
+        let (horizontal, vertical) = (spans(width, columns), spans(height, rows));
+        let mut weights = vec![0.0; width * height];
+        for (y, row_span) in vertical.iter().enumerate() {
+            for (x, column_span) in horizontal.iter().enumerate() {
+                let cell = cells[y * columns + x];
+                if cell == 0.0 {
+                    continue;
+                }
+                for &(py, wy) in row_span {
+                    for &(px, wx) in column_span {
+                        weights[py * width + px] += cell * wx * wy;
+                    }
+                }
             }
         }
         let stats = SamplingStats::measure(&weights, width, height);

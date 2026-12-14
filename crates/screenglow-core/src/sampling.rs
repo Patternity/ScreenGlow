@@ -28,19 +28,39 @@ pub struct RegionAccent {
     pub chroma: f64,
     /// Sum of every sample's peak channel `max(R, G, B)`.
     pub value: f64,
-    /// Number of samples in the region.
-    pub count: u32,
+    /// Number of samples in the region (a sum of sample weights for weighted regions).
+    pub count: f64,
 }
 
 impl RegionAccent {
     fn add(&mut self, other: &RegionAccent) {
-        self.support += other.support;
+        self.add_scaled(other, 1.0);
+    }
+
+    /// Adds `other` with every sum scaled by `weight` (a weighted region or kernel).
+    pub fn add_scaled(&mut self, other: &RegionAccent, weight: f64) {
+        self.support += other.support * weight;
         for (sum, value) in self.rgb.iter_mut().zip(other.rgb) {
-            *sum += value;
+            *sum += value * weight;
         }
-        self.chroma += other.chroma;
-        self.value += other.value;
-        self.count += other.count;
+        self.chroma += other.chroma * weight;
+        self.value += other.value * weight;
+        self.count += other.count * weight;
+    }
+
+    /// The statistics of one pixel.
+    pub fn of_pixel(rgb: [u8; 3]) -> Self {
+        let high = f64::from(rgb[0].max(rgb[1]).max(rgb[2]));
+        let low = f64::from(rgb[0].min(rgb[1]).min(rgb[2]));
+        let chroma = high - low;
+        let strength = accent_strength(high, chroma);
+        Self {
+            support: strength,
+            rgb: [0, 1, 2].map(|c| f64::from(rgb[c]) * strength),
+            chroma: chroma * strength,
+            value: high,
+            count: 1.0,
+        }
     }
 }
 
@@ -110,7 +130,7 @@ impl ColorBand {
         ambient: BLACK,
     };
 
-    fn from_totals(totals: &[[f64; 4]; 3]) -> Self {
+    pub(crate) fn from_totals(totals: &[[f64; 4]; 3]) -> Self {
         let color = |total: &[f64; 4]| {
             if total[3] == 0.0 {
                 BLACK
@@ -138,6 +158,15 @@ pub struct LightingData {
     pub whole: ColorBand,
     /// Horizontal bands from top to bottom.
     pub bands: Vec<ColorBand>,
+}
+
+impl Default for LightingData {
+    fn default() -> Self {
+        Self {
+            whole: ColorBand::BLACK,
+            bands: Vec::new(),
+        }
+    }
 }
 
 impl LightingData {
@@ -243,12 +272,34 @@ fn range_weight(high: f64, low: f64) -> f64 {
     0.25 + 0.75 * high / 255.0 + 1.5 * (high - low) / 255.0
 }
 
+/// How the traditional sampler treats dark lines touching the image edges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Crop {
+    /// The reference behavior: every frame is trimmed on its own (see [`Sampler::sample`]).
+    Reference,
+    /// Nothing is trimmed; the complete image is sampled.
+    Off,
+    /// Black bars are detected like [`Crop::Reference`] but the kept rectangle changes
+    /// steadily: it grows (less cropping) at once, shrinks only after the same detection
+    /// over [`CROP_CONFIRMATIONS`] analyzed frames, and is kept while a frame has no lit
+    /// sample at all (a fade to black stays black without moving the rectangle).
+    Stable,
+}
+
+/// Consecutive analyzed frames that must agree before [`Crop::Stable`] crops more.
+pub const CROP_CONFIRMATIONS: u32 = 15;
+
+/// Kept sample lines `[top, bottom, left, right]` of a crop.
+type Rect = [usize; 4];
+
 /// Reusable scratch state for [`sample_rgb`] so repeated analysis does not reallocate.
 #[derive(Debug, Default)]
 pub struct Sampler {
     row_bright: Vec<u32>,
     column_bright: Vec<u32>,
     layout: SampleLayout,
+    held: Option<Rect>,
+    pending: Option<(Rect, u32)>,
 }
 
 impl Sampler {
@@ -287,19 +338,73 @@ impl Sampler {
         self.analyze(frame, width, height, Some(accents))
     }
 
+    /// Analyzes a frame with an explicit crop policy, gathering accent statistics into
+    /// `accents` when given. [`Crop::Reference`] equals [`Sampler::sample`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `frame` is shorter than `width * height * 3` bytes.
+    pub fn sample_cropped(
+        &mut self,
+        frame: &[u8],
+        width: usize,
+        height: usize,
+        crop: Crop,
+        accents: Option<&mut AccentStats>,
+    ) -> LightingData {
+        self.analyze_with(frame, width, height, accents, crop)
+    }
+
     fn analyze(
         &mut self,
         frame: &[u8],
         width: usize,
         height: usize,
-        mut accents: Option<&mut AccentStats>,
+        accents: Option<&mut AccentStats>,
     ) -> LightingData {
-        assert!(
-            frame.len() >= width * height * 3,
-            "frame has {} bytes, expected {}",
-            frame.len(),
-            width * height * 3
-        );
+        self.analyze_with(frame, width, height, accents, Crop::Reference)
+    }
+
+    /// The steady crop for a newly detected rectangle (see [`Crop::Stable`]).
+    fn stabilize(&mut self, detected: Rect, full: Rect, lit: bool) -> Rect {
+        if !lit {
+            // Nothing distinguishes bars from content in an unlit frame.
+            self.pending = None;
+            return self.held.unwrap_or(full);
+        }
+        let Some(held) = self.held else {
+            self.held = Some(detected);
+            return detected;
+        };
+        // Less cropping on a side applies at once: content never stays hidden.
+        let relaxed = [
+            held[0].min(detected[0]),
+            held[1].max(detected[1]),
+            held[2].min(detected[2]),
+            held[3].max(detected[3]),
+        ];
+        let next = if relaxed == detected {
+            self.pending = None;
+            detected
+        } else {
+            let seen = match self.pending {
+                Some((rect, seen)) if rect == detected => seen + 1,
+                _ => 1,
+            };
+            if seen >= CROP_CONFIRMATIONS {
+                self.pending = None;
+                detected
+            } else {
+                self.pending = Some((detected, seen));
+                relaxed
+            }
+        };
+        self.held = Some(next);
+        next
+    }
+
+    /// The kept sample rectangle `[top, bottom, left, right]` under `crop`.
+    fn crop(&mut self, frame: &[u8], width: usize, height: usize, crop: Crop) -> Rect {
         let sample_columns = width.div_ceil(2);
         let sample_rows = height.div_ceil(2);
         let pixel = |row: usize, column: usize| {
@@ -307,22 +412,56 @@ impl Sampler {
             [frame[offset], frame[offset + 1], frame[offset + 2]]
         };
         let bright = |rgb: [u8; 3]| rgb[0].max(rgb[1]).max(rgb[2]) > DARK_CHANNEL;
+        if crop == Crop::Off {
+            [0, sample_rows, 0, sample_columns]
+        } else {
+            self.row_bright.clear();
+            self.row_bright.extend((0..sample_rows).map(|row| {
+                (0..sample_columns)
+                    .map(|column| u32::from(bright(pixel(row, column))))
+                    .sum::<u32>()
+            }));
+            let (top, bottom) = trim(&self.row_bright, sample_columns);
 
-        self.row_bright.clear();
-        self.row_bright.extend((0..sample_rows).map(|row| {
-            (0..sample_columns)
-                .map(|column| u32::from(bright(pixel(row, column))))
-                .sum::<u32>()
-        }));
-        let (top, bottom) = trim(&self.row_bright, sample_columns);
+            self.column_bright.clear();
+            self.column_bright.extend((0..sample_columns).map(|column| {
+                (top..bottom)
+                    .map(|row| u32::from(bright(pixel(row, column))))
+                    .sum::<u32>()
+            }));
+            let (left, right) = trim(&self.column_bright, bottom - top);
+            if crop == Crop::Stable {
+                let lit = self.row_bright.iter().any(|count| *count > 0);
+                self.stabilize(
+                    [top, bottom, left, right],
+                    [0, sample_rows, 0, sample_columns],
+                    lit,
+                )
+            } else {
+                [top, bottom, left, right]
+            }
+        }
+    }
 
-        self.column_bright.clear();
-        self.column_bright.extend((0..sample_columns).map(|column| {
-            (top..bottom)
-                .map(|row| u32::from(bright(pixel(row, column))))
-                .sum::<u32>()
-        }));
-        let (left, right) = trim(&self.column_bright, bottom - top);
+    fn analyze_with(
+        &mut self,
+        frame: &[u8],
+        width: usize,
+        height: usize,
+        mut accents: Option<&mut AccentStats>,
+        crop: Crop,
+    ) -> LightingData {
+        assert!(
+            frame.len() >= width * height * 3,
+            "frame has {} bytes, expected {}",
+            frame.len(),
+            width * height * 3
+        );
+        let pixel = |row: usize, column: usize| {
+            let offset = (2 * row * width + 2 * column) * 3;
+            [frame[offset], frame[offset + 1], frame[offset + 2]]
+        };
+        let [top, bottom, left, right] = self.crop(frame, width, height, crop);
 
         let rows = bottom - top;
         let columns = right - left;
@@ -373,7 +512,7 @@ impl Sampler {
                     region.rgb[2] += f64::from(b) * strength;
                     region.chroma += chroma * strength;
                     region.value += high;
-                    region.count += 1;
+                    region.count += 1.0;
                 }
             }
         }
@@ -447,10 +586,10 @@ mod tests {
         let with = sampler.sample_with_accents(&frame, width, height, &mut accents);
         assert_eq!(natural, with, "identical natural colors");
         assert_eq!(accents.band_count, natural.bands.len());
-        let samples: u32 = accents.whole.iter().map(|region| region.count).sum();
+        let samples: f64 = accents.whole.iter().map(|region| region.count).sum();
         // Letterbox rows are cropped from both paths: 8 of 12 sample rows, 16 columns.
-        assert_eq!(samples, 8 * 16);
-        let band_samples: u32 = accents.bands[..accents.band_count]
+        assert_eq!(samples, f64::from(8 * 16));
+        let band_samples: f64 = accents.bands[..accents.band_count]
             .iter()
             .flatten()
             .map(|region| region.count)

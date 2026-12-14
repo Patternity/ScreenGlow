@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 
 use crate::audio::boost;
 use crate::color::{BLACK, Rgb, adjust, from_rgb8, mix, parse_hex, scale};
-use crate::enhance::{enhance_palette, shadow_depth};
+use crate::enhance::{accent_color, enhance_palette, shadow_depth};
 use crate::events::Pulse;
 use crate::frames::{FrameKind, FrameSet};
 use crate::game::{FieldShape, ListenerBasis, field_taps};
@@ -21,11 +21,14 @@ use crate::geometry::{Zone, default_zones, device_zones};
 use crate::masks::{MaskSpec, Masks, Selection, Side, pixel_indices, point_masks};
 use crate::model::{
     Axes, BaseSource, DeviceId, EmitterSource, Light, LightId, LightIndex, LightingMode, ProjectionModel,
-    Screen, Settings, Shape, VerticalFit, ZoneAxis,
+    SamplingModel, Screen, Settings, Shape, VerticalFit, ZoneAxis,
 };
 use crate::numeric::{dist, hypot};
-use crate::projection::{Sample, Tap, bake_physical, bake_projection, sphere_taps, sphere_width};
-use crate::sampling::{AccentStats, LightingData};
+use crate::projection::{
+    Sample, Tap, bake_physical, bake_projection, bake_surface, sphere_taps, sphere_width,
+};
+use crate::sampling::{AccentStats, LightingData, RegionAccent};
+use crate::surface::{Surface, SurfaceGeometry};
 
 /// Maximum number of emitter influences kept per receiving point.
 pub const MAX_INFLUENCES: usize = 4;
@@ -124,16 +127,40 @@ pub struct PaletteInput<'a> {
     pub accents: Option<&'a AccentStats>,
     /// Color Vibrance from 0 to 1 applied to the palette (needs `accents`).
     pub vibrance: f64,
+    /// The physical surface behind `data` (Physical sampling); `None` for a traditional
+    /// palette. Physical plans read its cells and rows after the region colors.
+    pub surface: Option<&'a Surface>,
 }
 
 impl<'a> PaletteInput<'a> {
-    /// A palette of natural colors without enhancement.
+    /// A traditional palette of natural colors without enhancement.
     pub fn natural(generation: u64, data: &'a LightingData) -> Self {
         Self {
             generation,
             data,
             accents: None,
             vibrance: 0.0,
+            surface: None,
+        }
+    }
+
+    /// A physical surface of natural colors without enhancement.
+    pub fn physical(generation: u64, surface: &'a Surface) -> Self {
+        Self {
+            generation,
+            data: &surface.regions,
+            accents: None,
+            vibrance: 0.0,
+            surface: Some(surface),
+        }
+    }
+
+    /// A physical surface with Color Vibrance from its own accent statistics, if gathered.
+    pub fn physical_enhanced(generation: u64, surface: &'a Surface, vibrance: f64) -> Self {
+        Self {
+            accents: surface.has_accents().then_some(&surface.accents),
+            vibrance,
+            ..Self::physical(generation, surface)
         }
     }
 
@@ -199,6 +226,10 @@ struct EmitterColors {
 struct RenderState {
     palette_generation: Option<(u64, u64)>,
     palette: Vec<Rgb>,
+    /// Packed index of the first surface cell and the per-cell accents when Color Vibrance
+    /// applies to physical kernels.
+    kernel_accents: Option<(usize, f64)>,
+    cell_accents: Vec<RegionAccent>,
     field: Vec<Rgb>,
     field_ready: bool,
     field_input: Option<(u64, u64)>,
@@ -316,6 +347,8 @@ impl SpatialPlan {
             state: RenderState {
                 palette_generation: None,
                 palette: Vec::new(),
+                kernel_accents: None,
+                cell_accents: Vec::new(),
                 field: vec![BLACK; directional.len()],
                 field_ready: false,
                 field_input: None,
@@ -469,7 +502,14 @@ impl SpatialPlan {
                 None => false,
             }
         };
-        let colors: Option<&[Rgb]> = has_palette.then_some(self.state.palette.as_slice());
+        let colors = has_palette.then(|| ScreenReader {
+            colors: self.state.palette.as_slice(),
+            kernel: self
+                .state
+                .kernel_accents
+                .filter(|_| !self.native)
+                .map(|(offset, vibrance)| (offset, self.state.cell_accents.as_slice(), vibrance)),
+        });
         let tone = if self.native { Tone::Native } else { Tone::Screen };
         render_emitters(&self.emitters, &mut self.state.sources, input, colors, tone);
         out.clear();
@@ -520,9 +560,22 @@ impl SpatialPlan {
     /// Unpacks a new palette and refreshes the directional field when it is due.
     fn refresh_palette(&mut self, palette: PaletteInput<'_>, now: f64, field_rate: u32) {
         if self.state.palette_generation != Some(palette.revision()) {
-            palette.data.palette_into(&mut self.state.palette);
+            self.state.kernel_accents = None;
+            self.state.cell_accents.clear();
+            match palette.surface {
+                Some(surface) => {
+                    surface.palette_into(&mut self.state.palette);
+                    if palette.accents.is_some() && palette.vibrance > 0.0 && surface.has_accents() {
+                        self.state.cell_accents.extend_from_slice(&surface.cell_accents);
+                        self.state.kernel_accents = Some((surface.geometry.cells_offset(), palette.vibrance));
+                    }
+                }
+                None => palette.data.palette_into(&mut self.state.palette),
+            }
             if let Some(accents) = palette.accents {
-                enhance_palette(&mut self.state.palette, accents, palette.vibrance);
+                let regions = 4 * (1 + palette.data.bands.len());
+                let end = regions.min(self.state.palette.len());
+                enhance_palette(&mut self.state.palette[..end], accents, palette.vibrance);
             }
             self.state.palette_generation = Some(palette.revision());
         }
@@ -634,11 +687,59 @@ impl Tone {
 }
 
 /// Evaluates emitter colors: static, screen-projected or black, with audio gain and pulses.
+/// Reads baked lookups from the unpacked palette; Color Vibrance applies to physical
+/// kernels as a whole (see [`ScreenReader::read`]).
+#[derive(Debug, Clone, Copy)]
+struct ScreenReader<'a> {
+    colors: &'a [Rgb],
+    /// Packed index of the first surface cell, the per-cell accents and the vibrance.
+    kernel: Option<(usize, &'a [RegionAccent], f64)>,
+}
+
+impl ScreenReader<'_> {
+    /// The weighted sum of a lookup. With Color Vibrance on a physical surface, the cell
+    /// taps form one kernel whose natural mean moves toward the kernel's own accent
+    /// centroid (the same rule as a traditional region); row and whole-frame taps keep
+    /// their natural colors, like ambient regions. Geometric weights never change.
+    fn read(&self, sample: &Sample) -> Rgb {
+        let Some((offset, accents, vibrance)) = self.kernel else {
+            return sample.read(self.colors);
+        };
+        let mut ambient = BLACK;
+        let mut kernel = BLACK;
+        let mut weight = 0.0;
+        let mut stats = RegionAccent::default();
+        for tap in &*sample.taps {
+            let color = self.colors.get(tap.index).copied().unwrap_or(BLACK);
+            match tap.index.checked_sub(offset).and_then(|cell| accents.get(cell)) {
+                Some(cell) => {
+                    for (sum, channel) in kernel.iter_mut().zip(color) {
+                        *sum += channel * tap.weight;
+                    }
+                    weight += tap.weight;
+                    stats.add_scaled(cell, tap.weight);
+                }
+                None => {
+                    for (sum, channel) in ambient.iter_mut().zip(color) {
+                        *sum += channel * tap.weight;
+                    }
+                }
+            }
+        }
+        if weight <= 0.0 {
+            return ambient;
+        }
+        let natural = kernel.map(|sum| sum / weight);
+        let enhanced = accent_color(natural, &stats, vibrance);
+        std::array::from_fn(|c| ambient[c] + enhanced[c] * weight)
+    }
+}
+
 fn render_emitters(
     emitters: &[BakedEmitter],
     sources: &mut [EmitterColors],
     input: &RenderInput<'_>,
-    colors: Option<&[Rgb]>,
+    colors: Option<ScreenReader<'_>>,
     tone: Tone,
 ) {
     let settings = input.settings;
@@ -679,7 +780,7 @@ fn render_emitters(
         for (index, tap) in &emitter.retained {
             let mut rgb = match (force_color, tap, colors) {
                 (Some(color), _, _) => color,
-                (None, Some(tap), Some(colors)) => tone.grade(tap.read(colors), settings, 1.0),
+                (None, Some(tap), Some(colors)) => tone.grade(colors.read(tap), settings, 1.0),
                 _ => input.static_color,
             };
             if selected.contains(*index) {
@@ -704,21 +805,20 @@ fn render_devices(
     emitters: &[BakedEmitter],
     sources: &[EmitterColors],
     input: &RenderInput<'_>,
-    colors: Option<&[Rgb]>,
+    colors: Option<ScreenReader<'_>>,
     field: Option<&[Rgb]>,
     out: &mut FrameSet,
     tone: Tone,
 ) {
     let settings = input.settings;
-    let lookup =
-        |sample: &Sample, values: &[Rgb]| tone.grade(sample.read(values), settings, sample.attenuation);
+    let grade = |sample: &Sample, color: Rgb| tone.grade(color, settings, sample.attenuation);
     for (slot, device) in devices.iter().enumerate() {
         let frame = out.push(&device.id, FrameKind::Device(slot));
         for (projection, influences) in device.projection.iter().zip(&device.local) {
             let sphere = projection.sphere.as_ref().zip(field);
             let mut base = match (sphere, &projection.direct, colors) {
-                (Some((sample, field)), _, Some(_)) => lookup(sample, field),
-                (None, Some(sample), Some(colors)) => lookup(sample, colors),
+                (Some((sample, field)), _, Some(_)) => grade(sample, sample.read(field)),
+                (None, Some(sample), Some(colors)) => grade(sample, colors.read(sample)),
                 _ => input.static_color,
             };
             if !influences.is_empty() {
@@ -959,6 +1059,8 @@ struct Baker<'a> {
     screen: &'a Screen,
     options: BakeOptions,
     model: ProjectionModel,
+    /// The physical surface the Physical projection bakes kernels over (Physical sampling).
+    surface: Option<SurfaceGeometry>,
     axes: Axes,
     spread: f64,
     attenuation: f64,
@@ -976,6 +1078,7 @@ impl<'a> Baker<'a> {
             screen,
             options,
             model: settings.projection,
+            surface: (settings.sampling == SamplingModel::Physical).then(SurfaceGeometry::capture),
             axes: screen.axes(),
             spread: settings.spread,
             attenuation: settings.attenuation,
@@ -1055,8 +1158,17 @@ impl<'a> Baker<'a> {
 
     /// The screen lookup of a point whose image row is chosen by `height` (Physical model).
     fn project_at(&self, point: &Zone, height: f64) -> Sample {
-        match self.model {
-            ProjectionModel::Physical => bake_physical(
+        match (self.model, &self.surface) {
+            (ProjectionModel::Physical, Some(geometry)) => bake_surface(
+                self.screen,
+                &self.axes,
+                point,
+                height,
+                self.spread,
+                self.attenuation,
+                geometry,
+            ),
+            (ProjectionModel::Physical, None) => bake_physical(
                 self.screen,
                 &self.axes,
                 point,
@@ -1065,7 +1177,7 @@ impl<'a> Baker<'a> {
                 self.attenuation,
                 self.options.bands,
             ),
-            ProjectionModel::Cone | ProjectionModel::Directional => self.cone(point),
+            (ProjectionModel::Cone | ProjectionModel::Directional, _) => self.cone(point),
         }
     }
 
@@ -1185,6 +1297,7 @@ pub struct PlanKey {
 struct Signature {
     lighting_mode: LightingMode,
     projection: ProjectionModel,
+    sampling: SamplingModel,
     sphere_width: u32,
     spread: f64,
     attenuation: f64,
@@ -1227,6 +1340,7 @@ impl Signature {
         Self {
             lighting_mode: settings.lighting_mode,
             projection: settings.projection,
+            sampling: settings.sampling,
             sphere_width: settings.sphere_width,
             spread: settings.spread,
             attenuation: settings.attenuation,

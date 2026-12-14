@@ -15,6 +15,7 @@ use crate::color::{BLACK, Rgb};
 use crate::geometry::Zone;
 use crate::model::{Axes, Screen};
 use crate::numeric::{hypot, index_from_f64, py_mod};
+use crate::surface::{KERNEL_WIDTH, SurfaceGeometry, cover};
 
 /// Supported directional field widths; the height is half the width.
 pub const SPHERE_WIDTHS: [u32; 4] = [16, 32, 64, 128];
@@ -156,22 +157,14 @@ pub fn bake_physical(
     attenuation: f64,
     bands: usize,
 ) -> Sample {
-    let Axes { right, forward } = *axes;
-    let dx = point.x - screen.x;
-    let dy = point.y - screen.y;
-    let scale = screen.width / 2.0;
-    let lateral = (right[0] * dx + right[1] * dy) / scale;
-    let depth = (forward[0] * dx + forward[1] * dy) / scale;
-    let height = screen.height();
-    let row = 0.5 - (z - screen.z) / height;
-    let vertical = row.clamp(0.0, 1.0);
-    let beyond = (row - vertical).abs() * height / scale;
-    let widening = 1.0 + 0.22 * depth.abs();
-    let distance = hypot(&[lateral, depth, beyond]);
-    let position = lateral / (spread * widening);
+    let PhysicalTerms {
+        vertical,
+        distance,
+        position,
+        blur,
+    } = physical_terms(screen, axes, point, z, spread);
     let edge = if position < 0.0 { 0 } else { 2 };
     let side = position.abs().min(1.0);
-    let blur = 0.45 * distance / (distance + 4.0);
     let mut weights = WeightMap::default();
     weights.add(3, 0.35 * blur);
     let mut rows = [(0_usize, 1.0_f64), (0, 0.0)];
@@ -197,6 +190,106 @@ pub fn bake_physical(
     }
     Sample {
         taps: weights.into_taps(),
+        attenuation: 1.0 / (1.0 + attenuation * distance / 4.0),
+    }
+}
+
+/// The geometric terms of the Physical Display projection shared by [`bake_physical`] and
+/// [`bake_surface`].
+struct PhysicalTerms {
+    /// Image row from the top, clamped to the image.
+    vertical: f64,
+    /// Distance in half display widths, including height beyond the image.
+    distance: f64,
+    /// Lateral position over the spread: −1 … 1 spans the image's outer thirds.
+    position: f64,
+    /// Share of the light that comes from the ambient (row and whole-frame) means.
+    blur: f64,
+}
+
+fn physical_terms(screen: &Screen, axes: &Axes, point: &Zone, z: f64, spread: f64) -> PhysicalTerms {
+    let Axes { right, forward } = *axes;
+    let dx = point.x - screen.x;
+    let dy = point.y - screen.y;
+    let scale = screen.width / 2.0;
+    let lateral = (right[0] * dx + right[1] * dy) / scale;
+    let depth = (forward[0] * dx + forward[1] * dy) / scale;
+    let height = screen.height();
+    let row = 0.5 - (z - screen.z) / height;
+    let vertical = row.clamp(0.0, 1.0);
+    let beyond = (row - vertical).abs() * height / scale;
+    let widening = 1.0 + 0.22 * depth.abs();
+    let distance = hypot(&[lateral, depth, beyond]);
+    PhysicalTerms {
+        vertical,
+        distance,
+        position: lateral / (spread * widening),
+        blur: 0.45 * distance / (distance + 4.0),
+    }
+}
+
+/// Bakes the Physical Display projection of one room point onto a physical [`Surface`]
+/// palette (see [`crate::surface`]): a continuous per-point sampling kernel.
+///
+/// The geometry is that of [`bake_physical`]. Instead of blending fixed left, center and
+/// right region colors, the point reads a window of [`KERNEL_WIDTH`] of the image width
+/// and one band height, centered at `u = 0.5 + position / 3` (`position` clamped to −1 … 1,
+/// so the window stays on the image and reaches exactly the outer thirds) and at the
+/// point's image row (clamped so the window stays on the image). Cells partly inside the
+/// window count with their covered area, so the window, its centroid and the response move
+/// continuously with the point and mirrored points get mirrored weights. `1 − blur` of the
+/// weight goes to the window, `0.65 × blur` to the full-width rows of the window's height and
+/// `0.35 × blur` to the whole-frame mean, as in [`bake_physical`].
+///
+/// [`Surface`]: crate::surface::Surface
+pub fn bake_surface(
+    screen: &Screen,
+    axes: &Axes,
+    point: &Zone,
+    z: f64,
+    spread: f64,
+    attenuation: f64,
+    geometry: &SurfaceGeometry,
+) -> Sample {
+    let PhysicalTerms {
+        vertical,
+        distance,
+        position,
+        blur,
+    } = physical_terms(screen, axes, point, z, spread);
+    let reach = 0.5 - KERNEL_WIDTH / 2.0;
+    let center = 0.5 + position.clamp(-1.0, 1.0) * reach;
+    let band = 1.0 / geometry.bands.max(1) as f64;
+    let middle = vertical.clamp(band / 2.0, 1.0 - band / 2.0);
+    let columns = cover(
+        center - KERNEL_WIDTH / 2.0,
+        center + KERNEL_WIDTH / 2.0,
+        geometry.columns,
+    );
+    let rows = cover(middle - band / 2.0, middle + band / 2.0, geometry.rows);
+    let mut taps = Vec::with_capacity(1 + rows.len() * (1 + columns.len()));
+    if blur > 0.0 {
+        taps.push(Tap {
+            index: 3,
+            weight: 0.35 * blur,
+        });
+    }
+    for &(y, row_weight) in &rows {
+        if blur > 0.0 {
+            taps.push(Tap {
+                index: geometry.row_index(y),
+                weight: 0.65 * blur * row_weight,
+            });
+        }
+        for &(x, column_weight) in &columns {
+            taps.push(Tap {
+                index: geometry.cell_index(x, y),
+                weight: (1.0 - blur) * row_weight * column_weight,
+            });
+        }
+    }
+    Sample {
+        taps: taps.into_boxed_slice(),
         attenuation: 1.0 / (1.0 + attenuation * distance / 4.0),
     }
 }

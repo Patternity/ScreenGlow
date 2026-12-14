@@ -1,4 +1,10 @@
-//! Spatial sampling accuracy: horizontal and vertical symmetry of the production pipeline.
+//! Spatial sampling accuracy of the Traditional Ambilight sampler (the legacy measurements
+//! of the sampling audit, kept as its regression suite).
+//!
+//! These tests pin the reference prototype's region sampler: stride-2 samples, 22/21/21
+//! thirds, brightness weighting and dark-border trimming. Physical surface sampling is
+//! covered by `physical_sampling.rs`.
+//!
 //!
 //! Every measurement drives production code: synthetic frames at the production capture size
 //! (128×72) go through the real [`Sampler`], the real bake ([`light_mapping`] and
@@ -62,6 +68,7 @@ fn display(aspect: f64) -> Screen {
 fn neutral(screen: &Screen, lights: Vec<Light>, mode: LightingMode, projection: ProjectionModel) -> Settings {
     let mut settings = Settings {
         projection,
+        sampling: screenglow_core::model::SamplingModel::Ambilight,
         lighting_mode: mode,
         smoothing: 0.0,
         saturation: 1.0,
