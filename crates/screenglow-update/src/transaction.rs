@@ -716,6 +716,7 @@ pub fn recover(updates: &Path, running_version: &str) -> Option<Outcome> {
             // changed, so they are only removed.
             remove_new_files(&transaction);
             let _ = fs::remove_file(&path);
+            let _ = fs::remove_dir_all(Transaction::snapshot_dir(&path));
             return None;
         }
         Phase::Replacing => rollback(&mut transaction, &path, "the update was interrupted"),
@@ -735,6 +736,7 @@ pub fn recover(updates: &Path, running_version: &str) -> Option<Outcome> {
     if matches!(outcome, Outcome::RolledBack { .. }) {
         let _ = fs::remove_file(&path);
     }
+    let _ = fs::remove_dir_all(Transaction::snapshot_dir(&path));
     Some(outcome)
 }
 

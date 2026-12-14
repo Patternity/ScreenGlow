@@ -575,21 +575,67 @@ pub(crate) fn self_test(paths: &ConfigPaths) -> std::process::ExitCode {
     }
 }
 
+/// Removes what no transaction needs any more: the updater copy and the downloads of the
+/// installed or older versions. Called only while no updater runs.
+fn clean_stale(updates: &Path, running: &Version) {
+    let Ok(entries) = fs::read_dir(updates) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let stale = name == "updater" || Version::parse(&name).is_ok_and(|version| &version <= running);
+        if stale && entry.path().is_dir() && fs::remove_dir_all(entry.path()).is_err() {
+            tracing::debug!(directory = %entry.path().display(), "an old update folder remains");
+        }
+    }
+}
+
 /// Finishes or reverts an interrupted update and returns a message for the status bar.
 pub(crate) fn recover(paths: &ConfigPaths) -> Option<String> {
     let updates = paths.updates();
-    if let Some(outcome) = transaction::recover(&updates, VERSION) {
+    let outcome = recover_transaction(&updates);
+    if !updates.join(TRANSACTION_FILE).exists() {
+        clean_stale(
+            &updates,
+            &Version::parse(VERSION).unwrap_or_else(|_| Version::new(0, 0, 0)),
+        );
+    }
+    outcome
+}
+
+fn recover_transaction(updates: &Path) -> Option<String> {
+    if let Some(outcome) = transaction::recover(updates, VERSION) {
         tracing::info!(?outcome, "update transaction recovered");
         if let transaction::Outcome::Completed(version) = outcome {
             return Some(format!("Updated to ScreenGlow {version}"));
         }
     }
-    History::take_message(&updates)
+    History::take_message(updates)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stale_downloads_and_the_updater_copy_are_removed() {
+        let root = std::env::temp_dir().join(format!("screenglow-updates-clean-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for name in ["0.0.9", "0.1.0", "9.9.9", "updater", "notes"] {
+            fs::create_dir_all(root.join(name)).expect("directory");
+        }
+        fs::write(root.join(HISTORY), "{}").expect("history");
+        clean_stale(&root, &Version::new(0, 1, 0));
+        let mut left: Vec<String> = fs::read_dir(&root)
+            .expect("list")
+            .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["9.9.9", HISTORY, "notes"]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    const HISTORY: &str = transaction::HISTORY_FILE;
 
     #[test]
     fn internal_options_accept_only_the_profiles_transaction() {
