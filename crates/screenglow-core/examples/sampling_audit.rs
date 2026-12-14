@@ -592,10 +592,10 @@ fn trimming(directory: &Path) -> Result<String, Error> {
     for (scenario, left, right) in [
         ("no dark area", 0.0, 0.0),
         ("narrow dark strip at the left (dock-like)", 2.0, 0.0),
-        ("dark panel, 5 % left", 5.0, 0.0),
-        ("dark panel, 10 % left", 10.0, 0.0),
-        ("dark panel, 25 % left", 25.0, 0.0),
-        ("dark window, 40 % left", 40.0, 0.0),
+        ("dark panel 5 % left", 5.0, 0.0),
+        ("dark panel 10 % left", 10.0, 0.0),
+        ("dark panel 25 % left", 25.0, 0.0),
+        ("dark window 40 % left", 40.0, 0.0),
         ("16:9 video pillarboxed on 21:9", 12.8, 12.8),
     ] {
         let image = frame(|x, _| {

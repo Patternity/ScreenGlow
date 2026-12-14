@@ -18,15 +18,15 @@ virtual-field128 depth=1 s=+0.7,0.700538,0.493056,+0.200538,+20.0538,+25.669,+68
 border trimming:
 no dark area: trimmed 0 left / 0 right capture columns, centered point u = 0.5037 (+0.37 % of width), left/right 47.8 % / 52.2 %
 narrow dark strip at the left (dock-like): trimmed 4 left / 0 right capture columns, centered point u = 0.5193 (+1.93 % of width), left/right 43.3 % / 56.7 %
-dark panel, 5 % left: trimmed 6 left / 0 right capture columns, centered point u = 0.5271 (+2.71 % of width), left/right 40.6 % / 59.4 %
-dark panel, 10 % left: trimmed 14 left / 0 right capture columns, centered point u = 0.5508 (+5.08 % of width), left/right 32.7 % / 67.3 %
-dark panel, 25 % left: trimmed 32 left / 0 right capture columns, centered point u = 0.6211 (+12.11 % of width), left/right 3.0 % / 97.0 %
-dark window, 40 % left: trimmed 32 left / 0 right capture columns, centered point u = 0.6218 (+12.18 % of width), left/right 3.0 % / 97.0 %
+dark panel 5 % left: trimmed 6 left / 0 right capture columns, centered point u = 0.5271 (+2.71 % of width), left/right 40.6 % / 59.4 %
+dark panel 10 % left: trimmed 14 left / 0 right capture columns, centered point u = 0.5508 (+5.08 % of width), left/right 32.7 % / 67.3 %
+dark panel 25 % left: trimmed 32 left / 0 right capture columns, centered point u = 0.6211 (+12.11 % of width), left/right 3.0 % / 97.0 %
+dark window 40 % left: trimmed 32 left / 0 right capture columns, centered point u = 0.6218 (+12.18 % of width), left/right 3.0 % / 97.0 %
 16:9 video pillarboxed on 21:9: trimmed 16 left / 16 right capture columns, centered point u = 0.4961 (-0.39 % of width), left/right 50.0 % / 50.0 %
 
-sampler_analyze_ms,0.0127
-bake_18_point_bar_physical_ms,0.0030
+sampler_analyze_ms,0.0119
+bake_18_point_bar_physical_ms,0.0029
 bake_18_point_bar_field64_ms,0.0091
 sampling_map_one_point_ms,0.0357
-sampling_map_18_points_ms,0.6479
+sampling_map_18_points_ms,0.6416
 

@@ -1,0 +1,11 @@
+Changed-frame sampling, parent 2420324 vs this branch, alternating runs (median/p95/max):
+parent:  0.0121/0.0122/0.0194 ms median/p95/max (80 frames, 128×72)
+branch:  0.0120/0.0121/0.0169 ms median/p95/max (80 frames, 128×72)
+parent:  0.0121/0.0121/0.0179 ms median/p95/max (80 frames, 128×72)
+branch:  0.0120/0.0121/0.0255 ms median/p95/max (80 frames, 128×72)
+parent:  0.0121/0.0122/0.0157 ms median/p95/max (80 frames, 128×72)
+branch:  0.0120/0.0121/0.0378 ms median/p95/max (80 frames, 128×72)
+parent:  0.0121/0.0123/0.0340 ms median/p95/max (80 frames, 128×72)
+branch:  0.0126/0.0127/0.0194 ms median/p95/max (80 frames, 128×72)
+parent:  0.0128/0.0129/0.0168 ms median/p95/max (80 frames, 128×72)
+branch:  0.0120/0.0120/0.0174 ms median/p95/max (80 frames, 128×72)
