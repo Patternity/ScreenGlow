@@ -373,3 +373,160 @@ fn corrupt_interrupted_or_oversized_downloads_leave_nothing_behind() {
     ));
     let _ = fs::remove_dir_all(&root);
 }
+
+/// Serves a packaged release directory the way GitHub does: the release listing and the
+/// `releases/download/<tag>/<asset>` files, over plain HTTP on the loopback interface.
+fn serve_release(directory: &Path, version: &str) -> String {
+    use std::io::{BufRead as _, BufReader};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let base = format!("http://{}", listener.local_addr().expect("address"));
+    let mut assets = Vec::new();
+    for entry in fs::read_dir(directory).expect("release directory") {
+        let entry = entry.expect("entry");
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let extension = entry
+            .path()
+            .extension()
+            .map(|extension| extension.to_string_lossy().to_ascii_lowercase());
+        if matches!(extension.as_deref(), Some("zip" | "json" | "sig")) {
+            assets.push(serde_json::json!({
+                "name": name,
+                "size": entry.metadata().expect("size").len(),
+                "browser_download_url": format!("{base}/example/screenglow/releases/download/v{version}/{name}"),
+            }));
+        }
+    }
+    let listing = serde_json::json!([{
+        "tag_name": format!("v{version}"), "name": format!("ScreenGlow {version}"),
+        "draft": false, "prerelease": false, "body": "GitHub notes", "assets": assets,
+    }])
+    .to_string()
+    .into_bytes();
+    let directory = directory.to_owned();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+            let mut request = String::new();
+            let _ = reader.read_line(&mut request);
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+            }
+            let target = request.split_whitespace().nth(1).unwrap_or_default().to_owned();
+            let body = if target.starts_with("/repos/example/screenglow/releases") {
+                Some(listing.clone())
+            } else {
+                target
+                    .rsplit('/')
+                    .next()
+                    .and_then(|name| fs::read(directory.join(name)).ok())
+            };
+            let head = match &body {
+                Some(bytes) => format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    bytes.len()
+                ),
+                None => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned(),
+            };
+            let _ = stream.write_all(head.as_bytes());
+            if let Some(bytes) = body {
+                let _ = stream.write_all(&bytes);
+            }
+        }
+    });
+    base
+}
+
+/// The complete client pipeline against a release built by `tools/package-release.sh`:
+///
+/// ```text
+/// SCREENGLOW_TEST_RELEASE_DIR=… SCREENGLOW_TEST_PUBLIC_KEY=<hex> \
+///   cargo test -p screenglow-update -- --ignored packaged_release
+/// ```
+#[test]
+#[ignore = "needs a packaged release directory and its test public key"]
+fn packaged_release_installs_through_the_github_provider() {
+    let release = PathBuf::from(std::env::var("SCREENGLOW_TEST_RELEASE_DIR").expect("release directory"));
+    let key = TrustedKey::from_hex(&std::env::var("SCREENGLOW_TEST_PUBLIC_KEY").expect("public key"))
+        .expect("hex key");
+    let manifest = Manifest::parse(
+        &fs::read(
+            fs::read_dir(&release)
+                .expect("list")
+                .map(|entry| entry.expect("entry").path())
+                .find(|path| path.to_string_lossy().ends_with("-manifest.json"))
+                .expect("manifest"),
+        )
+        .expect("read"),
+    )
+    .expect("manifest");
+    let base = serve_release(&release, &manifest.version);
+    let repository = crate::trust::Repository::parse("example/screenglow").expect("repository");
+    let github = crate::github::GitHub::for_test(&base, &repository);
+    let crate::github::Listing::Fresh { releases, .. } = github.releases(None).expect("listing") else {
+        panic!("expected a listing");
+    };
+    let candidate = find_update(
+        &github,
+        &releases,
+        &Version::new(0, 0, 9),
+        Channel::Stable,
+        LINUX,
+        std::slice::from_ref(&key),
+        3,
+    )
+    .expect("checked")
+    .expect("the packaged release is offered");
+    assert_eq!(candidate.version.to_string(), manifest.version);
+    for platform in [
+        LINUX,
+        Platform {
+            os: "windows",
+            arch: "x86_64",
+        },
+    ] {
+        let root = directory(&format!("packaged-{}", platform.os));
+        let archive =
+            download(&github, &candidate, platform, &root, &plenty, &mut |_, _| true).expect("downloaded");
+        let staging = root.join("staging");
+        stage(
+            &archive,
+            &staging,
+            candidate.artifact(platform).expect("artifact"),
+        )
+        .expect("staged");
+        for file in &candidate.artifact(platform).expect("artifact").files {
+            assert!(staging.join(&file.path).is_file(), "{}", file.path);
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+    // The same release is rejected without its key, and offered to no one already on it.
+    assert!(
+        find_update(
+            &github,
+            &releases,
+            &Version::new(0, 0, 9),
+            Channel::Stable,
+            LINUX,
+            &[],
+            3
+        )
+        .is_err()
+    );
+    assert!(
+        find_update(
+            &github,
+            &releases,
+            &candidate.version,
+            Channel::Stable,
+            LINUX,
+            &[key],
+            3
+        )
+        .expect("checked")
+        .is_none()
+    );
+}
