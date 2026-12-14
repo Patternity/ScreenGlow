@@ -19,7 +19,6 @@ use screenglow_core::color::Rgb8;
 use screenglow_core::game::resolve_listener;
 use screenglow_core::geometry::{Zone, default_zones, device_zones};
 use screenglow_core::model::{DeviceId, Light, LightId, Room, Screen};
-use screenglow_core::projection::palette_cell;
 use screenglow_core::spatial::PointMapping;
 
 use crate::names::{PLAN_LABEL_CHARS, light_title, shorten};
@@ -462,20 +461,45 @@ fn draw_mapping(painter: &egui::Painter, geometry: &Geometry, view: &PlanView<'_
         return;
     };
     let (center, half, _) = screen_line(geometry, screen);
-    let targets = [center - half * (2.0 / 3.0), center, center + half * (2.0 / 3.0)];
+    // Where on the display line an image position `u` lies (0 left … 1 right).
+    let at = |u: f64| center + half * (2.0 * u as f32 - 1.0);
     for point in mapping {
-        let mut sections = [0.0_f64; 4];
+        // Horizontal targets: traditional region anchors, or the centroid of a physical
+        // kernel; full-width means (ambient, rows, whole frame) have no horizontal target.
+        let mut targets: Vec<(f64, f64)> = Vec::with_capacity(3);
+        let mut kernel = (0.0, 0.0);
+        let mut total = 0.0;
         for tap in &point.taps {
-            let (_, section) = palette_cell(tap.index);
-            sections[section] += tap.weight;
+            total += tap.weight;
+            match crate::elevation::tap_area(tap.index, 9) {
+                Some(area) if !area.diffuse && point.taps.len() > 16 => {
+                    if let Some((left, right)) = area.u {
+                        kernel.0 += tap.weight * f64::midpoint(left, right);
+                        kernel.1 += tap.weight;
+                    }
+                }
+                Some(area) => {
+                    if let (Some((left, right)), false) = (area.u, area.diffuse && area.v.is_some()) {
+                        let u = f64::midpoint(left, right);
+                        match targets.iter_mut().find(|(target, _)| (*target - u).abs() < 1e-9) {
+                            Some((_, weight)) => *weight += tap.weight,
+                            None => targets.push((u, tap.weight)),
+                        }
+                    }
+                }
+                None => {}
+            }
         }
-        let total: f64 = sections.iter().sum();
+        if kernel.1 > 0.0 {
+            targets.push((kernel.0 / kernel.1, kernel.1));
+        }
         if total <= 0.0 {
             continue;
         }
         let from = geometry.point(point.zone.x, point.zone.y);
-        for (section, target) in targets.iter().enumerate() {
-            let weight = (sections[section] / total) as f32;
+        for (u, weight) in &targets {
+            let target = &at(*u);
+            let weight = (weight / total) as f32;
             if weight < 0.02 {
                 continue;
             }

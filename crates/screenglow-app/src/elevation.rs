@@ -9,8 +9,8 @@
 use eframe::egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
 use screenglow_core::color::Rgb8;
 use screenglow_core::model::Screen;
-use screenglow_core::projection::palette_cell;
 use screenglow_core::spatial::PointMapping;
+use screenglow_core::surface::{SurfaceGeometry, SurfaceTarget};
 
 use crate::theme;
 
@@ -32,6 +32,38 @@ fn rgb(color: Rgb8) -> Color32 {
     Color32::from_rgb(color[0], color[1], color[2])
 }
 
+/// The image area one tap reads, in normalized coordinates: a horizontal span (`None` for
+/// full-width means), a vertical span (`None` for the whole height), and whether it is an
+/// ambient or whole-frame mean. Traditional palette taps use `bands` bands; Physical surface
+/// taps (rows and cells after the region colors) use the capture grid.
+pub(crate) struct TapArea {
+    pub(crate) u: Option<(f64, f64)>,
+    pub(crate) v: Option<(f64, f64)>,
+    pub(crate) diffuse: bool,
+}
+
+pub(crate) fn tap_area(index: usize, bands: usize) -> Option<TapArea> {
+    let geometry = SurfaceGeometry::capture();
+    let span = |start: usize, count: usize| (start as f64 / count as f64, (start + 1) as f64 / count as f64);
+    Some(match geometry.target(index)? {
+        SurfaceTarget::Region { row, section } => TapArea {
+            u: (section < 3).then(|| span(section, 3)),
+            v: (row > 0 && bands > 0).then(|| span(row - 1, bands)),
+            diffuse: row == 0 || section == 3,
+        },
+        SurfaceTarget::Row(y) => TapArea {
+            u: None,
+            v: Some(span(y, geometry.rows)),
+            diffuse: true,
+        },
+        SurfaceTarget::Cell { x, y } => TapArea {
+            u: Some(span(x, geometry.columns)),
+            v: Some(span(y, geometry.rows)),
+            diffuse: false,
+        },
+    })
+}
+
 /// Weighted image position of one point: `u` across (0 left … 1 right), `v` down (0 top … 1
 /// bottom), and the share of ambient or whole-frame weight.
 pub(crate) fn image_position(point: &PointMapping, bands: usize) -> Option<(f64, f64, f64)> {
@@ -42,17 +74,19 @@ pub(crate) fn image_position(point: &PointMapping, bands: usize) -> Option<(f64,
     let mut diffuse = 0.0;
     let mut total = 0.0;
     for tap in &point.taps {
-        let (row, section) = palette_cell(tap.index);
+        let Some(area) = tap_area(tap.index, bands) else {
+            continue;
+        };
         total += tap.weight;
-        if row > 0 && bands > 0 {
-            v += tap.weight * (row as f64 - 0.5) / bands as f64;
+        if let Some((top, bottom)) = area.v {
+            v += tap.weight * f64::midpoint(top, bottom);
             row_weight += tap.weight;
         }
-        if section < 3 {
-            u += tap.weight * [1.0 / 6.0, 0.5, 5.0 / 6.0][section];
+        if let Some((left, right)) = area.u {
+            u += tap.weight * f64::midpoint(left, right);
             section_weight += tap.weight;
         }
-        if row == 0 || section == 3 {
+        if area.diffuse {
             diffuse += tap.weight;
         }
     }
@@ -248,20 +282,30 @@ pub(crate) fn screen_map(ui: &mut Ui, view: &MappingView<'_>) {
             .map(|(index, _)| *index)
     });
     if let Some(index) = hovered {
-        for tap in &view.mapping[index].taps {
-            let (row, section) = palette_cell(tap.index);
-            let alpha = (tap.weight as f32).clamp(0.0, 1.0);
-            let cells: Vec<Rect> = match (row, section) {
-                (0, _) => vec![rect],
-                (row, 3) => vec![Rect::from_min_size(
-                    rect.min + Vec2::new(0.0, (row - 1) as f32 * cell.y),
-                    Vec2::new(rect.width(), cell.y),
-                )],
-                (row, section) => vec![Rect::from_min_size(
-                    rect.min + Vec2::new(section as f32 * cell.x, (row - 1) as f32 * cell.y),
-                    cell,
-                )],
+        let taps = &view.mapping[index].taps;
+        // Physical kernels have many small taps: scale their outline by the strongest one.
+        let strongest = taps
+            .iter()
+            .map(|tap| tap.weight)
+            .fold(0.0_f64, f64::max)
+            .max(1e-12);
+        let physical = taps.len() > 16;
+        for tap in taps {
+            let Some(area) = tap_area(tap.index, view.bands) else {
+                continue;
             };
+            let weight = if physical {
+                tap.weight / strongest
+            } else {
+                tap.weight
+            };
+            let alpha = (weight as f32).clamp(0.0, 1.0);
+            let (left, right) = area.u.unwrap_or((0.0, 1.0));
+            let (top, bottom) = area.v.unwrap_or((0.0, 1.0));
+            let cells = vec![Rect::from_min_max(
+                rect.min + Vec2::new(left as f32 * rect.width(), top as f32 * rect.height()),
+                rect.min + Vec2::new(right as f32 * rect.width(), bottom as f32 * rect.height()),
+            )];
             for highlight in cells {
                 painter.rect_stroke(
                     highlight.shrink(1.0),
