@@ -50,8 +50,33 @@ def runtime_packages(data):
     )
 
 
+FONT_SUFFIXES = (".ttf", ".otf", ".ttc")
+
+
+def font_license_files(directory):
+    """License and attribution texts kept next to bundled fonts, such as fonts/OFL.txt."""
+    found = []
+    try:
+        entries = sorted(os.listdir(directory))
+    except OSError:
+        return found
+    for entry in entries:
+        folder = os.path.join(directory, entry)
+        if not os.path.isdir(folder):
+            continue
+        names = sorted(os.listdir(folder))
+        if any(name.lower().endswith(FONT_SUFFIXES) for name in names):
+            found += [os.path.join(folder, name) for name in names
+                      if name.lower().endswith(".txt") and os.path.isfile(os.path.join(folder, name))]
+    return found
+
+
 def license_files(package):
     directory = os.path.dirname(package["manifest_path"])
+    return package_license_files(directory) + font_license_files(directory)
+
+
+def package_license_files(directory):
     # Git dependencies keep license files at the repository root.
     candidates = [directory, os.path.dirname(directory), os.path.dirname(os.path.dirname(directory))]
     for candidate in candidates:
@@ -93,15 +118,19 @@ def main():
     with open(output, "w", encoding="utf-8") as handle:
         handle.write(f"Third-party software in ScreenGlow for {target}\n")
         handle.write("=" * 72 + "\n\n")
-        handle.write("ScreenGlow includes the following Rust packages. Each is used under the\n")
-        handle.write("license expression shown; where a package offers a choice, any of the\n")
-        handle.write("listed licenses applies. The license texts the packages ship follow.\n\n")
+        handle.write("ScreenGlow is licensed under the GNU General Public License version 3\n")
+        handle.write("only (GPL-3.0-only, see LICENSE.txt). It includes the following Rust\n")
+        handle.write("packages, each under the license expression shown. Where a package offers\n")
+        handle.write("a choice, ScreenGlow uses it under an option compatible with GPL-3.0-only\n")
+        handle.write("(for example Apache-2.0 or MIT, never GPL-2.0-only). Their copyright\n")
+        handle.write("notices and license texts, including those of the bundled fonts, follow.\n\n")
         handle.write("\n".join(summary) + "\n\n")
         for (key, text), users in texts.items():
             handle.write("-" * 72 + "\n")
             handle.write("Used by: " + ", ".join(users) + "\n\n")
             if key == "none":
-                handle.write(f"No license file is shipped; the SPDX expression is {text}.\n\n")
+                handle.write(f"These packages ship no license file of their own; they are used under\n"
+                             f"{text}, whose standard texts appear elsewhere in this file.\n\n")
             else:
                 handle.write(text + "\n\n")
     print(f"{len(packages)} packages, {len(texts)} distinct license texts -> {output}")
