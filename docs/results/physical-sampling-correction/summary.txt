@@ -1,0 +1,47 @@
+| Case | Legacy physical u | Corrected physical u | Traditional Ambilight u (bars on / off) | Legacy crop | Center color legacy → corrected |
+| --- | ---: | ---: | ---: | --- | --- |
+| Uniform screen | 0.5037 | 0.5000 | 0.5037 / 0.5037 | none | #826E5A → #826E5A |
+| Left 2 % dark | 0.5193 | 0.5000 | 0.5193 / 0.5040 | 4/0/0/0 px (L/R/T/B) | #826E5A → #826E5A |
+| Left 10 % dark | 0.5508 | 0.5000 | 0.5508 / 0.5047 | 14/0/0/0 px (L/R/T/B) | #826E5A → #816D59 |
+| Left 25 % dark | 0.6211 | 0.5000 | 0.6211 / 0.5052 | 32/0/0/0 px (L/R/T/B) | #826E5A → #7F6C58 |
+| Right 25 % dark | 0.3711 | 0.5000 | 0.3711 / 0.5023 | 0/32/0/0 px (L/R/T/B) | #826E5A → #7F6C58 |
+| Black outer borders | 0.5037 | 0.5000 | 0.5037 / 0.5037 | 12/12/8/8 px (L/R/T/B) | #826E5A → #7F6C58 |
+| Internal black region | 0.5035 | 0.5000 | 0.5035 / 0.5035 | none | #090706 → #080706 |
+| Two colored objects in one former region | 0.5037 | 0.5000 | 0.5037 / 0.5037 | none | #201E20 → #1F1E1F |
+
+model,p,window_center_u,red_share,color
+Ambilight,-0.99,0.170,0.5000,#651E65
+Ambilight,-0.8,0.233,0.5000,#591E59
+Ambilight,-0.6,0.300,0.5000,#4B1E4B
+Physical,-0.99,0.170,0.5000,#3F1E3F
+Physical,-0.8,0.233,0.1937,#261E3F
+Physical,-0.6,0.300,0.0299,#1F1E40
+
+centroid steps legacy 0.00789…0.00955, physical 0.00788…0.00955; center u legacy 0.5037, physical 0.5000
+
+measure,legacy,physical
+independent horizontal sampling profiles (rank of 129 positions),3,64
+independent vertical sampling profiles (rank of 73 heights),9,33
+grating period px,legacy modulation,physical modulation
+2,0.0000,0.0000
+4,0.0298,0.0304
+8,0.0416,0.0610
+16,0.0712,0.1214
+32,0.1507,0.2411
+64,0.3231,0.4747
+128,0.8333,0.9203
+
+period   2 px: modulation legacy 0.000 (mean 200.0), physical 0.000 (mean 100.0)
+period   4 px: modulation legacy 0.030 (mean 154.9), physical 0.030 (mean 100.0)
+period   8 px: modulation legacy 0.042 (mean 153.0), physical 0.061 (mean 100.0)
+period  16 px: modulation legacy 0.071 (mean 154.5), physical 0.121 (mean 100.0)
+period  32 px: modulation legacy 0.151 (mean 151.7), physical 0.241 (mean 100.0)
+period  64 px: modulation legacy 0.323 (mean 149.3), physical 0.475 (mean 100.0)
+period 128 px: modulation legacy 0.833 (mean 125.6), physical 0.920 (mean 100.0)
+
+measure,legacy,physical
+changed-frame analysis ms,0.0118,0.0199
+changed-frame analysis with accents ms,0.0158,0.0484
+Ambilight 18-point bar: bake ms 0.0031, taps 90 (5.0 per point)
+Physical 18-point bar: bake ms 0.0079, taps 2088 (116.0 per point)
+source values per changed frame,2304 sampled of 9216 (every second pixel of every second row),9216 into 2304 cells

@@ -1,0 +1,223 @@
+## Before (340d374): Physical projection over the traditional palette
+Changed-frame color sampling: 0.0120/0.0180/0.0190 ms median/p95/max (80 frames, 128×72)
+
+| Devices | Emitters | Sphere | Target FPS | Used cells | Bake ms | Mapping KiB | Spatial ms med/p95/max | Mix ms med/p95/max | Max allocs/frame |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | Off | 30 | 0 | 0.015 | 4.8 | 0.0005/0.0006/0.0006 | 0.0001/0.0002/0.0002 | 0 |
+| 4 | 0 | Off | 30 | 0 | 0.016 | 19.1 | 0.0017/0.0028/0.0066 | 0.0003/0.0004/0.0006 | 0 |
+| 20 | 0 | Off | 30 | 0 | 0.090 | 95.6 | 0.0082/0.0090/0.0146 | 0.0012/0.0013/0.0018 | 0 |
+| 50 | 0 | Off | 30 | 0 | 0.181 | 238.9 | 0.0205/0.0299/0.0376 | 0.0030/0.0046/0.0053 | 0 |
+| 1 | 1 | 16×8 | 15 | 0 | 0.010 | 8.1 | 0.0009/0.0010/0.0010 | 0.0002/0.0002/0.0049 | 0 |
+| 4 | 4 | 32×16 | 30 | 0 | 0.128 | 40.3 | 0.0065/0.0069/0.0119 | 0.0005/0.0006/0.0006 | 0 |
+| 4 | 4 | 64×32 | 30 | 0 | 0.120 | 40.3 | 0.0066/0.0070/0.0094 | 0.0006/0.0006/0.0006 | 0 |
+| 20 | 16 | 64×32 | 60 | 0 | 1.115 | 260.3 | 0.0314/0.0348/0.0433 | 0.0023/0.0025/0.0030 | 0 |
+| 50 | 32 | 128×64 | 60 | 0 | 5.383 | 775.2 | 0.0818/0.1030/0.1232 | 0.0062/0.0093/0.0099 | 0 |
+
+| Scene | Target FPS | Bake ms | Spatial ms | Mix ms |
+| --- | ---: | ---: | ---: | ---: |
+| 20 devices, Direct | 15 | 0.062 | 0.0070 | 0.0012 |
+| 20 devices, Virtual 64×32, 8 emitters | 15 | 0.716 | 0.0281 | 0.0011 |
+| 20 devices, Direct | 30 | 0.055 | 0.0071 | 0.0011 |
+| 20 devices, Virtual 64×32, 8 emitters | 30 | 0.705 | 0.0282 | 0.0011 |
+| 20 devices, Direct | 60 | 0.056 | 0.0070 | 0.0012 |
+| 20 devices, Virtual 64×32, 8 emitters | 60 | 0.710 | 0.0299 | 0.0012 |
+| 1 device, Vertical Light Bar | 30 | 0.007 | 0.0005 | 0.0001 |
+| 1 device, Horizontal Light Bar | 30 | 0.004 | 0.0005 | 0.0001 |
+| 1 device, Angled Light Bar | 30 | 0.003 | 0.0005 | 0.0001 |
+| 1 device, Rectangle Perimeter | 30 | 0.003 | 0.0005 | 0.0001 |
+| 1 device, Pixel Matrix | 30 | 0.004 | 0.0005 | 0.0001 |
+| 1 device, Single Point | 30 | 0.006 | 0.0005 | 0.0001 |
+
+Total allocations during the run: 31709 (12260 KiB requested)
+
+## After: Traditional Ambilight, Physical projection
+Changed-frame color sampling (traditional palette): 0.0115/0.0190/0.0249 ms median/p95/max (80 frames, 128×72)
+
+| Devices | Emitters | Sphere | Target FPS | Used cells | Bake ms | Mapping KiB | Spatial ms med/p95/max | Mix ms med/p95/max | Max allocs/frame |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | Off | 30 | 0 | 0.018 | 4.8 | 0.0005/0.0006/0.0006 | 0.0001/0.0001/0.0002 | 0 |
+| 4 | 0 | Off | 30 | 0 | 0.011 | 19.1 | 0.0017/0.0026/0.0032 | 0.0003/0.0004/0.0006 | 0 |
+| 20 | 0 | Off | 30 | 0 | 0.112 | 95.6 | 0.0083/0.0110/0.0130 | 0.0012/0.0014/0.0019 | 0 |
+| 50 | 0 | Off | 30 | 0 | 0.180 | 238.9 | 0.0209/0.0263/0.0311 | 0.0032/0.0042/0.0049 | 0 |
+| 1 | 1 | 16×8 | 15 | 0 | 0.011 | 8.1 | 0.0009/0.0010/0.0010 | 0.0002/0.0002/0.0002 | 0 |
+| 4 | 4 | 32×16 | 30 | 0 | 0.126 | 40.3 | 0.0064/0.0067/0.0124 | 0.0005/0.0006/0.0006 | 0 |
+| 4 | 4 | 64×32 | 30 | 0 | 0.121 | 40.3 | 0.0064/0.0068/0.0102 | 0.0005/0.0006/0.0009 | 0 |
+| 20 | 16 | 64×32 | 60 | 0 | 1.128 | 260.3 | 0.0303/0.0416/0.0449 | 0.0024/0.0027/0.0039 | 0 |
+| 50 | 32 | 128×64 | 60 | 0 | 5.331 | 775.2 | 0.0767/0.0828/0.0864 | 0.0061/0.0063/0.0065 | 0 |
+
+| Scene | Target FPS | Bake ms | Spatial ms | Mix ms |
+| --- | ---: | ---: | ---: | ---: |
+| 20 devices, Direct | 15 | 0.059 | 0.0076 | 0.0013 |
+| 20 devices, Virtual 64×32, 8 emitters | 15 | 0.707 | 0.0275 | 0.0012 |
+| 20 devices, Direct | 30 | 0.052 | 0.0071 | 0.0012 |
+| 20 devices, Virtual 64×32, 8 emitters | 30 | 0.701 | 0.0273 | 0.0011 |
+| 20 devices, Direct | 60 | 0.054 | 0.0071 | 0.0012 |
+| 20 devices, Virtual 64×32, 8 emitters | 60 | 0.738 | 0.0273 | 0.0011 |
+| 1 device, Vertical Light Bar | 30 | 0.004 | 0.0005 | 0.0001 |
+| 1 device, Horizontal Light Bar | 30 | 0.004 | 0.0005 | 0.0001 |
+| 1 device, Angled Light Bar | 30 | 0.003 | 0.0005 | 0.0001 |
+| 1 device, Rectangle Perimeter | 30 | 0.003 | 0.0005 | 0.0001 |
+| 1 device, Pixel Matrix | 30 | 0.004 | 0.0005 | 0.0001 |
+| 1 device, Single Point | 30 | 0.006 | 0.0005 | 0.0001 |
+
+Total allocations during the run: 31709 (12260 KiB requested)
+
+## After: Physical surface sampling, Physical projection
+Changed-frame color sampling (physical surface): 0.0189/0.0231/0.0610 ms median/p95/max (80 frames, 128×72)
+
+| Devices | Emitters | Sphere | Target FPS | Used cells | Bake ms | Mapping KiB | Spatial ms med/p95/max | Mix ms med/p95/max | Max allocs/frame |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | Off | 30 | 0 | 0.026 | 33.6 | 0.0028/0.0029/0.0030 | 0.0001/0.0001/0.0002 | 0 |
+| 4 | 0 | Off | 30 | 0 | 0.046 | 133.7 | 0.0083/0.0084/0.0143 | 0.0003/0.0003/0.0005 | 0 |
+| 20 | 0 | Off | 30 | 0 | 0.349 | 669.6 | 0.0376/0.0428/0.0451 | 0.0013/0.0014/0.0022 | 0 |
+| 50 | 0 | Off | 30 | 0 | 0.742 | 1673.7 | 0.0938/0.1059/0.1220 | 0.0036/0.0043/0.0058 | 0 |
+| 1 | 1 | 16×8 | 15 | 0 | 0.020 | 38.9 | 0.0032/0.0037/0.0050 | 0.0002/0.0003/0.0044 | 0 |
+| 4 | 4 | 32×16 | 30 | 0 | 0.165 | 233.5 | 0.0140/0.0156/0.0204 | 0.0006/0.0006/0.0013 | 0 |
+| 4 | 4 | 64×32 | 30 | 0 | 0.161 | 233.5 | 0.0140/0.0142/0.0228 | 0.0005/0.0006/0.0011 | 0 |
+| 20 | 16 | 64×32 | 60 | 0 | 1.283 | 960.9 | 0.0627/0.0944/0.1199 | 0.0025/0.0043/0.0058 | 0 |
+| 50 | 32 | 128×64 | 60 | 0 | 5.903 | 2444.8 | 0.1615/0.1719/0.1890 | 0.0064/0.0068/0.0097 | 0 |
+
+| Scene | Target FPS | Bake ms | Spatial ms | Mix ms |
+| --- | ---: | ---: | ---: | ---: |
+| 20 devices, Direct | 15 | 0.159 | 0.0318 | 0.0013 |
+| 20 devices, Virtual 64×32, 8 emitters | 15 | 0.965 | 0.0570 | 0.0013 |
+| 20 devices, Direct | 30 | 0.150 | 0.0319 | 0.0013 |
+| 20 devices, Virtual 64×32, 8 emitters | 30 | 1.299 | 0.0633 | 0.0015 |
+| 20 devices, Direct | 60 | 0.159 | 0.0321 | 0.0013 |
+| 20 devices, Virtual 64×32, 8 emitters | 60 | 0.862 | 0.0566 | 0.0014 |
+| 1 device, Vertical Light Bar | 30 | 0.011 | 0.0028 | 0.0001 |
+| 1 device, Horizontal Light Bar | 30 | 0.009 | 0.0027 | 0.0001 |
+| 1 device, Angled Light Bar | 30 | 0.007 | 0.0027 | 0.0001 |
+| 1 device, Rectangle Perimeter | 30 | 0.008 | 0.0027 | 0.0001 |
+| 1 device, Pixel Matrix | 30 | 0.009 | 0.0028 | 0.0001 |
+| 1 device, Single Point | 30 | 0.008 | 0.0026 | 0.0001 |
+
+Total allocations during the run: 53787 (27797 KiB requested)
+
+## Before (340d374): Physical projection, Color Vibrance and Shadow Depth 100 %
+Changed-frame color sampling: 0.0156/0.0247/0.0289 ms median/p95/max (80 frames, 128×72)
+
+| Devices | Emitters | Sphere | Target FPS | Used cells | Bake ms | Mapping KiB | Spatial ms med/p95/max | Mix ms med/p95/max | Max allocs/frame |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | Off | 30 | 0 | 0.017 | 4.8 | 0.0011/0.0012/0.0013 | 0.0001/0.0001/0.0001 | 0 |
+| 4 | 0 | Off | 30 | 0 | 0.016 | 19.1 | 0.0038/0.0053/0.0109 | 0.0003/0.0004/0.0007 | 0 |
+| 20 | 0 | Off | 30 | 0 | 0.088 | 95.6 | 0.0184/0.0199/0.0290 | 0.0012/0.0013/0.0018 | 0 |
+| 50 | 0 | Off | 30 | 0 | 0.189 | 238.9 | 0.0458/0.0616/0.0647 | 0.0030/0.0044/0.0050 | 0 |
+| 1 | 1 | 16×8 | 15 | 0 | 0.009 | 8.1 | 0.0016/0.0018/0.0018 | 0.0002/0.0002/0.0003 | 0 |
+| 4 | 4 | 32×16 | 30 | 0 | 0.125 | 40.3 | 0.0097/0.0135/0.0198 | 0.0006/0.0009/0.0015 | 0 |
+| 4 | 4 | 64×32 | 30 | 0 | 0.132 | 40.3 | 0.0097/0.0125/0.0142 | 0.0005/0.0009/0.0061 | 0 |
+| 20 | 16 | 64×32 | 60 | 0 | 1.184 | 260.3 | 0.0450/0.0602/0.0652 | 0.0023/0.0037/0.0043 | 0 |
+| 50 | 32 | 128×64 | 60 | 0 | 5.209 | 775.2 | 0.1159/0.1376/0.1661 | 0.0061/0.0096/0.0110 | 0 |
+
+| Scene | Target FPS | Bake ms | Spatial ms | Mix ms |
+| --- | ---: | ---: | ---: | ---: |
+| 20 devices, Direct | 15 | 0.059 | 0.0070 | 0.0011 |
+| 20 devices, Virtual 64×32, 8 emitters | 15 | 0.737 | 0.0284 | 0.0011 |
+| 20 devices, Direct | 30 | 0.053 | 0.0070 | 0.0011 |
+| 20 devices, Virtual 64×32, 8 emitters | 30 | 0.705 | 0.0282 | 0.0012 |
+| 20 devices, Direct | 60 | 0.055 | 0.0070 | 0.0011 |
+| 20 devices, Virtual 64×32, 8 emitters | 60 | 0.735 | 0.0281 | 0.0011 |
+| 1 device, Vertical Light Bar | 30 | 0.005 | 0.0005 | 0.0001 |
+| 1 device, Horizontal Light Bar | 30 | 0.004 | 0.0005 | 0.0001 |
+| 1 device, Angled Light Bar | 30 | 0.004 | 0.0005 | 0.0001 |
+| 1 device, Rectangle Perimeter | 30 | 0.003 | 0.0005 | 0.0001 |
+| 1 device, Pixel Matrix | 30 | 0.004 | 0.0007 | 0.0001 |
+| 1 device, Single Point | 30 | 0.006 | 0.0007 | 0.0001 |
+
+Total allocations during the run: 31798 (12260 KiB requested)
+
+## After: Physical surface sampling, Color Vibrance and Shadow Depth 100 %
+Changed-frame color sampling (physical surface): 0.0466/0.0526/0.2111 ms median/p95/max (80 frames, 128×72)
+
+| Devices | Emitters | Sphere | Target FPS | Used cells | Bake ms | Mapping KiB | Spatial ms med/p95/max | Mix ms med/p95/max | Max allocs/frame |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | Off | 30 | 0 | 0.022 | 33.6 | 0.0081/0.0086/0.0129 | 0.0001/0.0001/0.0002 | 0 |
+| 4 | 0 | Off | 30 | 0 | 0.039 | 133.7 | 0.0219/0.0225/0.0271 | 0.0003/0.0003/0.0008 | 0 |
+| 20 | 0 | Off | 30 | 0 | 0.296 | 669.6 | 0.0961/0.1019/0.1150 | 0.0014/0.0015/0.0020 | 0 |
+| 50 | 0 | Off | 30 | 0 | 0.700 | 1673.7 | 0.2361/0.3087/0.3422 | 0.0036/0.0053/0.0101 | 0 |
+| 1 | 1 | 16×8 | 15 | 0 | 0.020 | 38.9 | 0.0087/0.0091/0.0136 | 0.0002/0.0002/0.0003 | 0 |
+| 4 | 4 | 32×16 | 30 | 0 | 0.174 | 233.5 | 0.0298/0.0308/0.0349 | 0.0006/0.0007/0.0007 | 0 |
+| 4 | 4 | 64×32 | 30 | 0 | 0.166 | 233.5 | 0.0297/0.0304/0.0434 | 0.0006/0.0007/0.0007 | 0 |
+| 20 | 16 | 64×32 | 60 | 0 | 1.284 | 960.9 | 0.1258/0.1322/0.1901 | 0.0027/0.0029/0.0090 | 0 |
+| 50 | 32 | 128×64 | 60 | 0 | 5.397 | 2444.8 | 0.3059/0.3316/0.4461 | 0.0065/0.0072/0.0229 | 0 |
+
+| Scene | Target FPS | Bake ms | Spatial ms | Mix ms |
+| --- | ---: | ---: | ---: | ---: |
+| 20 devices, Direct | 15 | 0.162 | 0.0319 | 0.0013 |
+| 20 devices, Virtual 64×32, 8 emitters | 15 | 0.855 | 0.0568 | 0.0013 |
+| 20 devices, Direct | 30 | 0.154 | 0.0318 | 0.0013 |
+| 20 devices, Virtual 64×32, 8 emitters | 30 | 0.857 | 0.0574 | 0.0013 |
+| 20 devices, Direct | 60 | 0.152 | 0.0319 | 0.0012 |
+| 20 devices, Virtual 64×32, 8 emitters | 60 | 0.863 | 0.0567 | 0.0012 |
+| 1 device, Vertical Light Bar | 30 | 0.011 | 0.0028 | 0.0001 |
+| 1 device, Horizontal Light Bar | 30 | 0.008 | 0.0027 | 0.0001 |
+| 1 device, Angled Light Bar | 30 | 0.009 | 0.0026 | 0.0001 |
+| 1 device, Rectangle Perimeter | 30 | 0.009 | 0.0027 | 0.0001 |
+| 1 device, Pixel Matrix | 30 | 0.009 | 0.0027 | 0.0001 |
+| 1 device, Single Point | 30 | 0.008 | 0.0026 | 0.0001 |
+
+Total allocations during the run: 53904 (30387 KiB requested)
+
+## Before (340d374): reference models (cone / sphere)
+Changed-frame color sampling: 0.0120/0.0120/0.0456 ms median/p95/max (80 frames, 128×72)
+
+| Devices | Emitters | Sphere | Target FPS | Used cells | Bake ms | Mapping KiB | Spatial ms med/p95/max | Mix ms med/p95/max | Max allocs/frame |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | Off | 30 | 0 | 0.015 | 4.8 | 0.0005/0.0006/0.0006 | 0.0001/0.0001/0.0001 | 0 |
+| 4 | 0 | Off | 30 | 0 | 0.011 | 19.1 | 0.0017/0.0019/0.0019 | 0.0003/0.0003/0.0003 | 0 |
+| 20 | 0 | Off | 30 | 0 | 0.080 | 95.6 | 0.0082/0.0090/0.0176 | 0.0012/0.0016/0.0041 | 0 |
+| 50 | 0 | Off | 30 | 0 | 0.196 | 238.9 | 0.0205/0.0224/0.0252 | 0.0030/0.0031/0.0041 | 0 |
+| 1 | 1 | 16×8 | 15 | 8 | 0.021 | 10.7 | 0.0009/0.0010/0.0010 | 0.0002/0.0002/0.0002 | 0 |
+| 4 | 4 | 32×16 | 30 | 94 | 0.163 | 59.4 | 0.0068/0.0073/0.0193 | 0.0006/0.0006/0.0006 | 0 |
+| 4 | 4 | 64×32 | 30 | 160 | 0.164 | 67.5 | 0.0072/0.0077/0.0110 | 0.0005/0.0006/0.0010 | 0 |
+| 20 | 16 | 64×32 | 60 | 371 | 1.265 | 337.9 | 0.0332/0.0348/0.0389 | 0.0024/0.0025/0.0033 | 0 |
+| 50 | 32 | 128×64 | 60 | 906 | 5.467 | 966.2 | 0.0947/0.1418/0.1600 | 0.0065/0.0123/0.0143 | 0 |
+
+| Scene | Target FPS | Bake ms | Spatial ms | Mix ms |
+| --- | ---: | ---: | ---: | ---: |
+| 20 devices, Direct | 15 | 0.055 | 0.0071 | 0.0011 |
+| 20 devices, Virtual 64×32, 8 emitters | 15 | 0.865 | 0.0296 | 0.0012 |
+| 20 devices, Direct | 30 | 0.054 | 0.0072 | 0.0011 |
+| 20 devices, Virtual 64×32, 8 emitters | 30 | 0.858 | 0.0301 | 0.0012 |
+| 20 devices, Direct | 60 | 0.051 | 0.0072 | 0.0011 |
+| 20 devices, Virtual 64×32, 8 emitters | 60 | 0.851 | 0.0299 | 0.0012 |
+| 1 device, Vertical Light Bar | 30 | 0.004 | 0.0005 | 0.0001 |
+| 1 device, Horizontal Light Bar | 30 | 0.003 | 0.0005 | 0.0001 |
+| 1 device, Angled Light Bar | 30 | 0.002 | 0.0005 | 0.0001 |
+| 1 device, Rectangle Perimeter | 30 | 0.006 | 0.0005 | 0.0001 |
+| 1 device, Pixel Matrix | 30 | 0.003 | 0.0005 | 0.0001 |
+| 1 device, Single Point | 30 | 0.004 | 0.0005 | 0.0001 |
+
+Total allocations during the run: 41404 (13511 KiB requested)
+
+## After: reference models over the physical surface
+Changed-frame color sampling (physical surface): 0.0188/0.0245/0.0622 ms median/p95/max (80 frames, 128×72)
+
+| Devices | Emitters | Sphere | Target FPS | Used cells | Bake ms | Mapping KiB | Spatial ms med/p95/max | Mix ms med/p95/max | Max allocs/frame |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | Off | 30 | 0 | 0.014 | 4.8 | 0.0006/0.0008/0.0008 | 0.0001/0.0001/0.0002 | 0 |
+| 4 | 0 | Off | 30 | 0 | 0.011 | 19.1 | 0.0021/0.0023/0.0059 | 0.0003/0.0003/0.0003 | 0 |
+| 20 | 0 | Off | 30 | 0 | 0.088 | 95.6 | 0.0097/0.0130/0.0142 | 0.0012/0.0017/0.0020 | 0 |
+| 50 | 0 | Off | 30 | 0 | 0.180 | 238.9 | 0.0230/0.0288/0.0346 | 0.0030/0.0036/0.0103 | 0 |
+| 1 | 1 | 16×8 | 15 | 8 | 0.027 | 10.7 | 0.0009/0.0011/0.0013 | 0.0002/0.0002/0.0003 | 0 |
+| 4 | 4 | 32×16 | 30 | 94 | 0.175 | 59.4 | 0.0070/0.0076/0.0143 | 0.0005/0.0006/0.0010 | 0 |
+| 4 | 4 | 64×32 | 30 | 160 | 0.171 | 67.5 | 0.0073/0.0099/0.0143 | 0.0006/0.0008/0.0009 | 0 |
+| 20 | 16 | 64×32 | 60 | 371 | 1.372 | 337.9 | 0.0332/0.0369/0.0474 | 0.0024/0.0025/0.0035 | 0 |
+| 50 | 32 | 128×64 | 60 | 906 | 5.597 | 966.2 | 0.0906/0.1272/0.1432 | 0.0063/0.0098/0.0119 | 0 |
+
+| Scene | Target FPS | Bake ms | Spatial ms | Mix ms |
+| --- | ---: | ---: | ---: | ---: |
+| 20 devices, Direct | 15 | 0.060 | 0.0092 | 0.0012 |
+| 20 devices, Virtual 64×32, 8 emitters | 15 | 0.880 | 0.0307 | 0.0012 |
+| 20 devices, Direct | 30 | 0.059 | 0.0087 | 0.0012 |
+| 20 devices, Virtual 64×32, 8 emitters | 30 | 0.885 | 0.0299 | 0.0012 |
+| 20 devices, Direct | 60 | 0.051 | 0.0087 | 0.0012 |
+| 20 devices, Virtual 64×32, 8 emitters | 60 | 0.855 | 0.0302 | 0.0012 |
+| 1 device, Vertical Light Bar | 30 | 0.005 | 0.0005 | 0.0001 |
+| 1 device, Horizontal Light Bar | 30 | 0.003 | 0.0005 | 0.0001 |
+| 1 device, Angled Light Bar | 30 | 0.002 | 0.0005 | 0.0001 |
+| 1 device, Rectangle Perimeter | 30 | 0.003 | 0.0006 | 0.0001 |
+| 1 device, Pixel Matrix | 30 | 0.005 | 0.0007 | 0.0001 |
+| 1 device, Single Point | 30 | 0.004 | 0.0005 | 0.0001 |
+
+Total allocations during the run: 43618 (14577 KiB requested)

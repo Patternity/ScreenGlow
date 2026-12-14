@@ -1,0 +1,7 @@
+model,p,window_center_u,red_share,color
+Ambilight,-0.99,0.170,0.5000,#651E65
+Ambilight,-0.8,0.233,0.5000,#591E59
+Ambilight,-0.6,0.300,0.5000,#4B1E4B
+Physical,-0.99,0.170,0.5000,#3F1E3F
+Physical,-0.8,0.233,0.1937,#261E3F
+Physical,-0.6,0.300,0.0299,#1F1E40

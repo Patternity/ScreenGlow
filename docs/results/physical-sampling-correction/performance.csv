@@ -1,0 +1,6 @@
+measure,legacy,physical
+changed-frame analysis ms,0.0118,0.0199
+changed-frame analysis with accents ms,0.0158,0.0484
+Ambilight 18-point bar: bake ms 0.0031, taps 90 (5.0 per point)
+Physical 18-point bar: bake ms 0.0079, taps 2088 (116.0 per point)
+source values per changed frame,2304 sampled of 9216 (every second pixel of every second row),9216 into 2304 cells
