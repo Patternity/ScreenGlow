@@ -1,0 +1,262 @@
+== screenglow_update-d61c19412acf8261
+wineserver: using server-side synchronization.
+
+running 37 tests
+test check::tests::packaged_release_installs_through_the_github_provider ... ignored, needs a packaged release directory and its test public key
+test release::tests::no_update_downgrade_or_reinstall_is_offered ... ok
+test manifest::tests::a_valid_manifest_round_trips_and_selects_the_platform ... ok
+test release::tests::releases_without_a_signed_manifest_are_skipped ... ok
+test release::tests::stable_ignores_drafts_and_prereleases ... ok
+test disk::tests::reports_space_and_writability ... ok
+test schedule::tests::backoff_doubles_up_to_the_interval_and_respects_rate_limits ... ok
+test manifest::tests::unsafe_or_inconsistent_manifests_are_rejected ... ok
+test tests::hex_round_trips_and_rejects_garbage ... ok
+test signature::tests::only_trusted_keys_and_exact_bytes_verify ... ok
+test tests::sha256_matches_the_known_vector ... ok
+test archive::tests::extracts_exactly_the_listed_files ... ok
+test check::tests::a_new_stable_release_is_found_downloaded_and_staged ... ok
+test check::tests::platform_size_and_configuration_mismatches_are_rejected ... ok
+test check::tests::nothing_is_offered_when_up_to_date_or_only_prereleases_are_newer ... ok
+test check::tests::replayed_tampered_or_untrusted_manifests_are_rejected ... ok
+test check::tests::corrupt_interrupted_or_oversized_downloads_leave_nothing_behind ... ok
+test transaction::tests::an_interrupted_copy_leaves_no_new_files_behind ... FAILED
+test transaction::tests::a_failed_self_test_restores_the_previous_version ... FAILED
+test transaction::tests::an_interrupted_swap_is_reverted_at_the_next_start ... FAILED
+test transaction::tests::a_crashing_new_version_is_rolled_back_and_the_old_one_restarted ... FAILED
+test transaction::tests::a_rollback_restores_a_configuration_the_old_version_can_read ... FAILED
+test trust::tests::repositories_and_keys_are_validated ... ok
+test trust::tests::the_compiled_configuration_names_no_repository_yet ... ok
+test transaction::tests::a_successful_update_replaces_only_distribution_files_and_restarts ... FAILED
+test transaction::tests::an_interruption_at_any_swap_step_recovers_a_working_version ... FAILED
+test github::tests::lists_releases_with_conditional_requests ... ok
+test github::tests::downloads_are_bounded_and_limited_to_the_official_repository ... ok
+test archive::tests::malicious_and_inconsistent_archives_are_rejected ... ok
+test transaction::tests::an_unconfirmed_start_is_left_for_the_next_launch ... FAILED
+test transaction::tests::compatible_configuration_edits_survive_a_rollback ... ok
+test transaction::tests::install_on_quit_is_confirmed_or_reverted_at_the_next_start ... FAILED
+test transaction::tests::damaged_or_stale_transactions_never_block_a_start ... ok
+test github::tests::rate_limits_and_errors_are_reported ... ok
+test transaction::tests::preconditions_leave_everything_unchanged ... ok
+test archive::tests::a_decompression_bomb_stops_at_the_manifest_size ... ok
+test transaction::tests::the_updater_waits_for_the_running_instance_to_release_its_lock ... ok
+
+failures:
+
+---- transaction::tests::an_interrupted_copy_leaves_no_new_files_behind stdout ----
+
+thread 'transaction::tests::an_interrupted_copy_leaves_no_new_files_behind' (316) panicked at crates/screenglow-update/src/transaction/tests.rs:583:27:
+copied: Os { code: 5, kind: PermissionDenied, message: "Доступ запрещён." }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- transaction::tests::a_failed_self_test_restores_the_previous_version stdout ----
+
+thread 'transaction::tests::a_failed_self_test_restores_the_previous_version' (304) panicked at crates/screenglow-update/src/transaction/tests.rs:305:5:
+NotApplied { version: "0.2.0", reason: "cannot copy the new files: Доступ запрещён. (os error 5)" }
+
+---- transaction::tests::an_interrupted_swap_is_reverted_at_the_next_start stdout ----
+
+thread 'transaction::tests::an_interrupted_swap_is_reverted_at_the_next_start' (320) panicked at crates/screenglow-update/src/transaction/tests.rs:478:27:
+copied: Os { code: 5, kind: PermissionDenied, message: "Доступ запрещён." }
+
+---- transaction::tests::a_crashing_new_version_is_rolled_back_and_the_old_one_restarted stdout ----
+
+thread 'transaction::tests::a_crashing_new_version_is_rolled_back_and_the_old_one_restarted' (300) panicked at crates/screenglow-update/src/transaction/tests.rs:336:5:
+assertion failed: matches!(apply(&setup.transaction, &mut system),
+    Ok(Outcome::RolledBack { .. }))
+
+---- transaction::tests::a_rollback_restores_a_configuration_the_old_version_can_read stdout ----
+
+thread 'transaction::tests::a_rollback_restores_a_configuration_the_old_version_can_read' (308) panicked at crates/screenglow-update/src/transaction/tests.rs:353:5:
+assertion failed: matches!(apply(&setup.transaction, &mut system),
+    Ok(Outcome::RolledBack { .. }))
+
+---- transaction::tests::a_successful_update_replaces_only_distribution_files_and_restarts stdout ----
+
+thread 'transaction::tests::a_successful_update_replaces_only_distribution_files_and_restarts' (312) panicked at crates/screenglow-update/src/transaction/tests.rs:263:5:
+assertion `left == right` failed
+  left: NotApplied { version: "0.2.0", reason: "cannot copy the new files: Доступ запрещён. (os error 5)" }
+ right: Completed("0.2.0")
+
+---- transaction::tests::an_interruption_at_any_swap_step_recovers_a_working_version stdout ----
+
+thread 'transaction::tests::an_interruption_at_any_swap_step_recovers_a_working_version' (336) panicked at crates/screenglow-update/src/transaction/tests.rs:561:31:
+copied: Os { code: 5, kind: PermissionDenied, message: "Доступ запрещён." }
+
+---- transaction::tests::an_unconfirmed_start_is_left_for_the_next_launch stdout ----
+
+thread 'transaction::tests::an_unconfirmed_start_is_left_for_the_next_launch' (340) panicked at crates/screenglow-update/src/transaction/tests.rs:428:5:
+assertion `left == right` failed
+  left: NotApplied { version: "0.2.0", reason: "cannot copy the new files: Доступ запрещён. (os error 5)" }
+ right: AwaitingConfirmation("0.2.0")
+
+---- transaction::tests::install_on_quit_is_confirmed_or_reverted_at_the_next_start stdout ----
+
+thread 'transaction::tests::install_on_quit_is_confirmed_or_reverted_at_the_next_start' (352) panicked at crates/screenglow-update/src/transaction/tests.rs:447:5:
+assertion `left == right` failed
+  left: NotApplied { version: "0.2.0", reason: "cannot copy the new files: Доступ запрещён. (os error 5)" }
+ right: Installed("0.2.0")
+
+
+failures:
+    transaction::tests::a_crashing_new_version_is_rolled_back_and_the_old_one_restarted
+    transaction::tests::a_failed_self_test_restores_the_previous_version
+    transaction::tests::a_rollback_restores_a_configuration_the_old_version_can_read
+    transaction::tests::a_successful_update_replaces_only_distribution_files_and_restarts
+    transaction::tests::an_interrupted_copy_leaves_no_new_files_behind
+    transaction::tests::an_interrupted_swap_is_reverted_at_the_next_start
+    transaction::tests::an_interruption_at_any_swap_step_recovers_a_working_version
+    transaction::tests::an_unconfirmed_start_is_left_for_the_next_launch
+    transaction::tests::install_on_quit_is_confirmed_or_reverted_at_the_next_start
+
+test result: FAILED. 27 passed; 9 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.49s
+
+exit 101
+== screenglow_app-52408e89fd1b3ab6
+
+running 38 tests
+test alignment::tests::alignment_actions_change_only_what_they_name ... ok
+test alignment::tests::custom_layouts_align_by_their_point_center ... ok
+test app::tests::deleting_a_display_rebinds_the_capture_and_listener ... ok
+test alignment::tests::new_fixture_matches_the_display_span ... ok
+test app::tests::deleting_a_light_disables_only_its_explicit_routes ... ok
+test app::tests::point_validation_follows_the_reference ... ok
+test autostart::tests::enabling_and_disabling_change_only_screenglows_entry ... ok
+test autostart::tests::run_key_round_trip_in_a_disposable_profile ... ignored, changes the current user's Run key; run only in a disposable profile
+test autostart::tests::exec_arguments_round_trip_through_quoting_and_escaping ... ok
+test autostart::tests::run_key_commands_quote_the_gui_executable ... ok
+test bootstrap::tests::existing_plans_only_get_missing_aspects ... ok
+test bootstrap::tests::first_run_seeds_displays_lights_and_active_output ... ok
+test bootstrap::tests::imports_ble_as_inactive_without_losing_layout ... ok
+test cli::tests::parses_flags_and_values ... ok
+test elevation::tests::image_position_weights_rows_and_sections ... ok
+test events_ui::tests::existing_pixel_mask_is_shown_and_kept ... ok
+test events_ui::tests::new_events_start_with_the_recommended_highlight ... ok
+test events_ui::tests::rank_ranges_become_masks ... ok
+test events_ui::tests::saving_a_draft_stores_every_field ... ok
+test events_ui::tests::targets_round_trip_through_choices ... ok
+test autostart::tests::entries_disabled_by_the_desktop_are_reported_and_foreign_ones_kept ... ok
+test names::tests::shortening_respects_characters_not_bytes ... ok
+test names::tests::windows_identifiers_become_friendly_titles ... ok
+test room::tests::dragging_changes_plan_position_but_never_height ... ok
+test room::tests::moving_the_listener_preserves_its_height_heading_and_display ... ok
+test instance::tests::activation_without_a_running_instance_fails ... ok
+test room::tests::object_actions_are_clamped_to_the_plan ... ok
+test room::tests::rotation_handle_turns_toward_the_pointer ... ok
+test room::tests::viewport_width_changes_preserve_the_camera_center ... ok
+test tests::startup_lighting_follows_the_preference_unless_started_explicitly ... ok
+test tray::tests::icon_is_square_rgba_with_a_transparent_corner ... ok
+test tray::tests::labels_follow_the_state ... ok
+test autostart::tests::a_moved_executable_makes_the_registration_stale ... ok
+test instance::tests::a_second_claim_of_the_same_profile_finds_the_running_instance ... ok
+test updates::tests::internal_options_accept_only_the_profiles_transaction ... ok
+test logging::tests::rotation_bounds_the_total_size ... ok
+test instance::tests::a_second_launch_activates_the_running_window ... ok
+test room::tests::canvas_requests_an_inspector_only_on_double_click ... ok
+
+test result: ok. 37 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+exit 0
+== screenglow_core-4c0de2f678a02aec
+
+running 61 tests
+test audio::tests::pcm_levels_match_reference_formula ... ok
+test audio::tests::test_gain_preserves_color_and_black ... ok
+test audio::tests::test_onset_rises_smoothly_and_steady_audio_settles ... ok
+test audio::tests::test_short_peak_and_refractory_period ... ok
+test audio::tests::test_startup_on_steady_sound_has_no_flash ... ok
+test calibration::tests::bands_follow_the_documented_order ... ok
+test calibration::tests::marker_moves_and_stays_inside ... ok
+test color::tests::hex_round_trip ... ok
+test color::tests::hsv_matches_colorsys_examples ... ok
+test color::tests::resample_interpolates_between_ends ... ok
+test config::migration::tests::recognizes_only_configuration_backups ... ok
+test config::paths::tests::a_missing_home_is_an_error_unless_every_variable_is_set ... ok
+test config::migration::tests::nothing_happens_without_a_legacy_configuration ... ok
+test config::paths::tests::an_explicit_root_isolates_every_location ... ok
+test config::paths::tests::macos_layout_uses_library_folders ... ok
+test config::paths::tests::profile_keys_distinguish_configurations ... ok
+test config::paths::tests::windows_keeps_one_product_folder_below_local_app_data ... ok
+test config::tests::inspector_visibility_defaults_to_compact_and_round_trips ... ok
+test config::tests::validates_external_geometry_rates_and_colors ... ok
+test config::tests::version_two_display_binding_preserves_spatial_identity_and_geometry ... ok
+test engine::engine::window_tests::focus_ignores_transients_and_debounces_identity_changes ... ok
+test engine::runner::tests::notification_pressure_preserves_accepted_control_commands ... ok
+test enhance::tests::coherent_accents_gain_saturation_and_opposing_hues_do_not ... ok
+test enhance::tests::dark_sparse_regions_are_not_lifted ... ok
+test enhance::tests::neutral_regions_stay_neutral ... ok
+test enhance::tests::shadow_depth_preserves_ratios_black_and_white ... ok
+test enhance::tests::zero_controls_are_exact_identity ... ok
+test events::tests::test_connection_events_and_cooldown ... ok
+test events::tests::test_pulse_starts_and_ends_at_zero ... ok
+test game::tests::a_listener_facing_a_display_head_on_has_its_rotation ... ok
+test game::tests::arbiter_keeps_a_healthy_owner_and_promotes_in_authorization_order ... ok
+test config::tests::rejects_newer_format_and_keeps_the_file ... ok
+test game::tests::room_points_map_to_the_canonical_axes ... ok
+test game::tests::the_basis_is_right_handed_for_every_heading ... ok
+test geometry::tests::test_horizontal_zones_use_room_coordinates ... ok
+test geometry::tests::test_xyz_generators_and_hardware_resolution ... ok
+test masks::tests::parse_pixels_keeps_sorted_unique_decimal_entries ... ok
+test model::tests::audio_route_falls_back_to_star_then_all ... ok
+test config::tests::imports_python_file_without_modifying_it ... ok
+test model::tests::device_object_wins_over_legacy_address ... ok
+test game::tests::field_taps_match_the_sglp_reference_sampler ... ok
+test model::tests::keyword_fallbacks_follow_reference_semantics ... ok
+test numeric::tests::compensated_math_handles_large_and_subnormal_inputs ... ok
+test numeric::tests::hypot_matches_simple_cases ... ok
+test numeric::tests::python_modulo_and_rounding ... ok
+test projection::tests::test_directional_wrap_and_poles ... ok
+test projection::tests::tiny_negative_azimuth_wraps_within_the_row ... ok
+test protocol::tests::advertisement_classification ... ok
+test protocol::tests::test_segment_packet_addresses_18_points_in_order ... ok
+test protocol::tests::test_two_logical_zones_expand_to_native_point_count ... ok
+test routing::tests::routes_split_and_match_like_the_reference ... ok
+test sampling::tests::accent_pass_keeps_the_natural_colors_and_sample_membership ... ok
+test sampling::tests::black_borders_are_trimmed_but_dark_interiors_kept ... ok
+test scenario::tests::scenarios_change_engine_settings_but_not_the_room ... ok
+test config::tests::preserves_every_corrupt_document_and_uses_private_permissions ... ok
+test config::tests::migrates_version_1_and_keeps_the_original ... ok
+test config::migration::tests::an_interrupted_migration_is_completed_without_duplicates ... ok
+test state::tests::unreadable_or_newer_state_falls_back_to_defaults ... ok
+test state::tests::round_trips_lighting_and_power_intent ... ok
+test config::migration::tests::migration_is_idempotent_and_never_overwrites_the_canonical_file ... ok
+test config::migration::tests::copies_configuration_and_backups_and_keeps_the_legacy_directory ... ok
+
+test result: ok. 61 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+exit 0
+== screenglow_sglp-b5c7dacf427a1688
+
+running 3 tests
+test tests::new_games_follow_the_users_policy ... ok
+test credential::tests::the_credential_is_private_reused_and_rotated ... FAILED
+test credential::tests::a_legacy_token_is_adopted_once_and_left_in_place ... FAILED
+
+failures:
+
+---- credential::tests::the_credential_is_private_reused_and_rotated stdout ----
+
+thread 'credential::tests::the_credential_is_private_reused_and_rotated' (824) panicked at crates/screenglow-sglp/src/credential.rs:375:43:
+created: Custom { kind: PermissionDenied, error: "the pairing token could not be restricted to the current user; this file system or environment (for example Wine) does not apply Windows access control lists" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- credential::tests::a_legacy_token_is_adopted_once_and_left_in_place stdout ----
+
+thread 'credential::tests::a_legacy_token_is_adopted_once_and_left_in_place' (820) panicked at crates/screenglow-sglp/src/credential.rs:430:40:
+legacy token: Custom { kind: PermissionDenied, error: "the pairing token could not be restricted to the current user; this file system or environment (for example Wine) does not apply Windows access control lists" }
+
+
+failures:
+    credential::tests::a_legacy_token_is_adopted_once_and_left_in_place
+    credential::tests::the_credential_is_private_reused_and_rotated
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+exit 101
+== screenglow_app run_key opt-in (disposable Wine prefix)
+
+running 1 test
+test autostart::tests::run_key_round_trip_in_a_disposable_profile ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 0.00s
+
+exit 0

@@ -1,25 +1,57 @@
 # ScreenGlow development build manifest
 
-Source commit: `6130547` on branch `startup-and-storage`. Later commits change only tests and
-documentation. Previous build: `ed8ed12` (moved to `dist/development-ed8ed12/`).
-SGLP dependency: `ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c`.
-Profile: `release`. Rust and Cargo: 1.97.1. Declared MSRV: 1.95. Configuration schema: 3.
-Application state schema: 1.
+| Field | Value |
+| --- | --- |
+| Version | 0.1.0 (development) |
+| Source commit | `3daa290a31f7849f82470427e4c61812ff71c88a` on branch `update-system` (later commits change only documentation) |
+| SGLP dependency | `ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c` |
+| Toolchain | rustc 1.97.1 (8bab26f4f 2026-07-14); cargo 1.97.1 (c980f4866 2026-06-30); MSRV 1.95 |
+| Profile | `release` (stripped) |
+| Targets | `x86_64-unknown-linux-gnu` (native), `x86_64-pc-windows-msvc` (cargo-xwin 0.24.2, Clang/LLD 18) |
+| Configuration format | 3; application state schema 1; release manifest schema 1 |
+| Packaging | `tools/package-release.sh 0.1.0 release/notes/0.1.0.md`; source date 2026-12-14T13:55:48Z |
+| Signature | test key `cb5ef7bca41a8bc9` only (verification check); **not** a trust anchor and not shipped |
 
-These are installer-free builds. Unpack them anywhere and run them; settings live in the per-user
-locations described in [INSTALLATION_FREE_USAGE.md](INSTALLATION_FREE_USAGE.md).
+These are installer-free builds: unpack them anywhere ([INSTALLATION_FREE_USAGE.md](INSTALLATION_FREE_USAGE.md)).
+The previous build (`4cda97d`) moved to `dist/development-4cda97d/`.
 
-| Artifact | Target | SHA-256 |
+## Release archives
+
+| Artifact | Bytes | SHA-256 |
 | --- | --- | --- |
-| `dist/linux-x86_64/screenglow` | x86_64-unknown-linux-gnu | `f552cca585c0d1a4a9f0f3b0d838b93df788ef3a4d459b94872f69a59fdf4506` |
-| `dist/linux-x86_64/screenglow-cli` | x86_64-unknown-linux-gnu | `9786e8303445827917d41bc30f03ecf6d0f1087137cebbabaa37d5c74ff220c9` |
-| `dist/windows-x86_64/screenglow.exe` | x86_64-pc-windows-msvc, GUI subsystem (2) | `3640dbc25fc67264732a09a1ff5a21d7fba14ab53a9769d0670c520f2b23334a` |
-| `dist/windows-x86_64/screenglow-cli.exe` | x86_64-pc-windows-msvc, console subsystem (3) | `8d86ef3bc823dced4aa0d1344656780875607c2f74bbea5f6e1da80823861353` |
-| `dist/windows-x86_64.zip` | MSVC development package (folder `ScreenGlow/`) | `ce0af06458b0194a20cd15fc64adce78256af72ec9e8c4fe3e9178e695d82a27` |
+| `dist/ScreenGlow-0.1.0-linux-x86_64.zip` | 18287174 | `fc3842a9bc97f69ea48ffea591373b83d87de9ec824b02353ebd42a86a864c9a` |
+| `dist/ScreenGlow-0.1.0-windows-x86_64.zip` | 13148386 | `3b797ccf76c018a4745ebf663db1c9d1ee5cf928546e3d59374c9b4b711bdb86` |
+| `dist/ScreenGlow-0.1.0-manifest.json` | 3633 | `8dc5ac18027f775ee67e2fbe13c6a24fa67f76ad8277f79a8cdf59f3f63d9785` |
 
-Each `dist/*/` folder carries a `README.txt` and `SHA256SUMS`.
+The Windows archive was also copied to `/home/lexx/common/ScreenGlow-windows-x86_64.zip` and verified
+against its `.sha256`.
 
-The Windows ZIP was copied to `/home/lexx/common/ScreenGlow-windows-x86_64.zip` and verified against its
-`.sha256`. Prior artifacts remain in dated or commit-labeled `dist/` directories. See
-[STARTUP_AND_STORAGE_REPORT.md](STARTUP_AND_STORAGE_REPORT.md) for the validation scope. Proton runs are
-software checks, not native Windows acceptance. These are development builds.
+## Unpacked distributions
+
+| File | SHA-256 |
+| --- | --- |
+| `dist/linux-x86_64/screenglow` | `b45dccc4602fe2762c14cdee03a61f99840bbbda29b1e84c8138dbd48ae9a2fd` |
+| `dist/linux-x86_64/screenglow-cli` | `f8f1c6d770ec8d1eca8b2de7983301283c6d0ebd21b5de3282b4ef352fd39b6e` |
+| `dist/linux-x86_64/BUILD_INFO.txt` | `e1e1d4b03ae5be354cf4e6d258f92bb671aa736c01eebdc08543742f413a88ce` |
+| `dist/linux-x86_64/THIRD_PARTY_NOTICES.txt` | `65b06114cbdc6e3fb4255072c8f76acfb998f3ce40ee591a717ad34f3649dc4e` |
+| `dist/linux-x86_64/README.txt` | `0d744c14d9540988a927e834219dde7f181f28db8cf42a598b5c308c7c5b1d79` |
+| `dist/windows-x86_64/screenglow.exe` (GUI subsystem 2) | `4b08af492a2b4278e6f6d4ec0c10d072d8b7587d31e1082dcea4d07acf4e466e` |
+| `dist/windows-x86_64/screenglow-cli.exe` (console subsystem 3) | `ab706c888beecf41f27a0a3e4d46a9b63c4a3837497f356f41717974603eaadd` |
+| `dist/windows-x86_64/BUILD_INFO.txt` | `25e79c426dec87dc6da24b68eff206de00596d9a05edf69ab71db04151ecadc5` |
+| `dist/windows-x86_64/THIRD_PARTY_NOTICES.txt` | `0fe2bb0c31f4bd6489c99b175291d0ac1473e6416520aa3f720ec129f46a7778` |
+| `dist/windows-x86_64/README.txt` | `2e334a135bb3d23e1baa7f979cc03c905aec0e49e00bcdc9e2f71596ca47986d` |
+| `LICENSE.txt` (both) | `520cce5eda3cb1ae01a85d955d686d6674455c69c8bd7d193421fb2b6e3d5852` |
+
+Each folder carries `SHA256SUMS`.
+
+## Verification status
+
+| Check | Result |
+| --- | --- |
+| Archive and per-file SHA-256 against the manifest, independent Python check | pass ([inspection](docs/results/update-system/release-inspection.txt)) |
+| Manifest signature (test key), wrong key, changed manifest byte, changed archive byte | valid; rejected; rejected; rejected ([packaging](docs/results/update-system/packaging.txt)) |
+| Reproducible packaging of the same commit and executables | byte-identical archives and manifest |
+| Client pipeline over HTTP against the packaged release (Linux and Proton) | pass |
+| Windows release updater under Wine: success, and rollback on a broken CLI | pass ([Proton](docs/results/update-system/windows-proton.txt)); **not** native acceptance |
+| fmt, strict Clippy (Linux, Windows target), 269 tests, 53 reference vectors | pass ([log](docs/results/update-system/final-verification.txt)) |
+| Native Windows, real GitHub release | pending ([checklist](UPDATE_ACCEPTANCE_CHECKLIST.md)) |

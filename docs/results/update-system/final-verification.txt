@@ -1,0 +1,57 @@
+# Final verification at 3daa290 (rustc 1.97.1 (8bab26f4f 2026-07-14))
+## cargo fmt --check
+ok
+## strict Clippy, Linux (workspace, all targets, all features)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.66s
+## strict Clippy, x86_64-pc-windows-msvc
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 16.44s
+## cargo test --locked --workspace
+     Running unittests src/lib.rs (target/debug/deps/screenglow_app-31c9740c74fffa51)
+test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running unittests src/main.rs (target/debug/deps/screenglow-fb5a68fe559ed1d3)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/cli_main.rs (target/debug/deps/screenglow_cli-bc2d7878a5bd96e6)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/relocation.rs (target/debug/deps/relocation-ed6f82134d2e9ed5)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.46s
+     Running tests/updater.rs (target/debug/deps/updater-8ba1fbf2e9a42fdb)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 64.61s
+     Running unittests src/lib.rs (target/debug/deps/screenglow_core-22c4be8d52dbf4be)
+test result: ok. 67 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/engine.rs (target/debug/deps/engine-68ebc294375b113c)
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+     Running tests/glow_events.rs (target/debug/deps/glow_events-f1fe449e6bfe20c5)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/parity.rs (target/debug/deps/parity-62741a6c30d6e0e0)
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/physical_projection.rs (target/debug/deps/physical_projection-b93279f05c1a0b6f)
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/reference_tests.rs (target/debug/deps/reference_tests-e00eed586874e3a4)
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/sglp_engine_matrix.rs (target/debug/deps/sglp_engine_matrix-cfa65c4d0d7b6333)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.77s
+     Running tests/sglp_vectors.rs (target/debug/deps/sglp_vectors-378552bd5f205f96)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs (target/debug/deps/screenglow_devices-72a217b43123a5c1)
+test result: ok. 4 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/scheduler.rs (target/debug/deps/scheduler-208a46ca02a30c85)
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.22s
+     Running unittests src/lib.rs (target/debug/deps/screenglow_platform-2d382d334375df4f)
+test result: ok. 6 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs (target/debug/deps/screenglow_sglp-94ad9b55f089c7fb)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/loopback.rs (target/debug/deps/loopback-1730fca91a443758)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.65s
+     Running tests/policy_loopback.rs (target/debug/deps/policy_loopback-d207324f09d9a697)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+     Running unittests src/lib.rs (target/debug/deps/screenglow_update-0123ceb67aad61f0)
+test result: ok. 36 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.42s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+## tools/check-reference-vectors.sh
+53 deterministic cases
+Rust fixture matches the reference (3764efcb15a5027d64dd9e91bff8b8e080ebaf0cbbfe06745a01033ce2a9212a)

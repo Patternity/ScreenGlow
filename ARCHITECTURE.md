@@ -103,6 +103,40 @@ See [STARTUP_AND_STORAGE_REPORT.md](STARTUP_AND_STORAGE_REPORT.md) and
   only). A login launch uses `with_active(false)`, starts minimized while waiting for a late
   tray host (`ksni` `assume_sni_available`) and then hides to the tray.
 
+## Stage 2026-12-14: software updates
+
+See [UPDATE_PROTOCOL.md](UPDATE_PROTOCOL.md), [RELEASE_PROCESS.md](RELEASE_PROCESS.md) and
+[UPDATE_SYSTEM_REPORT.md](UPDATE_SYSTEM_REPORT.md).
+
+- `screenglow-update` is a library with no core dependency. It contains:
+  - `manifest`: schema 1 with strict validation;
+  - `signature`: Ed25519 through `ring`, with key IDs;
+  - `trust`: `release-trust.json`, compiled in; currently no repository or key (fail closed);
+  - `release`: channels, SemVer, no downgrade;
+  - `github`: a `Provider` trait and the GitHub Releases provider (`ureq` with rustls and webpki roots,
+    ETag cache, rate limits, official download URLs only);
+  - `check`: find, download and stage;
+  - `archive`: strict ZIP extraction and packaging;
+  - `disk`: free space and writability;
+  - `schedule`: backoff;
+  - `transaction`: the updater, with a `System` trait so tests can inject faults.
+  The `release-tool` feature adds `screenglow-release` (keygen, public-key, package, manifest,
+  inspect, sign, verify).
+- `screenglow-app::updates`:
+  - the `UpdateService` worker thread (never on the GUI thread; checks 20 s after start and every
+    12 h, with backoff);
+  - `prepare` writes the transaction and copies the running executable (`/proc/self/exe` on Linux) to
+    `state/updates/updater/`;
+  - `PendingUpdate::launch` runs after `Driver::close` in the exit cleanup, so lamps are released before
+    the updater waits for the instance lock;
+  - `recover` (at start) and the internal `--apply-update`, `--update-confirm` and `--update-self-test`
+    options. `run_main` dispatches them before the single-instance claim.
+- `ConfigPaths::updates()` is `state/updates`; `update_cache()` is `cache/releases.json`.
+- `Settings::updates` holds `UpdateSettings { auto_check: true, auto_install: false, channel: Stable }`.
+  The configuration format is unchanged.
+- The GUI and headless restarts confirm a transaction. A launch while `updater.lock` is held waits 10 s
+  and then exits.
+
 ## Workspace
 
 ```text

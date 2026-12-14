@@ -1,0 +1,18 @@
+# tools/package-release.sh 0.1.0 (isolated TEST key cb5ef7bca41a8bc9, not a trust anchor)
+266 packages, 181 distinct license texts -> /home/lexx/.cache/claude-code/tmp/claude-1000/s/005260325450/scratchpad/release-0.1.0/stage/linux-x86_64/THIRD_PARTY_NOTICES.txt
+fc3842a9bc97f69ea48ffea591373b83d87de9ec824b02353ebd42a86a864c9a  /home/lexx/.cache/claude-code/tmp/claude-1000/s/005260325450/scratchpad/release-0.1.0/ScreenGlow-0.1.0-linux-x86_64.zip
+208 packages, 150 distinct license texts -> /home/lexx/.cache/claude-code/tmp/claude-1000/s/005260325450/scratchpad/release-0.1.0/stage/windows-x86_64/THIRD_PARTY_NOTICES.txt
+3b797ccf76c018a4745ebf663db1c9d1ee5cf928546e3d59374c9b4b711bdb86  /home/lexx/.cache/claude-code/tmp/claude-1000/s/005260325450/scratchpad/release-0.1.0/ScreenGlow-0.1.0-windows-x86_64.zip
+ScreenGlow 0.1.0: signature by cb5ef7bca41a8bc9 is valid
+ScreenGlow-0.1.0-linux-x86_64.zip: archive and 6 files match; license, notices and provenance present
+ScreenGlow-0.1.0-windows-x86_64.zip: archive and 6 files match; license, notices and provenance present
+warning: the signing key is not in release-trust.json; applications will reject this release
+
+# SHA256SUMS
+fc3842a9bc97f69ea48ffea591373b83d87de9ec824b02353ebd42a86a864c9a  ScreenGlow-0.1.0-linux-x86_64.zip
+3b797ccf76c018a4745ebf663db1c9d1ee5cf928546e3d59374c9b4b711bdb86  ScreenGlow-0.1.0-windows-x86_64.zip
+8dc5ac18027f775ee67e2fbe13c6a24fa67f76ad8277f79a8cdf59f3f63d9785  ScreenGlow-0.1.0-manifest.json
+7aa13266b2f5c6edface676e2dbd0242fb6481c499fc631cc7c5f895ec481fab  ScreenGlow-0.1.0-manifest.json.sig
+
+# Reproducibility: a second packaging run of the same commit and executables produced byte-identical archives and manifest (checked with cmp at 54121bc).
+# Tampering (screenglow-release verify): wrong key -> untrusted key; one changed manifest byte -> invalid signature; one changed archive byte -> 'does not match the manifest'.

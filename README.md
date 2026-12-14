@@ -2,6 +2,12 @@
 
 See [Windows handoff](WINDOWS_HANDOFF.md) and [Windows port report](WINDOWS_PORT_REPORT.md) for the MSVC build, Proton checks and pending native validation.
 
+**Stage 2026-12-14 (updates):** **Settings → Software Updates** checks signed GitHub releases,
+downloads and verifies them (Ed25519 manifest, per-file SHA-256) and installs them transactionally
+with rollback through a small external updater. No official channel is configured yet, so this build
+refuses updates (fail closed). See [UPDATE_SYSTEM_REPORT.md](UPDATE_SYSTEM_REPORT.md),
+[UPDATE_PROTOCOL.md](UPDATE_PROTOCOL.md) and [RELEASE_PROCESS.md](RELEASE_PROCESS.md).
+
 **Stage 2026-12-14:** installer-free distribution. Per-user XDG and Known Folder storage
 replaces `screenglow-rs` (copied once, never deleted), the SGLP token moves to a private
 credential folder, and **Settings** gains **Startup & Behavior** (login autostart, start
@@ -47,6 +53,18 @@ build or run this one.
 
 See [Linux hardware verification](HARDWARE_VERIFICATION.md) for measurements and pending optical checks.
 
+## Software Updates
+
+**Settings → Software Updates** shows the installed and latest versions, release notes and download
+progress. It also lets you check now, switch automatic checks (on by default) and automatic
+installation (off by default), and choose the release channel (Stable or Prerelease).
+
+**Update & Restart** saves everything, releases the lights, replaces only the distribution's own files
+and restarts ScreenGlow as it was. A failed start rolls back to the previous version. Automatic
+installation happens only when you quit, and never restarts the program. Only public release
+information is requested; there is no telemetry or account. Release engineering is in
+[RELEASE_PROCESS.md](RELEASE_PROCESS.md).
+
 ## Game Integration
 
 Open **Settings → Game Integration** to enable the experimental SGLP v1 listener. Choose **Screen Capture**, **Native Game Lighting**, or **Automatic**, and set the **Listener Anchor** on the room plan. Automatic retains a fresh native producer and returns to the configured base when its field expires or it disconnects. Game events have separate permissions.
@@ -83,7 +101,7 @@ GUI-subsystem program (no console window) and `screenglow-cli.exe` a console pro
 terminals, headless runs and exit codes. Logs go to stderr and to a rotating file
 (`$XDG_STATE_HOME/screenglow/logs/screenglow.log`, or `%LOCALAPPDATA%\ScreenGlow\logs`
 on Windows; 2 MiB, two old files kept). Prebuilt binaries: `dist/linux-x86_64/` and
-`dist/windows-x86_64.zip` with SHA-256 files. They need no installation: unpack them anywhere
+`dist/ScreenGlow-<version>-*.zip` with SHA-256 files. They need no installation: unpack them anywhere
 and run them (see [installer-free use](INSTALLATION_FREE_USAGE.md)).
 
 | Option | Meaning |

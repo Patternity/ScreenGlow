@@ -53,6 +53,10 @@ rustup target add x86_64-pc-windows-msvc
 tools/build-windows.sh
 cargo xwin test --locked --workspace --release --target x86_64-pc-windows-msvc --no-run
 ```
+`ring` (TLS and release signatures) compiles C with the cross Clang, which needs Clang's builtin headers
+(`stdalign.h`). Without root, unpack `libclang-common-18-dev` into the toolchain:
+`apt download libclang-common-18-dev && dpkg-deb -x libclang-common-18-dev*.deb ~/.local/share/screenglow-cross`.
+
 
 The Windows SDK and CRT are build inputs in the user cache. They are excluded from the source and archive. Use the normal Linux Cargo commands for Linux releases.
 

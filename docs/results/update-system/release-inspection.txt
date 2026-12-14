@@ -1,0 +1,24 @@
+# Independent inspection of the packaged release (Python zipfile/hashlib, no ScreenGlow code)
+manifest: ScreenGlow 0.1.0 prerelease False config_format 3
+commit 3daa290a31f7849f82470427e4c61812ff71c88a (expected 3daa290a31f7849f82470427e4c61812ff71c88a) OK
+sglp ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c | toolchain rustc 1.97.1 (8bab26f4f 2026-07-14)
+
+ScreenGlow-0.1.0-linux-x86_64.zip (x86_64-unknown-linux-gnu): 18287174 bytes, sha256 fc3842a9bc97f69ea48ffea591373b83d87de9ec824b02353ebd42a86a864c9a OK
+  screenglow                  22520216 b45dccc4602fe2762c14cdee03a61f99840bbbda29b1e84c8138dbd48ae9a2fd mode 0o755 OK
+  screenglow-cli              22520216 f8f1c6d770ec8d1eca8b2de7983301283c6d0ebd21b5de3282b4ef352fd39b6e mode 0o755 OK
+  README.txt                      1142 0d744c14d9540988a927e834219dde7f181f28db8cf42a598b5c308c7c5b1d79 mode 0o644 OK
+  LICENSE.txt                     1084 520cce5eda3cb1ae01a85d955d686d6674455c69c8bd7d193421fb2b6e3d5852 mode 0o644 OK
+  THIRD_PARTY_NOTICES.txt       594904 65b06114cbdc6e3fb4255072c8f76acfb998f3ce40ee591a717ad34f3649dc4e mode 0o644 OK
+  BUILD_INFO.txt                   315 e1e1d4b03ae5be354cf4e6d258f92bb671aa736c01eebdc08543742f413a88ce mode 0o644 OK
+  BUILD_INFO: ScreenGlow 0.1.0 | Source commit: 3daa290a31f7849f82470427e4c61812ff71c88a | SGLP dependency revision: ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c | Target: x86_64-unknown-linux-gnu | Toolchain: rustc 1.97.1 (8bab26f4f 2026-07-14); cargo 1.97.1 (c980f4866 2026-06-30) | Configuration format: 3 | Source date: 2026-12-14T13:55:48Z
+
+ScreenGlow-0.1.0-windows-x86_64.zip (x86_64-pc-windows-msvc): 13148386 bytes, sha256 3b797ccf76c018a4745ebf663db1c9d1ee5cf928546e3d59374c9b4b711bdb86 OK
+  screenglow.exe              15361536 4b08af492a2b4278e6f6d4ec0c10d072d8b7587d31e1082dcea4d07acf4e466e mode 0o755 PE subsystem 2 OK
+  screenglow-cli.exe          15361536 ab706c888beecf41f27a0a3e4d46a9b63c4a3837497f356f41717974603eaadd mode 0o755 PE subsystem 3 OK
+  README.txt                      1176 2e334a135bb3d23e1baa7f979cc03c905aec0e49e00bcdc9e2f71596ca47986d mode 0o644 OK
+  LICENSE.txt                     1084 520cce5eda3cb1ae01a85d955d686d6674455c69c8bd7d193421fb2b6e3d5852 mode 0o644 OK
+  THIRD_PARTY_NOTICES.txt       516061 0fe2bb0c31f4bd6489c99b175291d0ac1473e6416520aa3f720ec129f46a7778 mode 0o644 OK
+  BUILD_INFO.txt                   313 25e79c426dec87dc6da24b68eff206de00596d9a05edf69ab71db04151ecadc5 mode 0o644 OK
+  BUILD_INFO: ScreenGlow 0.1.0 | Source commit: 3daa290a31f7849f82470427e4c61812ff71c88a | SGLP dependency revision: ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c | Target: x86_64-pc-windows-msvc | Toolchain: rustc 1.97.1 (8bab26f4f 2026-07-14); cargo 1.97.1 (c980f4866 2026-06-30) | Configuration format: 3 | Source date: 2026-12-14T13:55:48Z
+
+All archives, files, licenses, notices and provenance match the manifest.
