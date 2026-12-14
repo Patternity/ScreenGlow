@@ -335,8 +335,8 @@ of a tap per cell.
 
 | Artifact | SHA-256 |
 | --- | --- |
-| `dist/physical-sampling/ScreenGlow-0.1.0-linux-x86_64.zip` | see [BUILD_MANIFEST.md](../../BUILD_MANIFEST.md) |
-| `dist/physical-sampling/ScreenGlow-0.1.0-windows-x86_64.zip` | see [BUILD_MANIFEST.md](../../BUILD_MANIFEST.md) |
+| `dist/physical-sampling/ScreenGlow-0.1.0-linux-x86_64.zip` | see [BUILD_MANIFEST.md](DEVELOPMENT_BUILD_MANIFEST.md) |
+| `dist/physical-sampling/ScreenGlow-0.1.0-windows-x86_64.zip` | see [BUILD_MANIFEST.md](DEVELOPMENT_BUILD_MANIFEST.md) |
 | `dist/physical-sampling-linux-x86_64/`, `dist/physical-sampling-windows-x86_64/` | unpacked, with `SHA256SUMS` |
 
 The builds were made from commit `a8723e7` with `tools/package-release.sh --prerelease`, unsigned.

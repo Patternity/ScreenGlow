@@ -22,3 +22,10 @@ this folder, and optionally delete %LOCALAPPDATA%\ScreenGlow.
 
 See LICENSE.txt and THIRD_PARTY_NOTICES.txt; BUILD_INFO.txt names the source
 commit and toolchain.
+
+License: GNU General Public License version 3 only (LICENSE.txt). The
+complete corresponding source is the v@VERSION@ tag of
+https://github.com/Patternity/ScreenGlow with the dependencies pinned in its
+Cargo.lock (crates.io and https://github.com/Patternity/sglp). Official
+releases are published only at
+https://github.com/Patternity/ScreenGlow/releases

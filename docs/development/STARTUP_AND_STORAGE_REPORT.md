@@ -179,6 +179,6 @@ Nothing was pushed. The branch is not merged into `main`.
 ## Builds
 
 Built from `6130547` (application sources identical to the documentation commit) with Rust 1.97.1. Paths
-and SHA-256 hashes are in [BUILD_MANIFEST.md](../../BUILD_MANIFEST.md). The previous `dist/linux-x86_64`,
+and SHA-256 hashes are in [BUILD_MANIFEST.md](DEVELOPMENT_BUILD_MANIFEST.md). The previous `dist/linux-x86_64`,
 `dist/windows-x86_64` and ZIP were moved to `dist/development-ed8ed12/`. The Windows ZIP was also copied to
 `~/common/ScreenGlow-windows-x86_64.zip`.

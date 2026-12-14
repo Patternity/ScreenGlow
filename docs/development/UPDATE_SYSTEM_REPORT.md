@@ -3,7 +3,7 @@
 Branch `update-system`; application code at `3daa290`. Nothing has been pushed, merged into `main`
 or published. Specifications: [UPDATE_PROTOCOL.md](../../UPDATE_PROTOCOL.md). Procedures and key management:
 [RELEASE_PROCESS.md](../../RELEASE_PROCESS.md). Native checks: [UPDATE_ACCEPTANCE_CHECKLIST.md](UPDATE_ACCEPTANCE_CHECKLIST.md).
-Builds: [BUILD_MANIFEST.md](../../BUILD_MANIFEST.md).
+Builds: [BUILD_MANIFEST.md](DEVELOPMENT_BUILD_MANIFEST.md).
 
 ## Implemented
 

@@ -1,8 +1,8 @@
 #!/bin/sh
 # Re-validates the golden vectors against the Python reference without modifying it.
-# Usage: tools/check-reference-vectors.sh [/path/to/python/ScreenGlow]
+# Usage: tools/check-reference-vectors.sh /path/to/python/ScreenGlow
 set -eu
-reference=${1:-/home/lexx/workspace/tests/ScreenGlow}
+reference=${1:?usage: tools/check-reference-vectors.sh /path/to/python/ScreenGlow}
 here=$(cd "$(dirname "$0")/.." && pwd)
 export PYTHONDONTWRITEBYTECODE=1
 "$reference/.venv/bin/python" "$reference/porting/generate.py" --check

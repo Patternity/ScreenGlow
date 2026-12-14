@@ -12,6 +12,6 @@ Current user and contributor documentation:
 - [Architecture](../../ARCHITECTURE.md)
 - [Installer-free use and storage locations](../../INSTALLATION_FREE_USAGE.md)
 - [Update protocol](../../UPDATE_PROTOCOL.md) and [release process](../../RELEASE_PROCESS.md)
-- [Changelog](../../CHANGELOG.md)
+- [Changelog](../../CHANGELOG.md) and [build manifest](../../BUILD_MANIFEST.md)
 
 Measurements and raw logs referenced by these reports are in [docs/results](../results/).
