@@ -31,7 +31,7 @@ use crate::model::{
 };
 use crate::numeric::channel_u8;
 use crate::routing::{Route, Target};
-use crate::sampling::{AccentStats, LightingData, Sampler};
+use crate::sampling::{AccentStats, LightingData, SampleLayout, Sampler};
 use crate::spatial::{NativeInput, PaletteInput, PlanKey, PlanSource, RenderInput, SpatialCache};
 
 /// Seconds between link-status and follow-cursor checks.
@@ -378,6 +378,9 @@ pub struct EngineView {
     /// The current screen palette (whole frame, then bands; L/C/R/ambient each) while the
     /// preview is visible; empty otherwise.
     pub palette: Arc<[Rgb8]>,
+    /// How the sampler grouped the latest analyzed screen image (dark-border trim and
+    /// bands) while the window is visible; `None` without a screen image.
+    pub sampling: Option<SampleLayout>,
     /// Game integration state.
     pub game: GameView,
 }
@@ -501,6 +504,10 @@ impl ScreenSource {
             vibrance,
         })
     }
+
+    fn layout(&self) -> Option<SampleLayout> {
+        self.data.as_ref().map(|_| self.sampler.layout())
+    }
 }
 
 /// A synthetic display image for calibration, sampled like a capture.
@@ -582,6 +589,10 @@ impl CalibrationSource {
             accents: (vibrance > 0.0 && self.accents_ready).then_some(&self.accents),
             vibrance,
         })
+    }
+
+    fn layout(&self) -> Option<SampleLayout> {
+        self.data.as_ref().map(|_| self.sampler.layout())
     }
 }
 
@@ -1270,6 +1281,14 @@ impl Engine {
         match &self.calibration {
             Some(calibration) => calibration.palette(vibrance),
             None => self.source.as_ref().and_then(|source| source.palette(vibrance)),
+        }
+    }
+
+    /// The sampler grouping of the image behind [`Self::screen_palette`].
+    fn screen_layout(&self) -> Option<SampleLayout> {
+        match &self.calibration {
+            Some(calibration) => calibration.layout(),
+            None => self.source.as_ref().and_then(ScreenSource::layout),
         }
     }
 
@@ -2592,6 +2611,14 @@ impl Engine {
     }
 
     fn update_preview(&mut self, now: f64) {
+        // A few integers that change only when the dark-border trim does.
+        let sampling = self
+            .screen_layout()
+            .filter(|_| self.presence.window_visible && self.plan_source().0 == PlanSource::Screen);
+        if self.view.sampling != sampling {
+            self.view.sampling = sampling;
+            self.dirty.view = true;
+        }
         if !self.preview_visible() {
             self.preview_generation = self.rendered_generation;
             if !self.view.preview.is_empty()

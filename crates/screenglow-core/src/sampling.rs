@@ -184,6 +184,25 @@ pub struct SampleLayout {
 }
 
 impl SampleLayout {
+    /// The grouping of a `width` × `height` frame with nothing trimmed.
+    pub fn untrimmed(width: usize, height: usize) -> Self {
+        let rows = height.div_ceil(2);
+        Self {
+            width,
+            height,
+            top: 0,
+            bottom: rows,
+            left: 0,
+            right: width.div_ceil(2),
+            bands: rows.min(MAX_BANDS),
+        }
+    }
+
+    /// Whether dark borders were trimmed on any side.
+    pub fn trimmed(&self) -> bool {
+        *self != Self::untrimmed(self.width, self.height)
+    }
+
     /// The palette row (1-based band) and section (0 left, 1 center, 2 right) that capture
     /// pixel (`x`, `y`) contributes to, or `None` when the sampler does not read it.
     pub fn cell(&self, x: usize, y: usize) -> Option<(usize, usize)> {

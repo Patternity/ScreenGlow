@@ -130,6 +130,7 @@ pub(crate) struct ScreenGlowApp {
     pub(crate) events: EventEditor,
     pub(crate) calibration: CalibrationPanel,
     pub(crate) mapping: MappingCache,
+    pub(crate) sampling: crate::sampling_ui::SamplingPanel,
     pub(crate) side_view: bool,
     pub(crate) audio_open: bool,
     /// A/B comparison: while set, the engine receives the natural colors (Color Vibrance and
@@ -196,6 +197,7 @@ impl ScreenGlowApp {
             events: EventEditor::default(),
             calibration: CalibrationPanel::default(),
             mapping: MappingCache::default(),
+            sampling: crate::sampling_ui::SamplingPanel::default(),
             side_view: false,
             audio_open: false,
             compare_natural: false,

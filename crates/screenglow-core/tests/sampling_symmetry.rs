@@ -215,6 +215,8 @@ fn the_sampled_grid_and_its_thirds_are_measured_exactly() {
             bands: 9
         }
     );
+    assert_eq!(layout, SampleLayout::untrimmed(W, H));
+    assert!(!layout.trimmed());
     // Columns per third: the reference split x·3/64 gives 22, 21 and 21 sampled columns.
     let mut sections = [0; 3];
     for x in (0..W).step_by(2) {

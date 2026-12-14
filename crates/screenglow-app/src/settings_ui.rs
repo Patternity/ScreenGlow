@@ -723,6 +723,9 @@ impl ScreenGlowApp {
                     ui.end_row();
                 }
             });
+        egui::CollapsingHeader::new("Sampling visualization")
+            .id_salt("diagnostics-sampling")
+            .show(ui, |ui| self.sampling_visualization(ui));
         widgets::section(ui, "Links");
         for light in &self.settings.room.lights {
             let Some(device) = &light.device else {

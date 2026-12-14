@@ -20,6 +20,7 @@ mod integration_ui;
 mod logging;
 mod names;
 mod room;
+mod sampling_ui;
 mod settings_ui;
 mod storage;
 mod theme;

@@ -309,6 +309,51 @@ fn screen_capture_reanalyzes_only_changed_frames() {
 }
 
 #[test]
+fn the_sampler_layout_is_published_while_visible_and_follows_the_trim() {
+    use screenglow_core::engine::backend::{CAPTURE_HEIGHT, CAPTURE_WIDTH};
+    use screenglow_core::sampling::SampleLayout;
+
+    let mut h = harness(settings(BaseSource::Screen));
+    h.display.0.lock().expect("display").frame = vec![120; CAPTURE_BYTES];
+    h.engine.handle(Command::SetRunning(true), 0.0);
+    run_until(&mut h.engine, 0.0, 0.5, 0.016);
+    assert_eq!(
+        h.engine.take_view().and_then(|view| view.sampling),
+        None,
+        "hidden window"
+    );
+    h.engine.set_presence(Presence {
+        window_visible: true,
+        ..Presence::default()
+    });
+    run_until(&mut h.engine, 0.5, 1.0, 0.016);
+    let view = h.engine.take_view().expect("view changed");
+    assert_eq!(
+        view.sampling,
+        Some(SampleLayout::untrimmed(CAPTURE_WIDTH, CAPTURE_HEIGHT))
+    );
+    run_until(&mut h.engine, 1.0, 1.5, 0.016);
+    assert!(
+        h.engine.take_view().is_none(),
+        "an unchanged layout is not republished"
+    );
+    // A dark bar over the left eighth is trimmed and moves every section to the right.
+    let mut frame = vec![120; CAPTURE_BYTES];
+    for row in frame.chunks_exact_mut(CAPTURE_WIDTH * 3) {
+        row[..CAPTURE_WIDTH / 8 * 3].fill(0);
+    }
+    h.display.0.lock().expect("display").frame = frame;
+    run_until(&mut h.engine, 1.5, 2.0, 0.016);
+    let layout = h
+        .engine
+        .take_view()
+        .and_then(|view| view.sampling)
+        .expect("layout");
+    assert!(layout.trimmed());
+    assert_eq!(layout.left, CAPTURE_WIDTH / 16, "{layout:?}");
+}
+
+#[test]
 fn stopped_hidden_engine_blocks_and_hidden_preview_is_skipped() {
     let mut settings = settings(BaseSource::Screen);
     settings.room.lights[0].device = None;
