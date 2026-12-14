@@ -116,6 +116,8 @@ and run them (see [installer-free use](INSTALLATION_FREE_USAGE.md)).
 | `--no-bluetooth` | Do not touch the system Bluetooth stack |
 | `--headless` | Run the engine and devices without a window |
 | `--save` | With `--headless`, save the configuration on exit |
+| `--install-launcher` | Linux: add ScreenGlow and its icon to the application menu (the window does this at each start until removed) |
+| `--remove-launcher` | Linux: remove the application menu entry and its icons and keep them removed |
 
 SIGINT and SIGTERM close the window cleanly: settings are saved, capture and audio stop,
 and every device link is disconnected before exit. Stop leaves the last color on a lamp; it

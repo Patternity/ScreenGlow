@@ -8,13 +8,21 @@ for diagnostics and headless runs. Nothing is written next to the program.
 Settings:  ${XDG_CONFIG_HOME:-~/.config}/screenglow/config.json
 State:     ${XDG_STATE_HOME:-~/.local/state}/screenglow/ (logs/, credentials/, updates/)
 
+The first start adds ScreenGlow with its icon to your application menu, for
+your user only: ~/.local/share/applications/screenglow.desktop and icons in
+~/.local/share/icons/hicolor. After moving this folder, start ScreenGlow once
+from the new place to update the entry. ./screenglow --remove-launcher removes
+the entry and keeps it removed; --install-launcher adds it again. The menu
+entry never turns on login autostart.
+
 Settings -> Software Updates checks the official GitHub releases, verifies the
 signed release manifest and SHA-256 of every file, and replaces only the files
 listed here when you choose Update & Restart. Settings -> Startup & Behavior
 turns login autostart on or off.
 
-To remove ScreenGlow: turn off login autostart, quit from the tray, delete
-this folder, and optionally delete the settings and state folders above.
+To remove ScreenGlow: turn off login autostart, run ./screenglow
+--remove-launcher, quit from the tray, delete this folder, and optionally
+delete the settings and state folders above.
 
 Requires BlueZ for real BLE devices, PipeWire tools for playback audio and an
 XComposite-capable server for individual windows. See LICENSE.txt and

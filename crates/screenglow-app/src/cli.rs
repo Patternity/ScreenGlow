@@ -20,6 +20,9 @@ Options:
   --autostart               Started at login: apply Startup & Behavior without taking focus
   --save                    In headless mode, save the configuration on exit
   --update-self-test        Print the version and check that the configuration is readable
+  --install-launcher        Add ScreenGlow to the application menu (Linux; the desktop
+                            application also does this at each start until removed)
+  --remove-launcher         Remove ScreenGlow from the application menu and keep it removed
   -h, --help                Show this help
 
 The updater starts ScreenGlow with --apply-update FILE and --update-confirm FILE;
@@ -44,6 +47,8 @@ pub(crate) struct Options {
     pub(crate) update_self_test: bool,
     pub(crate) apply_update: Option<PathBuf>,
     pub(crate) update_confirm: Option<PathBuf>,
+    /// `--install-launcher` (true) or `--remove-launcher` (false).
+    pub(crate) launcher: Option<bool>,
 }
 
 impl Options {
@@ -67,6 +72,13 @@ impl Options {
                 "--autostart" => options.autostart = true,
                 "--save" => options.save = true,
                 "--update-self-test" => options.update_self_test = true,
+                "--install-launcher" | "--remove-launcher" => {
+                    let install = argument == "--install-launcher";
+                    if options.launcher.is_some_and(|other| other != install) {
+                        return Err("--install-launcher and --remove-launcher exclude each other".to_owned());
+                    }
+                    options.launcher = Some(install);
+                }
                 "--apply-update" => {
                     options.apply_update = Some(PathBuf::from(
                         arguments.next().ok_or("--apply-update needs a file")?,
@@ -131,5 +143,15 @@ mod tests {
         assert!(parse(&["--seconds", "-1"]).is_err());
         assert!(parse(&["--seconds", "1e300"]).is_err());
         assert!(parse(&["--bogus"]).is_err());
+        assert_eq!(
+            parse(&["--install-launcher"]).expect("valid").launcher,
+            Some(true)
+        );
+        assert_eq!(
+            parse(&["--remove-launcher"]).expect("valid").launcher,
+            Some(false)
+        );
+        assert!(parse(&["--install-launcher", "--remove-launcher"]).is_err());
+        assert_eq!(options.launcher, None);
     }
 }

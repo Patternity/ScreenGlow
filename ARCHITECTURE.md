@@ -93,6 +93,16 @@ See [STARTUP_AND_STORAGE_REPORT.md](STARTUP_AND_STORAGE_REPORT.md) and
   ownership mark, `Hidden`/`X-GNOME-Autostart-enabled` respected) and the HKCU Run value
   (`StartupApproved` respected). `Status` compares the registered executable with
   `gui_executable()` to detect stale paths. A same-named foreign entry is never modified.
+- `screenglow-app::icon`: the supplied icon renditions from `assets/icons/`, embedded with
+  `include_bytes!` (window 256 px; Linux tray pixmaps 16–64 px; hicolor set 16–512 px). `build.rs`
+  converts `assets/icons/screenglow.ico` into a `.res` file (`build/windows_icon.rs`, no resource
+  compiler) linked only into `screenglow.exe` as icon group 1; the Windows tray loads it with
+  `Icon::from_resource` and falls back to the embedded PNG in `screenglow-cli.exe`.
+- `screenglow-app::launcher` (Linux): the user-local `applications/screenglow.desktop` and hicolor
+  icons below `$XDG_DATA_HOME`, refreshed off the UI thread at each standard-profile window start
+  (written only when different; `StartupWMClass` is the executable name, which X11 uses as
+  `WM_CLASS`). `X-ScreenGlow-Launcher` marks ownership; `--remove-launcher` records
+  `launcher-removed` in the state directory. Independent of `autostart`.
 - `screenglow-app::instance`: `File::try_lock` on `instance-<profile key>.lock` in the runtime
   directory (or state directory). The key is the FNV-1a of the configuration path, lower-cased
   on Windows. Activation uses a Unix socket next to the lock, or a session-local named event

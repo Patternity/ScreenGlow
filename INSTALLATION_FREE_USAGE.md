@@ -56,7 +56,8 @@ demonstrations and diagnostics. An older build's `<DIR>/screenglow-rs/config.jso
 standard one.
 
 Its single-instance lock is kept in the session runtime folder, keyed by the profile. Login autostart cannot
-be configured from an override profile, so a test profile can never become the login profile. Normal
+be configured from an override profile, so a test profile can never become the login profile. An override
+profile never registers the application menu entry either. Normal
 launches and login launches never use an override.
 
 Priority: `--config-root` > platform locations (XDG variables or the Known Folder) > defaults.
@@ -111,6 +112,32 @@ holds the light dark without sending it any command until you switch it on again
 lighting stopped never starts screen capture. The selected base and lighting source, image sources and
 fallbacks are restored from the configuration. Window pins are never restored as live handles.
 
+## Application icon and menu entry
+
+The supplied ScreenGlow icon is compiled into the executables, so no icon file ships next to the program
+and an update, a rollback or a move never loses it.
+
+- **Linux.** Each start of the ScreenGlow window with the standard profile registers it for the current user,
+  without administrator rights: `$XDG_DATA_HOME/applications/screenglow.desktop`
+  (`~/.local/share/applications/`) and the icon as `$XDG_DATA_HOME/icons/hicolor/<size>/apps/screenglow.png`
+  (16 to 512 pixels). The application menu, GNOME's dock and the window switcher then show ScreenGlow with its
+  icon and associate the running window with the entry (`StartupWMClass` is the executable's file name, which
+  X11 uses as the window class). Files that already match are not rewritten.
+  - The entry starts the executable that actually runs (`Exec`, quoted per the Desktop Entry Specification,
+    and `TryExec`). After you move the program, the next start from the new place rewrites the entry; until
+    then the desktop hides the entry whose executable is gone. An update replaces the executable in place,
+    so the entry stays valid.
+  - The menu entry and login autostart are independent: registering one never creates, changes or removes
+    the other.
+  - `screenglow --remove-launcher` removes the entry and its icons and remembers that choice
+    (`$XDG_STATE_HOME/screenglow/launcher-removed`); `screenglow --install-launcher` adds them again. An entry
+    of the same name from another program (one without the `X-ScreenGlow-Launcher` mark) is left alone.
+  - Headless runs and `--config-root` profiles never register anything.
+- **Windows.** `screenglow.exe` carries the multi-resolution icon (16 to 256 pixels) as its icon resource:
+  Explorer, the taskbar, pinned shortcuts and the notification area use it, and the window icon is scaled for
+  the display's DPI. `screenglow-cli.exe` keeps no icon resource. ScreenGlow creates no Start menu shortcut
+  (there is no installer); pin `screenglow.exe` to Start or the taskbar if you like.
+
 ## One ScreenGlow at a time
 
 A profile is served by one process. Only that process connects to Bluetooth lights, so two ordinary instances
@@ -128,9 +155,12 @@ profiles run independently.
 
 1. Turn off **Launch ScreenGlow at system startup** (or delete `~/.config/autostart/screenglow.desktop`,
    respectively the `ScreenGlow` Run value).
-2. Quit ScreenGlow from the tray menu or window.
-3. Delete the program folder. This never deletes settings.
-4. Optionally delete your data:
+2. On Linux, run `screenglow --remove-launcher` to remove the application menu entry and its icons (or
+   delete `~/.local/share/applications/screenglow.desktop` and
+   `~/.local/share/icons/hicolor/*/apps/screenglow.png`).
+3. Quit ScreenGlow from the tray menu or window.
+4. Delete the program folder. This never deletes settings.
+5. Optionally delete your data:
    - Linux: `~/.config/screenglow/config.json` and `backups/` (keep `room.json` if you use the Python
      reference), `~/.local/state/screenglow/`, and the old `~/.config/screenglow-rs/` and
      `~/.local/state/screenglow-rs/`.

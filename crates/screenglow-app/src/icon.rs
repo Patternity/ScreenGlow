@@ -57,6 +57,21 @@ pub(crate) const TRAY: [Image; 6] = [
 #[cfg(windows)]
 pub(crate) const TRAY_FALLBACK: Image = image!(32);
 
+/// The renditions installed into the user's hicolor icon theme for the desktop launcher.
+#[cfg(not(windows))]
+pub(crate) const HICOLOR: [Image; 10] = [
+    image!(16),
+    image!(22),
+    image!(24),
+    image!(32),
+    image!(48),
+    image!(64),
+    image!(96),
+    image!(128),
+    image!(256),
+    image!(512),
+];
+
 /// Decodes `image` into straight (not premultiplied) RGBA.
 pub(crate) fn decode(image: Image) -> Result<egui::IconData, String> {
     let data = eframe::icon_data::from_png_bytes(image.png).map_err(|error| error.to_string())?;
@@ -107,6 +122,14 @@ mod tests {
         TRAY.into_iter().for_each(check);
         #[cfg(windows)]
         check(TRAY_FALLBACK);
+        #[cfg(not(windows))]
+        HICOLOR.into_iter().for_each(check);
         assert_eq!(window_icon().width, 256);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn hicolor_sizes_are_distinct_and_ascending() {
+        assert!(HICOLOR.windows(2).all(|pair| pair[0].size < pair[1].size));
     }
 }

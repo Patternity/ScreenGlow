@@ -18,6 +18,8 @@ mod icon;
 mod inspector;
 mod instance;
 mod integration_ui;
+#[cfg(not(windows))]
+mod launcher;
 mod logging;
 mod names;
 mod room;
@@ -101,6 +103,9 @@ pub fn run_main(entry: Entry) -> ExitCode {
     };
     if options.update_self_test {
         return updates::self_test(&paths);
+    }
+    if let Some(install) = options.launcher {
+        return launcher_command(install, &paths);
     }
     if let Some(transaction) = &options.apply_update {
         let log_path = logging::init_named(tracing::Level::INFO, Some(&paths.logs), "updater.log");
@@ -487,6 +492,41 @@ fn listen_for_activation(
     activation
 }
 
+/// `--install-launcher` (`install`) or `--remove-launcher`: the user's application menu entry.
+fn launcher_command(install: bool, paths: &ConfigPaths) -> ExitCode {
+    #[cfg(not(windows))]
+    let result = if paths.profile == Profile::Standard {
+        launcher::run_command(install, paths.state.clone())
+    } else {
+        Err("the desktop launcher belongs to the standard profile; omit --config-root".to_owned())
+    };
+    #[cfg(windows)]
+    let result: Result<String, String> = {
+        let _ = (install, paths);
+        Err("the desktop launcher is Linux-only; Windows shows the icon of screenglow.exe itself".to_owned())
+    };
+    match result {
+        Ok(message) => {
+            println!("{message}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("screenglow: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The application menu entry follows the copy the user starts; other profiles never touch it.
+fn register_launcher(paths: &ConfigPaths) {
+    #[cfg(not(windows))]
+    if paths.profile == Profile::Standard {
+        launcher::refresh_in_background(paths.state.clone());
+    }
+    #[cfg(windows)]
+    let _ = paths;
+}
+
 fn window_options(options: &Options) -> eframe::NativeOptions {
     eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -528,6 +568,7 @@ fn run(
     let login_tray = options.autostart && startup.settings.startup.start_minimized;
     let start_in_tray = options.tray || login_tray;
     let native = window_options(options);
+    register_launcher(&startup.paths);
     let update_confirm = options
         .update_confirm
         .clone()

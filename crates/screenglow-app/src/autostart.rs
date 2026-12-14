@@ -163,7 +163,7 @@ pub(crate) fn system_backend() -> Option<Box<dyn Backend>> {
 
 /// XDG Desktop Application Autostart entries.
 #[cfg(any(not(windows), test))]
-mod xdg {
+pub(crate) mod xdg {
     use std::io;
     use std::path::{Path, PathBuf};
 
@@ -308,7 +308,7 @@ mod xdg {
 
     /// Builds an Exec value: quoted arguments, `%` doubled so no field code is expanded, then
     /// the general string escape (`\` becomes `\\`).
-    pub(super) fn exec_value(arguments: &[&str]) -> String {
+    pub(crate) fn exec_value(arguments: &[&str]) -> String {
         let quoted: Vec<String> = arguments
             .iter()
             .map(|argument| {
@@ -332,7 +332,7 @@ mod xdg {
     }
 
     /// The general escape rule for string values.
-    pub(super) fn escape_string(value: &str) -> String {
+    pub(crate) fn escape_string(value: &str) -> String {
         value.replace('\\', "\\\\")
     }
 
