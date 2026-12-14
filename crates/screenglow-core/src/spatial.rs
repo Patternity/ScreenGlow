@@ -249,6 +249,8 @@ pub struct SpatialPlan {
     native_cells: Vec<usize>,
     empty_previews: Vec<(LightId, usize)>,
     preview_emitters: bool,
+    /// Whether any lookup reads physical surface rows or cells (only then are they unpacked).
+    reads_surface: bool,
     state: RenderState,
 }
 
@@ -342,6 +344,18 @@ impl SpatialPlan {
             })
             .collect();
         let directional = baker.cells;
+        let reads_surface = baker.surface.is_some_and(|geometry| {
+            let regions = geometry.regions();
+            let beyond = |sample: &Sample| sample.taps.iter().any(|tap| tap.index >= regions);
+            devices
+                .iter()
+                .flat_map(|device| &device.projection)
+                .any(|projection| projection.direct.as_ref().is_some_and(beyond))
+                || emitters
+                    .iter()
+                    .flat_map(|emitter| &emitter.retained)
+                    .any(|(_, sample)| sample.as_ref().is_some_and(beyond))
+        });
         Self {
             generation: NEXT_GENERATION.fetch_add(1, AtomicOrdering::Relaxed),
             state: RenderState {
@@ -363,6 +377,7 @@ impl SpatialPlan {
             native_cells: baker.native_cells,
             empty_previews,
             preview_emitters: options.preview,
+            reads_surface,
         }
     }
 
@@ -562,7 +577,7 @@ impl SpatialPlan {
         if self.state.palette_generation != Some(palette.revision()) {
             self.state.kernel_accents = None;
             self.state.cell_accents.clear();
-            match palette.surface {
+            match palette.surface.filter(|_| self.reads_surface) {
                 Some(surface) => {
                     surface.palette_into(&mut self.state.palette);
                     if palette.accents.is_some() && palette.vibrance > 0.0 && surface.has_accents() {
