@@ -40,11 +40,11 @@ eframe = { version = "0.38", default-features = false, features = ["glow", "x11"
 # gear and emoji in user-entered names need the bundled emoji fonts.
 egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
 
-# ScreenGlow Lighting Protocol, pinned to the Phase 2 revision (reproducible; no local path).
-sglp-core = { git = "ssh://git@github.com/Patternity/sglp.git", rev = "ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c" }
-sglp-server = { git = "ssh://git@github.com/Patternity/sglp.git", rev = "ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c" }
-sglp-client = { git = "ssh://git@github.com/Patternity/sglp.git", rev = "ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c" }
-sglp-discovery = { git = "ssh://git@github.com/Patternity/sglp.git", rev = "ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c" }
+# ScreenGlow Lighting Protocol (public, MIT OR Apache-2.0), pinned to an exact revision.
+sglp-core = { git = "https://github.com/Patternity/sglp.git", rev = "ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c" }
+sglp-server = { git = "https://github.com/Patternity/sglp.git", rev = "ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c" }
+sglp-client = { git = "https://github.com/Patternity/sglp.git", rev = "ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c" }
+sglp-discovery = { git = "https://github.com/Patternity/sglp.git", rev = "ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c" }
 
 [workspace.lints.rust]
 # Denied everywhere; only the allocation-counting benchmark opts out, with a reason.

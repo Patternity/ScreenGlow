@@ -1,7 +1,2 @@
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
-
-# SGLP is a private Git dependency pinned by revision; the system git client uses the
-# developer's SSH configuration.
-[net]
-git-fetch-with-cli = true

@@ -18,9 +18,9 @@ v0.1.0 have no official channel and never update automatically.
 
 | Stage | Where | Secrets | What a compromise can do |
 | --- | --- | --- | --- |
-| Build | GitHub Actions, Linux and Windows runners | read-only SGLP deploy key | produce bad executables, which signing must catch |
+| Build | GitHub Actions, Linux and Windows runners | none | produce bad executables, which signing must catch |
 | Package | GitHub Actions | none | produce an **unsigned** manifest; applications reject unsigned releases |
-| Verify | GitHub Actions, Linux and Windows | read-only SGLP deploy key | report a false pass; the signer verifies again |
+| Verify | GitHub Actions, Linux and Windows | none | report a false pass; the signer verifies again |
 | Draft release | GitHub Actions, tags only | `contents: write` token | create or alter a **draft**; without a trusted signature applications ignore it |
 | **Sign** | **offline, maintainer machine** (default) | the release private key | sign anything: the only stage that must be trusted |
 | Publish | maintainer, GitHub web UI or `gh` | maintainer account | publish a release; still useless without a valid signature |
@@ -118,7 +118,7 @@ Prerequisite: the owner authorizes creating `Patternity/ScreenGlow` and publishi
 1. **Repository.** Create `Patternity/ScreenGlow` with the history of `main`.
    - Protect `main` and tags `v*` (no force pushes; tags only from maintainers).
    - Require 2FA.
-   - Add the secret `SGLP_DEPLOY_KEY`: a read-only deploy key for `Patternity/sglp`.
+   - No build secret is needed: SGLP (`Patternity/sglp`) is a public dependency.
 2. **Key and trust.** Generate the production key offline as described above. Commit `release-trust.json`
    with `"repository": "Patternity/ScreenGlow"` and the public key, after review.
 3. **Version and notes.** Set `version` in the root `Cargo.toml` (`[workspace.package]`) and add
@@ -146,6 +146,25 @@ Prerequisite: the owner authorizes creating `Patternity/ScreenGlow` and publishi
    [UPDATE_ACCEPTANCE_CHECKLIST.md](docs/development/UPDATE_ACCEPTANCE_CHECKLIST.md). Run the Linux checklist as well.
 7. **Publish.** Publish the draft by hand. Applications that trust the key offer it at their next check.
 8. **Record.** Record the version, commit, key ID, SHA-256 values and acceptance results.
+
+## Maintainer-built releases
+
+A maintainer may also build the official archives on a trusted machine instead of using the CI
+draft, as was done for v0.1.0:
+
+1. Commit everything and create the signed tag `git tag -s v<version>` on that commit.
+2. From the clean tree, with the production key attached only for this step, run
+   `SCREENGLOW_RELEASE_KEY_FILE=<offline key> tools/package-release.sh <version> release/notes/<version>.md --output <dir>`.
+   The script builds both targets, signs the manifest, verifies every archive against the key's public
+   half, checks that this key is listed in `release-trust.json` and writes `SHA256SUMS` over the ZIPs,
+   the manifest and its signature. Verify once more with the public key from `release-trust.json`:
+   `screenglow-release verify --public-key <public key> --manifest <dir>/ScreenGlow-<version>-manifest.json --artifacts <dir>`.
+3. Push the tag, create a **draft** release with `gh release create v<version> --draft --verify-tag`
+   and upload the ZIPs, the manifest, its `.sig` and `SHA256SUMS`. Download the draft's assets again
+   and compare their hashes before publishing.
+
+The tag still triggers the workflow, which builds, tests and verifies the same commit on clean Linux and
+Windows runners. Its draft job sees the existing release and leaves it unchanged.
 
 ## Local packaging (development)
 

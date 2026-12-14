@@ -2463,7 +2463,7 @@ dependencies = [
 [[package]]
 name = "sglp-client"
 version = "0.1.0"
-source = "git+ssh://git@github.com/Patternity/sglp.git?rev=ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c#ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c"
+source = "git+https://github.com/Patternity/sglp.git?rev=ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c#ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c"
 dependencies = [
  "sglp-core",
  "sglp-transport",
@@ -2473,7 +2473,7 @@ dependencies = [
 [[package]]
 name = "sglp-core"
 version = "0.1.0"
-source = "git+ssh://git@github.com/Patternity/sglp.git?rev=ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c#ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c"
+source = "git+https://github.com/Patternity/sglp.git?rev=ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c#ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c"
 dependencies = [
  "serde",
  "serde_json",
@@ -2482,7 +2482,7 @@ dependencies = [
 [[package]]
 name = "sglp-discovery"
 version = "0.1.0"
-source = "git+ssh://git@github.com/Patternity/sglp.git?rev=ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c#ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c"
+source = "git+https://github.com/Patternity/sglp.git?rev=ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c#ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c"
 dependencies = [
  "fs2",
  "rustix 1.1.6",
@@ -2497,7 +2497,7 @@ dependencies = [
 [[package]]
 name = "sglp-server"
 version = "0.1.0"
-source = "git+ssh://git@github.com/Patternity/sglp.git?rev=ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c#ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c"
+source = "git+https://github.com/Patternity/sglp.git?rev=ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c#ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c"
 dependencies = [
  "sglp-core",
  "sglp-transport",
@@ -2508,7 +2508,7 @@ dependencies = [
 [[package]]
 name = "sglp-transport"
 version = "0.1.0"
-source = "git+ssh://git@github.com/Patternity/sglp.git?rev=ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c#ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c"
+source = "git+https://github.com/Patternity/sglp.git?rev=ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c#ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c"
 dependencies = [
  "getrandom 0.3.4",
  "sglp-core",
