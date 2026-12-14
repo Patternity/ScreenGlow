@@ -251,7 +251,8 @@ fn copy_verified(source: &Path, destination: &Path, expected: &DistFile) -> io::
         ));
     }
     crate::archive::set_mode(destination, expected.executable)?;
-    fs::File::open(destination)?.sync_all()
+    // FlushFileBuffers on Windows needs a handle with write access.
+    fs::OpenOptions::new().write(true).open(destination)?.sync_all()
 }
 
 /// The `format_version` of a configuration document, if it has one.
