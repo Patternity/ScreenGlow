@@ -1,11 +1,11 @@
 # ScreenGlow (Rust)
 
-See [Windows handoff](WINDOWS_HANDOFF.md) and [Windows port report](WINDOWS_PORT_REPORT.md) for the MSVC build, Proton checks and pending native validation.
+See [Windows handoff](docs/development/WINDOWS_HANDOFF.md) and [Windows port report](docs/development/WINDOWS_PORT_REPORT.md) for the MSVC build, Proton checks and pending native validation.
 
 **Stage 2026-12-14 (updates):** **Settings → Software Updates** checks signed GitHub releases,
 downloads and verifies them (Ed25519 manifest, per-file SHA-256) and installs them transactionally
 with rollback through a small external updater. No official channel is configured yet, so this build
-refuses updates (fail closed). See [UPDATE_SYSTEM_REPORT.md](UPDATE_SYSTEM_REPORT.md),
+refuses updates (fail closed). See [UPDATE_SYSTEM_REPORT.md](docs/development/UPDATE_SYSTEM_REPORT.md),
 [UPDATE_PROTOCOL.md](UPDATE_PROTOCOL.md) and [RELEASE_PROCESS.md](RELEASE_PROCESS.md).
 
 **Stage 2026-12-14:** installer-free distribution. Per-user XDG and Known Folder storage
@@ -13,18 +13,18 @@ replaces `screenglow-rs` (copied once, never deleted), the SGLP token moves to a
 credential folder, and **Settings** gains **Startup & Behavior** (login autostart, start
 minimized, lighting at startup) and **Storage**. One instance runs per profile, and lights you
 switched off stay off after a restart. See [INSTALLATION_FREE_USAGE.md](INSTALLATION_FREE_USAGE.md)
-and [STARTUP_AND_STORAGE_REPORT.md](STARTUP_AND_STORAGE_REPORT.md).
+and [STARTUP_AND_STORAGE_REPORT.md](docs/development/STARTUP_AND_STORAGE_REPORT.md).
 
 **Stage 2026-12-13:** live **Color vibrance** (Selective Accents) and **Shadow depth**
 controls (0 % keeps the previous colors exactly), a capture-size study (128×72 stays) and
-minimize to the system tray. See [COLOR_ENHANCEMENT_REPORT.md](COLOR_ENHANCEMENT_REPORT.md).
+minimize to the system tray. See [COLOR_ENHANCEMENT_REPORT.md](docs/development/COLOR_ENHANCEMENT_REPORT.md).
 
 **Stage 2026-12-12:** the Physical Display projection (rows follow height, never plan
 distance), a redesigned room editor with Light Mapping and a side view, Calibration Mode, a
 new Glow Events editor with a Range Slider and Test Event, the system clipboard, a console-free
 Windows GUI with a separate `screenglow-cli`, friendly display names and rotating logs. See
-[SPATIAL_PROJECTION.md](SPATIAL_PROJECTION.md), [UX_REDESIGN_REPORT.md](UX_REDESIGN_REPORT.md)
-and [USER_ACCEPTANCE_CHECKLIST.md](USER_ACCEPTANCE_CHECKLIST.md).
+[SPATIAL_PROJECTION.md](docs/development/SPATIAL_PROJECTION.md), [UX_REDESIGN_REPORT.md](docs/development/UX_REDESIGN_REPORT.md)
+and [USER_ACCEPTANCE_CHECKLIST.md](docs/development/USER_ACCEPTANCE_CHECKLIST.md).
 
 **Light as an Event.** ScreenGlow is an open-source spatial lighting engine that turns the
 screen, playback audio and events into physical light. The room is a programmable light
@@ -51,7 +51,7 @@ build or run this one.
 | Desktop UI (egui) | Redesigned 2026-12-12; exercised on private Xvfb with emulated lights (screenshots in `docs/screenshots/`) |
 | System tray | Linux StatusNotifierItem (`ksni`) verified on the session bus and the user's GNOME; Windows `tray-icon` cross-compiled, not yet run natively |
 
-See [Linux hardware verification](HARDWARE_VERIFICATION.md) for measurements and pending optical checks.
+See [Linux hardware verification](docs/development/HARDWARE_VERIFICATION.md) for measurements and pending optical checks.
 
 ## Software Updates
 
@@ -71,7 +71,7 @@ Open **Settings → Game Integration** to enable the experimental SGLP v1 listen
 
 Use **Permissions and credentials** to approve applications, pair a trusted local sender, disconnect a session, or rotate the credential. The embedded listener is off by default and binds only to IPv4 loopback. A TCP port probe does not establish server identity. ScreenGlow does not automatically transfer credentials or launch a provider.
 
-See the [isolated demo room](docs/sglp-demo/README.md), [integration report](SGLP_INTEGRATION_REPORT.md), and [acceptance checklist](SGLP_USER_ACCEPTANCE_CHECKLIST.md).
+See the [isolated demo room](docs/sglp-demo/README.md), [integration report](docs/development/SGLP_INTEGRATION_REPORT.md), and [acceptance checklist](docs/development/SGLP_USER_ACCEPTANCE_CHECKLIST.md).
 
 
 ## Requirements (Linux)
@@ -144,7 +144,7 @@ once and the old folder is kept. If neither exists, the Python
 `address`/`transport` fields become typed `device` objects. Both versions can be installed side
 by side without overwriting each other. The document is the reference JSON layout plus
 `"format_version": 3` (older files are migrated explicitly and the original is kept in
-`backups/config.vN.json`; see [SPATIAL_PROJECTION.md](SPATIAL_PROJECTION.md)). Saves are atomic
+`backups/config.vN.json`; see [SPATIAL_PROJECTION.md](docs/development/SPATIAL_PROJECTION.md)). Saves are atomic
 (temporary file + rename) and debounced by 350 ms. Invalid documents are preserved as
 `backups/config.json.invalid` or a numbered
 backup. Unsupported versions remain in place and block writes. Headless Events and Static can
@@ -189,5 +189,5 @@ cargo bench -p screenglow-devices      # latest-state scheduler under load
 tools/check-reference-vectors.sh       # re-validates golden vectors against the reference
 ```
 
-See [ARCHITECTURE.md](ARCHITECTURE.md), [PERFORMANCE.md](PERFORMANCE.md),
-[PORTING_REPORT.md](PORTING_REPORT.md) and [HANDOFF.md](HANDOFF.md).
+See [ARCHITECTURE.md](ARCHITECTURE.md), [PERFORMANCE.md](docs/development/PERFORMANCE.md),
+[PORTING_REPORT.md](docs/development/PORTING_REPORT.md) and [HANDOFF.md](docs/development/HANDOFF.md).

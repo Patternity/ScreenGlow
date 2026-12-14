@@ -1,9 +1,9 @@
 # Installer-free distribution, persistent storage and system startup
 
 Stage 2026-12-14, branch `startup-and-storage` (from `ed8ed12`). User-facing documentation is in
-[INSTALLATION_FREE_USAGE.md](INSTALLATION_FREE_USAGE.md), manual checks in
+[INSTALLATION_FREE_USAGE.md](../../INSTALLATION_FREE_USAGE.md), manual checks in
 [STARTUP_AND_STORAGE_ACCEPTANCE.md](STARTUP_AND_STORAGE_ACCEPTANCE.md), and the design summary in
-[ARCHITECTURE.md](ARCHITECTURE.md#stage-2026-12-14-storage-startup-and-single-instance).
+[ARCHITECTURE.md](../../ARCHITECTURE.md#stage-2026-12-14-storage-startup-and-single-instance).
 
 ## Starting point
 
@@ -123,12 +123,12 @@ The token format, the SGLP wire protocol and `sglp_discovery::read_token_file` a
 | `cargo fmt --check` | ok |
 | Strict Clippy, Linux, workspace, all targets and features | clean |
 | Strict Clippy, `x86_64-pc-windows-msvc`, workspace, all targets | clean |
-| Linux workspace tests | 226 passed, 0 failed, 2 ignored ([log](docs/results/startup-storage/linux-verification.txt)) |
+| Linux workspace tests | 226 passed, 0 failed, 2 ignored ([log](../results/startup-storage/linux-verification.txt)) |
 | Python reference vectors | 53 deterministic cases; fixture SHA-256 `3764efcb…212a` matches |
-| Windows tests under Proton 11 (**not native acceptance**) | App 36 passed (single instance, named-event activation, Run key format), plus the opt-in Run key round trip in a disposable Wine prefix. Core 61 passed (paths, migration, state). SGLP credential 2 and SGLP loopback 9 failed by design: Wine keeps an inherited `Everyone` read entry and ignores protected DACLs, so the token is refused ([log](docs/results/startup-storage/windows-proton-tests.txt)) |
-| Windows release under Proton | Known Folder path, migration from `screenglow-rs`, idempotent restart, second headless instance refused (exit 1) ([log](docs/results/startup-storage/windows-proton-storage.txt)) |
-| Linux GUI on private Xvfb | Restore started lighting. One emulated light stayed latched off. A second manual launch activated the window; `--autostart` exited quietly; headless exited 1 ([log](docs/results/startup-storage/linux-single-instance.txt)) |
-| Linux standard profile, sandboxed HOME | Real configuration copy migrated, stale autostart entry reported and left unchanged, no empty folders ([log](docs/results/startup-storage/linux-standard-sandbox.txt)) |
+| Windows tests under Proton 11 (**not native acceptance**) | App 36 passed (single instance, named-event activation, Run key format), plus the opt-in Run key round trip in a disposable Wine prefix. Core 61 passed (paths, migration, state). SGLP credential 2 and SGLP loopback 9 failed by design: Wine keeps an inherited `Everyone` read entry and ignores protected DACLs, so the token is refused ([log](../results/startup-storage/windows-proton-tests.txt)) |
+| Windows release under Proton | Known Folder path, migration from `screenglow-rs`, idempotent restart, second headless instance refused (exit 1) ([log](../results/startup-storage/windows-proton-storage.txt)) |
+| Linux GUI on private Xvfb | Restore started lighting. One emulated light stayed latched off. A second manual launch activated the window; `--autostart` exited quietly; headless exited 1 ([log](../results/startup-storage/linux-single-instance.txt)) |
+| Linux standard profile, sandboxed HOME | Real configuration copy migrated, stale autostart entry reported and left unchanged, no empty folders ([log](../results/startup-storage/linux-standard-sandbox.txt)) |
 
 New automated tests:
 
@@ -179,6 +179,6 @@ Nothing was pushed. The branch is not merged into `main`.
 ## Builds
 
 Built from `6130547` (application sources identical to the documentation commit) with Rust 1.97.1. Paths
-and SHA-256 hashes are in [BUILD_MANIFEST.md](BUILD_MANIFEST.md). The previous `dist/linux-x86_64`,
+and SHA-256 hashes are in [BUILD_MANIFEST.md](../../BUILD_MANIFEST.md). The previous `dist/linux-x86_64`,
 `dist/windows-x86_64` and ZIP were moved to `dist/development-ed8ed12/`. The Windows ZIP was also copied to
 `~/common/ScreenGlow-windows-x86_64.zip`.

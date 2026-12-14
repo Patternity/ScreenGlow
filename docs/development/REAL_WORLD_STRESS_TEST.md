@@ -75,7 +75,7 @@ The physical median was 19 writes/s, a 0.25 ms host write duration and an 11.15 
 
 ## Artifacts and final state
 
-- [Raw measurements](docs/results/real-world-stress-test/) include process CSVs, application logs, GL renderer confirmation, window-manager state, sink monitor route, timestamps, and small sampling and summarization utilities.
-- [Screenshots](docs/screenshots/stress-test/) cover Physical, Sphere, selected mapping with Side View, two native calibration scales and all three event targets.
+- [Raw measurements](../results/real-world-stress-test/) include process CSVs, application logs, GL renderer confirmation, window-manager state, sink monitor route, timestamps, and small sampling and summarization utilities.
+- [Screenshots](../screenshots/stress-test/) cover Physical, Sphere, selected mapping with Side View, two native calibration scales and all three event targets.
 - Reusable test configuration: `/home/lexx/.local/share/screenglow-stress.ymlcO9/E/screenglow-rs/config.json`. Backups of the original rooms: `/home/lexx/.local/share/screenglow-stress.ymlcO9/backup/`. The config contains the real device identifier and stays in the user-local test directory.
 - ScreenGlow remained running on HDMI-0 in the 50-receiver, 32-emitter Sphere scene with audio effects. DP-2 video capture and the LunaLight connection were confirmed after leaving calibration. The tested session left browser playback running.

@@ -16,3 +16,9 @@ config.json
 config.json.*
 /docs/results/source-switching/desktop-profile.txt
 /docs/screenshots/stress-test/
+# Release signing keys and local maintainer notes never enter the repository.
+*.key.gpg
+/FIRST_PUBLIC_RELEASE_REPORT.md
+# Source artwork archives and duplicates kept next to the checkout.
+/*.zip
+/screenglow.png

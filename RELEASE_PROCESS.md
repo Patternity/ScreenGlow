@@ -138,7 +138,7 @@ Prerequisite: the owner authorizes creating `Patternity/screenglow` and publishi
    Use a `screenglow-release` built from the reviewed tag on the signing machine, not one downloaded
    from CI.
 6. **Acceptance.** Download the draft's Windows ZIP on native Windows and run the checklist in
-   [UPDATE_ACCEPTANCE_CHECKLIST.md](UPDATE_ACCEPTANCE_CHECKLIST.md). Run the Linux checklist as well.
+   [UPDATE_ACCEPTANCE_CHECKLIST.md](docs/development/UPDATE_ACCEPTANCE_CHECKLIST.md). Run the Linux checklist as well.
 7. **Publish.** Publish the draft by hand. Applications that trust the key offer it at their next check.
 8. **Record.** Record the version, commit, key ID, SHA-256 values and acceptance results.
 

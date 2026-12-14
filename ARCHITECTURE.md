@@ -1,8 +1,8 @@
 # Architecture
 
-See the [independent spatial and performance audit](PERFORMANCE_REGRESSION_AUDIT.md) for measured repaint costs, plan reuse and release verification.
+See the [independent spatial and performance audit](docs/development/PERFORMANCE_REGRESSION_AUDIT.md) for measured repaint costs, plan reuse and release verification.
 
-See [Windows handoff](WINDOWS_HANDOFF.md) and [Windows port report](WINDOWS_PORT_REPORT.md) for the MSVC build, Proton checks and pending native validation.
+See [Windows handoff](docs/development/WINDOWS_HANDOFF.md) and [Windows port report](docs/development/WINDOWS_PORT_REPORT.md) for the MSVC build, Proton checks and pending native validation.
 
 ## Principles carried over
 
@@ -16,7 +16,7 @@ consumes. Configure the room, not the scenarios. Measure before optimizing.
   on point height (and the light's `vertical_fit`); distance blurs, widens and attenuates.
   The reference cone and directional sphere remain as `ProjectionModel::Cone` and
   `ProjectionModel::Directional`; the projection model is independent of the lighting mode.
-  See [SPATIAL_PROJECTION.md](SPATIAL_PROJECTION.md).
+  See [SPATIAL_PROJECTION.md](docs/development/SPATIAL_PROJECTION.md).
 - `spatial::light_mapping`: the exact per-point lookups of one light for the editor, from the
   same `bake_device` code as the plan.
 - `masks::MaskSpec::Span`: normalized physical ranges (`span:LOW,HIGH`) with
@@ -36,7 +36,7 @@ consumes. Configure the room, not the scenarios. Measure before optimizing.
 
 ## Stage 2026-12-13 additions
 
-See [COLOR_ENHANCEMENT_REPORT.md](COLOR_ENHANCEMENT_REPORT.md).
+See [COLOR_ENHANCEMENT_REPORT.md](docs/development/COLOR_ENHANCEMENT_REPORT.md).
 
 - `sampling::Sampler::sample_with_accents`: the legacy traversal plus fixed-size
   `AccentStats` (accent centroid, support, chroma and peak sums per band and region). The
@@ -58,7 +58,7 @@ See [COLOR_ENHANCEMENT_REPORT.md](COLOR_ENHANCEMENT_REPORT.md).
 
 ## Stage 2026-12-14: storage, startup and single instance
 
-See [STARTUP_AND_STORAGE_REPORT.md](STARTUP_AND_STORAGE_REPORT.md) and
+See [STARTUP_AND_STORAGE_REPORT.md](docs/development/STARTUP_AND_STORAGE_REPORT.md) and
 [INSTALLATION_FREE_USAGE.md](INSTALLATION_FREE_USAGE.md).
 
 - `core::config::paths`: the one source of storage locations. `BaseDirectories` (XDG
@@ -116,7 +116,7 @@ See [STARTUP_AND_STORAGE_REPORT.md](STARTUP_AND_STORAGE_REPORT.md) and
 ## Stage 2026-12-14: software updates
 
 See [UPDATE_PROTOCOL.md](UPDATE_PROTOCOL.md), [RELEASE_PROCESS.md](RELEASE_PROCESS.md) and
-[UPDATE_SYSTEM_REPORT.md](UPDATE_SYSTEM_REPORT.md).
+[UPDATE_SYSTEM_REPORT.md](docs/development/UPDATE_SYSTEM_REPORT.md).
 
 - `screenglow-update` is a library with no core dependency. It contains:
   - `manifest`: schema 1 with strict validation;
@@ -149,7 +149,7 @@ See [UPDATE_PROTOCOL.md](UPDATE_PROTOCOL.md), [RELEASE_PROCESS.md](RELEASE_PROCE
 
 ## Stage 2026-12-14: physical surface sampling
 
-See [PHYSICAL_SAMPLING_CORRECTION_REPORT.md](PHYSICAL_SAMPLING_CORRECTION_REPORT.md).
+See [PHYSICAL_SAMPLING_CORRECTION_REPORT.md](docs/development/PHYSICAL_SAMPLING_CORRECTION_REPORT.md).
 
 - `Settings::{sampling, black_bars}`: `SamplingModel::Physical` (default) treats the display as a
   light-emitting surface; `SamplingModel::Ambilight` is the reference prototype's content-oriented
@@ -345,6 +345,6 @@ eframe already runs on Windows. Nothing in `screenglow-core` needs to change.
 
 ## Room displays and window sources
 
-Format 3 separates each room display's stable identity, geometry and optional image binding. The renderer keys the spatial plan by display ID and palette topology. Capture providers are keyed by actual image input. Direct uses the selected display. Optional Virtual blending reuses identical sources, samples distinct monitor/pattern sources as needed, and averages up to four display contributions before the shared compositor. The selected display provides display-relative masks. Details are in [virtual display architecture](VIRTUAL_DISPLAY_REPORT.md) and [configuration migration](CONFIGURATION_V3.md).
+Format 3 separates each room display's stable identity, geometry and optional image binding. The renderer keys the spatial plan by display ID and palette topology. Capture providers are keyed by actual image input. Direct uses the selected display. Optional Virtual blending reuses identical sources, samples distinct monitor/pattern sources as needed, and averages up to four display contributions before the shared compositor. The selected display provides display-relative masks. Details are in [virtual display architecture](docs/development/VIRTUAL_DISPLAY_REPORT.md) and [configuration migration](docs/development/CONFIGURATION_V3.md).
 
-The selected display can consume a normalized foreground or pinned window. X11 uses XComposite/XRender. Windows uses Graphics Capture and the same reduced staging path as DXGI. Studio calibration and native SGLP continue to gate capture independently. See [window capture](WINDOW_CAPTURE_REPORT.md) for lifecycle and acceptance boundaries.
+The selected display can consume a normalized foreground or pinned window. X11 uses XComposite/XRender. Windows uses Graphics Capture and the same reduced staging path as DXGI. Studio calibration and native SGLP continue to gate capture independently. See [window capture](docs/development/WINDOW_CAPTURE_REPORT.md) for lifecycle and acceptance boundaries.

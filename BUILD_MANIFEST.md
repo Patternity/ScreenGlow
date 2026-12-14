@@ -3,7 +3,7 @@
 ## Physical sampling development build (branch `physical-sampling-correction`)
 
 A side-by-side development build for acceptance of Physical surface sampling
-([PHYSICAL_SAMPLING_CORRECTION_REPORT.md](PHYSICAL_SAMPLING_CORRECTION_REPORT.md)). It does not
+([PHYSICAL_SAMPLING_CORRECTION_REPORT.md](docs/development/PHYSICAL_SAMPLING_CORRECTION_REPORT.md)). It does not
 replace the main development build below: `dist/linux-x86_64`, `dist/windows-x86_64` and the
 archives in `dist/` are unchanged.
 
@@ -97,4 +97,4 @@ Each folder carries `SHA256SUMS`.
 | Client pipeline over HTTP against the packaged release (Linux and Proton) | pass |
 | Windows release updater under Wine: success, and rollback on a broken CLI | pass ([Proton](docs/results/update-system/windows-proton.txt)); **not** native acceptance |
 | fmt, strict Clippy (Linux, Windows target), 269 tests, 53 reference vectors | pass ([log](docs/results/update-system/final-verification.txt)) |
-| Native Windows, real GitHub release | pending ([checklist](UPDATE_ACCEPTANCE_CHECKLIST.md)) |
+| Native Windows, real GitHub release | pending ([checklist](docs/development/UPDATE_ACCEPTANCE_CHECKLIST.md)) |

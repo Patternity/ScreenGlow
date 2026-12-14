@@ -165,19 +165,19 @@ session bus; the user's desktop, launcher and autostart were not touched):
 | Override profile, headless | nothing registered; `--install-launcher --config-root` refused |
 | Tray (minimal StatusNotifierWatcher) | `Id=screenglow`, pixmaps 16–64 px identical to the supplied PNG files |
 
-Logs: [linux-isolated-verification.txt](docs/results/application-icon/linux-isolated-verification.txt).
+Logs: [linux-isolated-verification.txt](../results/application-icon/linux-isolated-verification.txt).
 
 **Windows cross-compilation** (cargo-xwin, `x86_64-pc-windows-msvc`, lld-link):
 
 - `cargo xwin clippy -p screenglow-app --all-targets`: no warnings. Release build succeeded; the only linker
   messages are the pre-existing LNK4099 notes about missing CRT PDB files.
-- PE resources ([windows-resources.txt](docs/results/application-icon/windows-resources.txt)):
+- PE resources ([windows-resources.txt](../results/application-icon/windows-resources.txt)):
   `screenglow.exe` is a GUI-subsystem executable. Its `RT_GROUP_ICON` 1 lists 16–256 px, and all seven
   `RT_ICON` images are byte-identical to the ICO images. `screenglow-cli.exe` is a console-subsystem
   executable with no icon resource.
 
 **Proton 11** (Wine, not native Windows; scratch prefix, private Xvfb;
-[proton.txt](docs/results/application-icon/proton.txt)):
+[proton.txt](../results/application-icon/proton.txt)):
 
 - `screenglow.exe` from the development build: the window carries 32 × 32 and 16 × 16 icons from the artwork.
   The tray was created from resource 1, with no fallback and no "no system tray" message. Exit code 0.

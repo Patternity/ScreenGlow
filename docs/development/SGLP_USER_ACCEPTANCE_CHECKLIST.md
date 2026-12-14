@@ -1,6 +1,6 @@
 # SGLP user acceptance checklist
 
-Use the [isolated demonstration profile](docs/sglp-demo/README.md) and its [interactive procedure](docs/sglp-demo/ACCEPTANCE.md). Keep a record of the tested build, platform, source mode, and whether the receiver was simulated or physical.
+Use the [isolated demonstration profile](../sglp-demo/README.md) and its [interactive procedure](../sglp-demo/ACCEPTANCE.md). Keep a record of the tested build, platform, source mode, and whether the receiver was simulated or physical.
 
 | Check | Expected observation |
 | --- | --- |

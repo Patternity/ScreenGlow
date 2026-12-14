@@ -30,15 +30,15 @@ The Linux release suite used the production sender, embedded server, engine, com
 | Bake stability | One initial fallback plan and one native plan. Counters remained at two in each steady native run |
 | Source change observation | Roughly 5–6 ms from sender spawn to logged native ownership and from sender interrupt to logged fallback in the local pattern run, sampled with 5 ms polling |
 
-The switch timing includes the demo process and observation overhead. Simulator delivery rates reflect frame deduplication and latest-state replacement. They do not measure light emission. See [summary.csv](docs/sglp-demo/measurements/summary.csv), [raw measurements](docs/sglp-demo/measurements/), and the [interactive profile guide](docs/sglp-demo/README.md).
+The switch timing includes the demo process and observation overhead. Simulator delivery rates reflect frame deduplication and latest-state replacement. They do not measure light emission. See [summary.csv](../sglp-demo/measurements/summary.csv), [raw measurements](../sglp-demo/measurements/), and the [interactive profile guide](../sglp-demo/README.md).
 
 ## Interactive LunaLight verification
 
 The interactive Linux instance uses an isolated profile at 15% brightness with a LunaLight binding copied locally from the existing setup and five emulated lights. The Canonical sender is active. The real LunaLight reached the connected state and the scheduler recorded delivery at the profile's 15 Hz cap during the trial. Device writes establish software delivery. Optical color and directional accuracy require the user's visual observation.
 
-- [Canonical room and link status](docs/sglp-demo/screenshots/canonical-room.png)
-- [Game Integration and incoming spherical field](docs/sglp-demo/screenshots/game-integration.png)
-- [Sanitized physical scheduler samples](docs/sglp-demo/measurements/physical-scheduler.csv)
+- [Canonical room and link status](../sglp-demo/screenshots/canonical-room.png)
+- [Game Integration and incoming spherical field](../sglp-demo/screenshots/game-integration.png)
+- [Sanitized physical scheduler samples](../sglp-demo/measurements/physical-scheduler.csv)
 - [Interactive acceptance checklist](SGLP_USER_ACCEPTANCE_CHECKLIST.md)
 
 ## Artifacts and remaining platform work

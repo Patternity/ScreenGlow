@@ -1,7 +1,7 @@
 # Physical Sampling Correction and Traditional Ambilight Separation
 
 Branch `physical-sampling-correction` (from `sampling-audit` at `340d374`). Local signed commits only;
-nothing merged or pushed. Artifacts: [`docs/results/physical-sampling-correction/`](docs/results/physical-sampling-correction/).
+nothing merged or pushed. Artifacts: [`docs/results/physical-sampling-correction/`](../results/physical-sampling-correction/).
 
 ## Summary
 
@@ -294,13 +294,13 @@ three depths and two spreads (`moving_stripes_reproduce_the_baked_weights_and_fo
 | Legacy-scoped suites: `sampling_symmetry` 17, `physical_projection` 16, `parity` 15, `reference_tests` 11 | passed |
 | Surface unit tests (coverage symmetry, 2×2 = general resampling, area means), app `sampling_ui` 3 | passed |
 | Python reference vectors | 53 match |
-| Windows target under Proton 11 (Wine, not native): core lib 65, `physical_sampling` 16, `engine` 34, `sampling_symmetry` 17, `physical_projection` 16, `parity` 15, `reference_tests` 11, `glow_events` 7, `sglp_engine_matrix` 7, `sglp_vectors` 1 | all passed ([log](docs/results/physical-sampling-correction/tests-windows-proton.txt)) |
-| Headless 5 s engine run of the packaged builds (Linux; Windows under Proton) | exit 0 / exit 0 ([smoke](docs/results/physical-sampling-correction/smoke.txt)) |
+| Windows target under Proton 11 (Wine, not native): core lib 65, `physical_sampling` 16, `engine` 34, `sampling_symmetry` 17, `physical_projection` 16, `parity` 15, `reference_tests` 11, `glow_events` 7, `sglp_engine_matrix` 7, `sglp_vectors` 1 | all passed ([log](../results/physical-sampling-correction/tests-windows-proton.txt)) |
+| Headless 5 s engine run of the packaged builds (Linux; Windows under Proton) | exit 0 / exit 0 ([smoke](../results/physical-sampling-correction/smoke.txt)) |
 
 ## Performance
 
 Identical synthetic scenes and frames; before = `340d374`, built separately
-([`bench-before-after.txt`](docs/results/physical-sampling-correction/bench-before-after.txt)).
+([`bench-before-after.txt`](../results/physical-sampling-correction/bench-before-after.txt)).
 Spatial render is the median ms per frame.
 
 | Scene | Before (Physical projection, old palette) | After, Traditional | After, Physical surface |
@@ -319,7 +319,7 @@ Spatial render is the median ms per frame.
 - **Accent analysis:** 0.0155 → 0.0453 ms per changed frame, because every pixel is now counted.
 - **Allocations per frame:** 0 in every scene.
 - **In the application** (private Xvfb, software OpenGL; details in
-  [`app-measurements.txt`](docs/results/physical-sampling-correction/app-measurements.txt)):
+  [`app-measurements.txt`](../results/physical-sampling-correction/app-measurements.txt)):
   - **Physical:** 2.0 % process CPU, about 127 MB RSS.
   - **Traditional:** 3.3 % with black bars off, 8–15 % with black bars on. Here the captured screen
     shows ScreenGlow's own changing window, which the cropped, brightness-weighted sampler
@@ -335,8 +335,8 @@ of a tap per cell.
 
 | Artifact | SHA-256 |
 | --- | --- |
-| `dist/physical-sampling/ScreenGlow-0.1.0-linux-x86_64.zip` | see [BUILD_MANIFEST.md](BUILD_MANIFEST.md) |
-| `dist/physical-sampling/ScreenGlow-0.1.0-windows-x86_64.zip` | see [BUILD_MANIFEST.md](BUILD_MANIFEST.md) |
+| `dist/physical-sampling/ScreenGlow-0.1.0-linux-x86_64.zip` | see [BUILD_MANIFEST.md](../../BUILD_MANIFEST.md) |
+| `dist/physical-sampling/ScreenGlow-0.1.0-windows-x86_64.zip` | see [BUILD_MANIFEST.md](../../BUILD_MANIFEST.md) |
 | `dist/physical-sampling-linux-x86_64/`, `dist/physical-sampling-windows-x86_64/` | unpacked, with `SHA256SUMS` |
 
 The builds were made from commit `a8723e7` with `tools/package-release.sh --prerelease`, unsigned.

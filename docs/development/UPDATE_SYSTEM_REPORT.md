@@ -1,9 +1,9 @@
 # Software update system report
 
 Branch `update-system`; application code at `3daa290`. Nothing has been pushed, merged into `main`
-or published. Specifications: [UPDATE_PROTOCOL.md](UPDATE_PROTOCOL.md). Procedures and key management:
-[RELEASE_PROCESS.md](RELEASE_PROCESS.md). Native checks: [UPDATE_ACCEPTANCE_CHECKLIST.md](UPDATE_ACCEPTANCE_CHECKLIST.md).
-Builds: [BUILD_MANIFEST.md](BUILD_MANIFEST.md).
+or published. Specifications: [UPDATE_PROTOCOL.md](../../UPDATE_PROTOCOL.md). Procedures and key management:
+[RELEASE_PROCESS.md](../../RELEASE_PROCESS.md). Native checks: [UPDATE_ACCEPTANCE_CHECKLIST.md](UPDATE_ACCEPTANCE_CHECKLIST.md).
+Builds: [BUILD_MANIFEST.md](../../BUILD_MANIFEST.md).
 
 ## Implemented
 
@@ -80,7 +80,7 @@ Builds: [BUILD_MANIFEST.md](BUILD_MANIFEST.md).
 ## Known limitations
 
 - **No production key and no official repository.** Updates are disabled until the owner authorizes
-  `Patternity/screenglow` and an offline key ([RELEASE_PROCESS.md](RELEASE_PROCESS.md)).
+  `Patternity/screenglow` and an offline key ([RELEASE_PROCESS.md](../../RELEASE_PROCESS.md)).
 - **No online key revocation, no freeze-attack detection.** Compromise recovery is documented.
 - **Windows executables are not Authenticode-signed.** SmartScreen or Defender prompts are possible
   and need native observation.

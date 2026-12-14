@@ -31,4 +31,4 @@ Native Windows Graphics Capture, notification area and physical hardware need th
 - `e322b69` multi-display composition and source restoration tests.
 - `ffd7685` secondary directional field scheduling and regression coverage.
 
-See [build manifest](BUILD_MANIFEST.md) for development paths, source revision and hashes. The next acceptance step is native Windows, then a short controlled Linux and Windows multi-source session with real window lifecycle events, SGLP transitions, BLE and visual output recorded separately.
+See [build manifest](../../BUILD_MANIFEST.md) for development paths, source revision and hashes. The next acceptance step is native Windows, then a short controlled Linux and Windows multi-source session with real window lifecycle events, SGLP transitions, BLE and visual output recorded separately.

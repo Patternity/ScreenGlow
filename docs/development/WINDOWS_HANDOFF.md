@@ -28,7 +28,7 @@ A format 1 configuration from the previous build is upgraded on first save and t
 is kept as `config.v1.json`. The clipboard now uses the native Windows clipboard (eframe
 `clipboard` feature); the interface is always dark.
 
-Local settings are stored at `%LOCALAPPDATA%\ScreenGlow\config.json` by default (an earlier `%LOCALAPPDATA%\screenglow-rs\config.json` is copied there once; see [INSTALLATION_FREE_USAGE.md](INSTALLATION_FREE_USAGE.md)). Import reads either Python `room.json` or the versioned Rust file. In Room, select each unavailable display already on the plan and use **Bind to Windows display** to preserve its geometry. On the Audio tab, configure a route for the current Windows default render endpoint (or the wildcard route when none is known). For imported BLE devices, use Devices > Search, then select the existing room light and use **Enable Discovered Device**. Matching time-varying private BLE addresses across machines is outside this import workflow.
+Local settings are stored at `%LOCALAPPDATA%\ScreenGlow\config.json` by default (an earlier `%LOCALAPPDATA%\screenglow-rs\config.json` is copied there once; see [INSTALLATION_FREE_USAGE.md](../../INSTALLATION_FREE_USAGE.md)). Import reads either Python `room.json` or the versioned Rust file. In Room, select each unavailable display already on the plan and use **Bind to Windows display** to preserve its geometry. On the Audio tab, configure a route for the current Windows default render endpoint (or the wildcard route when none is known). For imported BLE devices, use Devices > Search, then select the existing room light and use **Enable Discovered Device**. Matching time-varying private BLE addresses across machines is outside this import workflow.
 
 ## Build and test
 

@@ -16,7 +16,7 @@ A linear-light mean answers a different question from accent selection. It prese
 
 ## Experiment
 
-[Source frames and output swatches](docs/results/color-perception/comparison.png) · [SVG](docs/results/color-perception/comparison.svg) · [RGB and HSV results](docs/results/color-perception/points.csv) · [Motion trace](docs/results/color-perception/motion.csv) · [Timing](docs/results/color-perception/timing.csv)
+[Source frames and output swatches](../results/color-perception/comparison.png) · [SVG](../results/color-perception/comparison.svg) · [RGB and HSV results](../results/color-perception/points.csv) · [Motion trace](../results/color-perception/motion.csv) · [Timing](../results/color-perception/timing.csv)
 
 The plate has six synthetic source frames and nine output points per method. The points use the production Physical projection taps on a 3×3 grid with a fixed screen and fixed geometry. This isolates color sampling and tone. The experiment excludes real capture, smoothing, audio, emitter mixing, BLE and optical output. Alternative samplers use stride-two sampling and fixed full-frame bands with letterbox cropping disabled. Stock and Shadow curve use the production crop. The dark-scene stock/alternative comparisons therefore include a crop difference. Stock versus Shadow curve isolates the tone operation.
 
