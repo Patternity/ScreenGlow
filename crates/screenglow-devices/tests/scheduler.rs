@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use screenglow_core::engine::backend::{DeviceOutput, LinkState, OutputFrame};
+use screenglow_core::engine::backend::{DeviceOutput, LinkState, LinkStatus, OutputFrame};
 use screenglow_core::model::{DeviceId, Transport};
 use screenglow_core::protocol::{POWER_OFF, POWER_ON, STATE_QUERY, color_payload, to_hex};
 use screenglow_devices::{Driver, DriverHandle, DriverOptions, SimulatedDevice, SimulatedNetwork};
@@ -220,6 +220,55 @@ fn picture_wakes_a_confirmed_off_lamp() {
         network.powered("lamp"),
         Some(true),
         "a multi-point picture powers the lamp on first"
+    );
+    driver.close();
+}
+
+#[test]
+fn a_restored_power_off_latch_keeps_the_lamp_off_until_an_explicit_request() {
+    let network = SimulatedNetwork::new();
+    network.configure(
+        "lamp",
+        SimulatedDevice {
+            powered: false,
+            ..SimulatedDevice::default()
+        },
+    );
+    let (driver, handle) = start(&network);
+    let lamp = device("lamp");
+    handle.latch_power(&lamp, false);
+    handle.publish(HashMap::from([(
+        lamp.clone(),
+        frame(&[[200, 0, 0], [0, 0, 200]], 20),
+    )]));
+    wait(
+        || handle.statuses().get(&lamp).is_some_and(LinkStatus::is_connected),
+        "the link",
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        network.powered("lamp"),
+        Some(false),
+        "the latch never powers the lamp on"
+    );
+    assert!(
+        color_writes(&network, "lamp").is_empty(),
+        "no frames while latched off"
+    );
+    assert!(
+        !network
+            .writes("lamp")
+            .iter()
+            .any(|write| write[8..] == POWER_ON || write[8..] == POWER_OFF),
+        "restoring the latch sends no power command"
+    );
+    // A latch never replaces an explicit request of this session.
+    handle.set_power(&lamp, true);
+    handle.latch_power(&lamp, false);
+    wait(|| network.powered("lamp") == Some(true), "explicit power on");
+    wait(
+        || !color_writes(&network, "lamp").is_empty(),
+        "frames after power on",
     );
     driver.close();
 }

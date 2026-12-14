@@ -85,7 +85,10 @@ impl std::fmt::Debug for Tray {
 impl Tray {
     /// Creates the tray icon; `None` when the desktop has no tray host. Must run on the
     /// thread that owns the window's event loop (required on Windows).
-    pub(crate) fn start(wake: Wake, state: TrayState) -> Option<Self> {
+    /// Starts the icon. With `wait_for_host` (a login launch, which can run before the
+    /// desktop's tray host), a missing host is not an error: the icon appears when the host
+    /// does, and [`available`](Self::available) stays false until then.
+    pub(crate) fn start(wake: Wake, state: TrayState, wait_for_host: bool) -> Option<Self> {
         let (sender, actions) = channel();
         // The menu service invokes callbacks under its state lock. Waking egui can
         // take a context lock, so the callback only signals this relay.
@@ -102,7 +105,7 @@ impl Tray {
             let _ = poke.try_send(());
         });
         let available = Arc::new(AtomicBool::new(true));
-        match platform::PlatformTray::start(sender, wake, Arc::clone(&available), &state) {
+        match platform::PlatformTray::start(sender, wake, Arc::clone(&available), &state, wait_for_host) {
             Ok(platform) => Some(Self {
                 platform,
                 actions,
@@ -292,6 +295,7 @@ mod platform {
             wake: Wake,
             available: Arc<AtomicBool>,
             state: &TrayState,
+            wait_for_host: bool,
         ) -> Result<Self, ksni::Error> {
             const SIZE: u32 = 32;
             // ksni wants ARGB32 in network byte order.
@@ -311,8 +315,10 @@ mod platform {
                     data,
                 }],
             };
-            // Fails when no StatusNotifierWatcher exists, so the window is never hidden then.
-            let handle = tray.spawn()?;
+            // Without `wait_for_host`, fails when no StatusNotifierWatcher exists, so the window
+            // is never hidden then. With it, ksni reports the missing host through
+            // `watcher_offline` before returning and `watcher_online` once it appears.
+            let handle = tray.assume_sni_available(wait_for_host).spawn()?;
             // The blocking ksni update waits for the D-Bus service to acknowledge
             // the new menu. Keep this round trip off the window event loop.
             let (update, receiver) = sync_channel(1);
@@ -371,6 +377,7 @@ mod platform {
             wake: Wake,
             _available: Arc<AtomicBool>,
             state: &TrayState,
+            _wait_for_host: bool,
         ) -> Result<Self, Box<dyn std::error::Error>> {
             const SIZE: u32 = 32;
             let window_item = MenuItem::with_id("window", state.window_label(), true, None);
@@ -474,6 +481,7 @@ mod platform {
             _wake: Wake,
             _available: Arc<AtomicBool>,
             _state: &TrayState,
+            _wait_for_host: bool,
         ) -> Result<Self, &'static str> {
             Err("no tray implementation on this platform")
         }

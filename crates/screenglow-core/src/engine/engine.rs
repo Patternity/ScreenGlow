@@ -1134,6 +1134,16 @@ impl Engine {
         }
     }
 
+    /// Restores devices the user switched off in an earlier session: they stay dark and
+    /// receive no frames, so lighting never powers them on, until an explicit power request.
+    pub fn restore_power_off(&mut self, devices: impl IntoIterator<Item = DeviceId>) {
+        for device in devices {
+            self.devices.latch_power(&device, false);
+            self.physical_power.insert(device, false);
+        }
+        self.dirty.compose = true;
+    }
+
     fn set_device_power(&mut self, device: &DeviceId, on: bool) {
         self.physical_power.insert(device.clone(), on);
         self.feedback.cancel_device(device);

@@ -110,6 +110,7 @@ struct DeviceState {
     published: Vec<HashMap<DeviceId, OutputFrame>>,
     statuses: HashMap<DeviceId, LinkStatus>,
     power: Vec<(DeviceId, bool)>,
+    latched: Vec<(DeviceId, bool)>,
 }
 
 #[derive(Clone, Default)]
@@ -122,6 +123,10 @@ impl DeviceOutput for FakeDevices {
 
     fn set_power(&self, device: &DeviceId, on: bool) {
         self.0.lock().expect("devices").power.push((device.clone(), on));
+    }
+
+    fn latch_power(&self, device: &DeviceId, on: bool) {
+        self.0.lock().expect("devices").latched.push((device.clone(), on));
     }
 
     fn statuses(&self) -> HashMap<DeviceId, LinkStatus> {
@@ -433,6 +438,40 @@ fn power_off_is_forwarded_and_blacks_the_preview() {
     let view = h.engine.take_view().expect("view");
     let preview = &view.preview[&screenglow_core::model::LightId::new("lamp")];
     assert!(preview.iter().all(|c| *c == [0, 0, 0]));
+}
+
+#[test]
+fn a_restored_power_off_stays_dark_without_a_power_command() {
+    let mut h = harness(settings(BaseSource::Static));
+    h.engine.set_presence(Presence {
+        window_visible: true,
+        ..Presence::default()
+    });
+    h.engine.restore_power_off([device()]);
+    h.devices.connect(&device(), 18);
+    h.engine.handle(Command::SetRunning(true), 0.0);
+    run_until(&mut h.engine, 0.0, 0.5, 0.016);
+    {
+        let state = h.devices.0.lock().expect("devices");
+        // The driver withholds frames from a latched device; no command is sent to it.
+        assert_eq!(state.latched, vec![(device(), false)]);
+        assert!(state.power.is_empty(), "restoring sends no power command");
+    }
+    let lamp = screenglow_core::model::LightId::new("lamp");
+    let view = h.engine.take_view().expect("view");
+    assert!(
+        view.preview[&lamp].iter().all(|c| *c == [0, 0, 0]),
+        "shown as off"
+    );
+    // Switching it on explicitly resumes lighting.
+    h.engine.handle(Command::SetPower(device(), true), 0.5);
+    run_until(&mut h.engine, 0.5, 1.0, 0.016);
+    assert_eq!(h.devices.0.lock().expect("devices").power, vec![(device(), true)]);
+    let view = h.engine.take_view().expect("view");
+    assert!(
+        view.preview[&lamp].iter().any(|c| *c != [0, 0, 0]),
+        "lit after power on"
+    );
 }
 
 #[test]

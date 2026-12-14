@@ -840,6 +840,15 @@ fn legacy_configuration_migrates_like_reference() {
     // Window preferences of the Rust build.
     assert_eq!(object.remove("minimize_to_tray"), Some(Value::from(true)));
     assert_eq!(object.remove("close_to_tray"), Some(Value::from(false)));
+    // Startup preferences: no login autostart, lighting stays stopped.
+    assert_eq!(
+        object.remove("startup"),
+        Some(serde_json::json!({
+            "launch_at_login": false,
+            "start_minimized": true,
+            "lighting": "Keep lighting stopped"
+        }))
+    );
     // Game integration (SGLP) is disabled by default; no Listener Anchor is stored.
     let game = object.remove("game").expect("game settings");
     assert_eq!(game["enabled"], Value::from(false));

@@ -12,10 +12,16 @@ use screenglow_sglp::Adoption;
 ///
 /// Also returns the environment variables that were ignored because they were not absolute.
 pub(crate) fn resolve(config_root: Option<&Path>) -> Result<(ConfigPaths, Vec<&'static str>), PathError> {
-    if let Some(root) = config_root {
-        return Ok((ConfigPaths::under(&absolute(root)), Vec::new()));
-    }
     let base = base_directories();
+    if let Some(root) = config_root {
+        let mut paths = ConfigPaths::under(&absolute(root));
+        // Single-instance files of an isolated profile still live in the session's runtime
+        // directory (keyed by profile): a deep profile path would exceed the socket limit.
+        paths.runtime = ConfigPaths::standard(Platform::current(), &base)
+            .ok()
+            .and_then(|standard| standard.runtime);
+        return Ok((paths, Vec::new()));
+    }
     let paths = ConfigPaths::standard(Platform::current(), &base)?;
     Ok((paths, base.ignored))
 }

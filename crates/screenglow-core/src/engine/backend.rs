@@ -270,6 +270,15 @@ pub trait DeviceOutput: Send {
     /// Requests a power state; the newest request replaces an unsent older one.
     fn set_power(&self, device: &DeviceId, on: bool);
 
+    /// Restores a power state remembered from an earlier session without sending a command.
+    ///
+    /// A device latched off receives no frames, so a lamp the user switched off is not
+    /// powered on by lighting; the next [`set_power`](Self::set_power) replaces the latch.
+    /// An explicit request made earlier in this session is kept.
+    fn latch_power(&self, device: &DeviceId, on: bool) {
+        let _ = (device, on);
+    }
+
     /// The current link statuses.
     fn statuses(&self) -> HashMap<DeviceId, LinkStatus>;
 }

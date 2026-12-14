@@ -17,6 +17,7 @@ Options:
   --no-bluetooth            Do not use the system Bluetooth stack (emulated devices only)
   --headless                Run the engine without a window (with --seconds or until SIGINT)
   --tray                    Start hidden in the system tray (if the desktop has one)
+  --autostart               Started at login: apply Startup & Behavior without taking focus
   --save                    In headless mode, save the configuration on exit
   -h, --help                Show this help";
 
@@ -33,6 +34,7 @@ pub(crate) struct Options {
     pub(crate) no_bluetooth: bool,
     pub(crate) headless: bool,
     pub(crate) tray: bool,
+    pub(crate) autostart: bool,
     pub(crate) save: bool,
     pub(crate) help: bool,
 }
@@ -55,6 +57,7 @@ impl Options {
                 "--no-bluetooth" => options.no_bluetooth = true,
                 "--headless" => options.headless = true,
                 "--tray" => options.tray = true,
+                "--autostart" => options.autostart = true,
                 "--save" => options.save = true,
                 "-h" | "--help" => options.help = true,
                 "--seconds" => {
@@ -98,7 +101,8 @@ mod tests {
             "--metrics",
         ])
         .expect("valid");
-        assert!(options.start && options.metrics);
+        assert!(options.start && options.metrics && !options.autostart);
+        assert!(parse(&["--autostart"]).expect("valid").autostart);
         assert_eq!(options.seconds, Some(2.5));
         assert_eq!(options.config_root, Some(PathBuf::from("/tmp/x")));
         assert!(parse(&["--seconds"]).is_err());

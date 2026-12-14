@@ -8,12 +8,14 @@
 
 mod alignment;
 mod app;
+mod autostart;
 mod bootstrap;
 mod calibration_ui;
 mod cli;
 mod elevation;
 mod events_ui;
 mod inspector;
+mod instance;
 mod integration_ui;
 mod logging;
 mod names;
@@ -31,10 +33,12 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use eframe::egui;
-use screenglow_core::config::{self, ConfigPaths};
+use screenglow_core::config::{self, ConfigPaths, Profile};
 use screenglow_core::engine::backend::Backends;
 use screenglow_core::engine::runner::EngineHandle;
 use screenglow_core::engine::{Command, Engine, Presence};
+use screenglow_core::model::{StartupLighting, StartupSettings};
+use screenglow_core::state::{AppState, StateLoad};
 use screenglow_devices::{Driver, DriverOptions, SimulatedNetwork};
 #[cfg(target_os = "linux")]
 use screenglow_platform::linux::{PipeWireMonitor as PlaybackMonitor, resource_usage};
@@ -91,7 +95,17 @@ pub fn run_main(entry: Entry) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // Claim the profile before touching its files: only one instance migrates, logs and
+    // connects to lights.
+    let (guard, claim_error) = match instance::claim(&paths) {
+        Ok(instance::Claim::Primary(guard)) => (Some(guard), None),
+        Ok(instance::Claim::Running) => return hand_over(&options, &paths),
+        Err(error) => (None, Some(error)),
+    };
     let log_path = logging::init(level, Some(&paths.logs));
+    if let Some(error) = claim_error {
+        tracing::warn!(%error, "the single-instance lock is unavailable; another instance may run");
+    }
     for variable in ignored {
         tracing::warn!(
             variable,
@@ -99,7 +113,7 @@ pub fn run_main(entry: Entry) -> ExitCode {
         );
     }
     let migration = storage::migrate(&mut paths);
-    match run(&options, paths, log_path, migration) {
+    match run(&options, paths, log_path, migration, guard.as_ref()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!("{error:#}");
@@ -107,6 +121,23 @@ pub fn run_main(entry: Entry) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Another instance owns the profile: a manual launch shows its window; login, tray and
+/// headless launches never take focus.
+fn hand_over(options: &Options, paths: &ConfigPaths) -> ExitCode {
+    if options.headless {
+        eprintln!("screenglow: ScreenGlow is already running with this configuration");
+        return ExitCode::FAILURE;
+    }
+    if options.autostart || options.tray {
+        return ExitCode::SUCCESS;
+    }
+    match instance::activate(paths) {
+        Ok(()) => eprintln!("ScreenGlow is already running; showing its window."),
+        Err(error) => eprintln!("ScreenGlow is already running (its window could not be shown: {error})."),
+    }
+    ExitCode::SUCCESS
 }
 
 #[cfg(windows)]
@@ -141,6 +172,61 @@ struct Startup {
     driver: Driver,
     paths: ConfigPaths,
     message: Option<String>,
+    /// State restored from the previous session.
+    state: AppState,
+    /// False when a newer build wrote the state file, which is then never overwritten.
+    state_writable: bool,
+}
+
+/// Reads the previous session's state; a missing or unreadable file means defaults.
+fn load_state(paths: &ConfigPaths) -> (AppState, bool) {
+    let (state, load) = AppState::load(&paths.state_file());
+    match load {
+        StateLoad::Loaded | StateLoad::Missing => (state, true),
+        StateLoad::Unreadable(error) => {
+            tracing::warn!(%error, "the application state could not be read; defaults apply");
+            (state, true)
+        }
+        StateLoad::Newer(version) => {
+            tracing::warn!(
+                version,
+                "the application state was written by a newer build and is left unchanged"
+            );
+            (state, false)
+        }
+    }
+}
+
+/// Whether lighting starts with the window: `--start` always does, otherwise the user's
+/// Startup & Behavior choice decides.
+fn starts_lighting(explicit: bool, startup: &StartupSettings, state: &AppState) -> bool {
+    explicit
+        || match startup.lighting {
+            StartupLighting::Start => true,
+            StartupLighting::Restore => state.lighting_running,
+            StartupLighting::Stopped => false,
+        }
+}
+
+/// Reports a login registration that no longer matches this copy or the user's intent.
+fn autostart_notice(backend: &dyn autostart::Backend, startup: &StartupSettings) -> Option<String> {
+    let status = match autostart::Status::read(backend, autostart::gui_executable()) {
+        Ok(status) => status,
+        Err(error) => {
+            tracing::warn!(%error, "the login autostart entry could not be read");
+            return None;
+        }
+    };
+    if let Some(stale) = status.stale() {
+        return Some(format!(
+            "Login autostart starts {}, not this copy of ScreenGlow; repair it in Settings → Startup & Behavior",
+            stale.display()
+        ));
+    }
+    (startup.launch_at_login && status.registration == autostart::Registration::Absent).then(|| {
+        "ScreenGlow was removed from login startup outside ScreenGlow; turn it on again in Settings → Startup & Behavior if needed"
+            .to_owned()
+    })
 }
 
 fn prepare(options: &Options, paths: ConfigPaths, migration: Option<String>) -> anyhow::Result<Startup> {
@@ -186,11 +272,35 @@ fn prepare(options: &Options, paths: ConfigPaths, migration: Option<String>) -> 
         devices: Box::new(driver.handle()),
         resources: Some(resource_usage),
     };
-    let engine = Engine::new(Arc::new(settings.clone()), backends, outputs, 0.0);
+    let mut engine = Engine::new(Arc::new(settings.clone()), backends, outputs, 0.0);
+    let (state, state_writable) = load_state(&paths);
+    // Lights switched off in an earlier session stay off until switched on explicitly.
+    let latched: Vec<_> = state
+        .powered_off
+        .iter()
+        .filter(|device| {
+            settings
+                .room
+                .lights
+                .iter()
+                .any(|light| light.device.as_ref() == Some(*device))
+        })
+        .cloned()
+        .collect();
+    if !latched.is_empty() {
+        tracing::info!(devices = latched.len(), "restoring lights the user switched off");
+    }
+    engine.restore_power_off(latched);
+    let autostart_message = if options.headless || paths.profile != Profile::Standard {
+        None
+    } else {
+        autostart::system_backend().and_then(|backend| autostart_notice(backend.as_ref(), &settings.startup))
+    };
     let message = [
         migration,
         loaded.message,
         display_error.map(|error| format!("Screen capture unavailable: {error}")),
+        autostart_message,
     ]
     .into_iter()
     .flatten()
@@ -204,6 +314,8 @@ fn prepare(options: &Options, paths: ConfigPaths, migration: Option<String>) -> 
         driver,
         paths,
         message,
+        state,
+        state_writable,
     })
 }
 
@@ -284,11 +396,51 @@ fn start_live_engine(
     Ok((handle, server))
 }
 
+/// A second manual launch sets the returned flag and wakes the window.
+fn listen_for_activation(
+    instance: Option<&instance::Guard>,
+    context_slot: &Arc<OnceLock<egui::Context>>,
+) -> Arc<AtomicBool> {
+    let activation = Arc::new(AtomicBool::new(false));
+    if let Some(instance) = instance {
+        let flag = Arc::clone(&activation);
+        let slot = Arc::clone(context_slot);
+        if let Err(error) = instance.listen(Arc::new(move || {
+            flag.store(true, Ordering::Relaxed);
+            if let Some(context) = slot.get() {
+                context.request_repaint();
+            }
+        })) {
+            tracing::warn!(%error, "another launch cannot show this window");
+        }
+    }
+    activation
+}
+
+fn window_options(options: &Options) -> eframe::NativeOptions {
+    let icon = egui::IconData {
+        rgba: tray::icon_rgba(64),
+        width: 64,
+        height: 64,
+    };
+    eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("ScreenGlow")
+            .with_icon(Arc::new(icon))
+            .with_inner_size([1320.0, 820.0])
+            .with_min_inner_size([760.0, 520.0])
+            // A login launch never takes focus from what the user is already doing.
+            .with_active(!options.autostart),
+        ..eframe::NativeOptions::default()
+    }
+}
+
 fn run(
     options: &Options,
     paths: ConfigPaths,
     log_path: Option<std::path::PathBuf>,
     migration: Option<String>,
+    instance: Option<&instance::Guard>,
 ) -> anyhow::Result<()> {
     let startup = prepare(options, paths, migration)?;
     let close_requested = Arc::new(AtomicBool::new(false));
@@ -311,21 +463,13 @@ fn run(
     if options.headless {
         return run_headless(startup, options, &close_requested);
     }
-    let start = options.start;
-    let start_in_tray = options.tray;
-    let icon = egui::IconData {
-        rgba: tray::icon_rgba(64),
-        width: 64,
-        height: 64,
-    };
-    let native = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("ScreenGlow")
-            .with_icon(Arc::new(icon))
-            .with_inner_size([1320.0, 820.0])
-            .with_min_inner_size([760.0, 520.0]),
-        ..eframe::NativeOptions::default()
-    };
+    let activation = listen_for_activation(instance, &context_slot);
+    let start = starts_lighting(options.start, &startup.settings.startup, &startup.state);
+    // A login launch with Start minimized stays in the tray (minimized until a late tray
+    // host appears); `--tray` keeps its explicit meaning.
+    let login_tray = options.autostart && startup.settings.startup.start_minimized;
+    let start_in_tray = options.tray || login_tray;
+    let native = window_options(options);
     let mut startup = Some(startup);
     let (exit_cleanup, cleanup) = std::sync::mpsc::channel::<app::ExitCleanup>();
     let result = eframe::run_native(
@@ -338,6 +482,8 @@ fn run(
                 driver,
                 paths,
                 message,
+                state,
+                state_writable,
             } = startup.take().ok_or("the window was created twice")?;
             let context = creation.egui_ctx.clone();
             let _ = context_slot.set(context.clone());
@@ -359,7 +505,12 @@ fn run(
                     running: start,
                     ..tray::TrayState::default()
                 },
+                login_tray,
             );
+            let autostart = (paths.profile == Profile::Standard)
+                .then(autostart::system_backend)
+                .flatten();
+            let state_path = state_writable.then(|| paths.state_file());
             let services = app::Services {
                 engine: handle,
                 game_server,
@@ -369,11 +520,16 @@ fn run(
                 log_path,
                 tray,
                 start_in_tray,
+                wait_for_tray: login_tray,
+                activation,
+                autostart,
+                state_path,
             };
             Ok(Box::new(app::ScreenGlowApp::new(
                 &context,
                 settings,
                 services,
+                state,
                 message,
                 exit_cleanup.clone(),
             )))
@@ -411,4 +567,50 @@ fn run_headless(startup: Startup, options: &Options, close_requested: &AtomicBoo
         config::save(&settings, &paths.config).context("saving the configuration")?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_lighting_follows_the_preference_unless_started_explicitly() {
+        let running = AppState {
+            lighting_running: true,
+            ..AppState::default()
+        };
+        let stopped = AppState::default();
+        let preference = |lighting| StartupSettings {
+            lighting,
+            ..StartupSettings::default()
+        };
+        assert!(
+            !starts_lighting(false, &StartupSettings::default(), &running),
+            "stopped by default"
+        );
+        assert!(
+            starts_lighting(true, &StartupSettings::default(), &stopped),
+            "--start wins"
+        );
+        assert!(starts_lighting(
+            false,
+            &preference(StartupLighting::Start),
+            &stopped
+        ));
+        assert!(!starts_lighting(
+            false,
+            &preference(StartupLighting::Stopped),
+            &running
+        ));
+        assert!(starts_lighting(
+            false,
+            &preference(StartupLighting::Restore),
+            &running
+        ));
+        assert!(!starts_lighting(
+            false,
+            &preference(StartupLighting::Restore),
+            &stopped
+        ));
+    }
 }

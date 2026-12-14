@@ -15,6 +15,7 @@ use screenglow_core::model::{DeviceId, Light, LightId, Screen, Settings, Transpo
 use screenglow_core::protocol::room_name;
 use screenglow_core::scenario::Scenario;
 use screenglow_core::spatial::{PointMapping, light_mapping};
+use screenglow_core::state::AppState;
 use screenglow_devices::{Driver, DriverHandle};
 
 use crate::alignment;
@@ -75,8 +76,16 @@ pub(crate) struct Services {
     pub(crate) log_path: Option<PathBuf>,
     /// The system tray icon, when the desktop provides a tray.
     pub(crate) tray: Option<Tray>,
-    /// Hide to the tray as soon as the window exists (`--tray`).
+    /// Hide to the tray as soon as the window exists (`--tray` or a login launch).
     pub(crate) start_in_tray: bool,
+    /// A login launch: until a late tray host appears, stay minimized instead of showing.
+    pub(crate) wait_for_tray: bool,
+    /// Set by a second launch that asks for this window.
+    pub(crate) activation: Arc<AtomicBool>,
+    /// The login autostart registry (none for an isolated `--config-root` profile).
+    pub(crate) autostart: Option<Box<dyn crate::autostart::Backend>>,
+    /// Where application state is saved; none when a newer build owns the file.
+    pub(crate) state_path: Option<PathBuf>,
 }
 
 /// The exact mapping of the selected light, rebaked only when its inputs change.
@@ -124,8 +133,14 @@ pub(crate) struct ScreenGlowApp {
     pub(crate) tray: Option<Tray>,
     /// The window is hidden to the tray.
     pub(crate) hidden: bool,
-    /// Hide to the tray at the first opportunity (`--tray`).
+    /// Hide to the tray at the first opportunity (`--tray` or a login launch).
     pub(crate) pending_tray_start: bool,
+    /// A login launch minimized the window while waiting for the tray host.
+    pub(crate) waiting_for_tray: bool,
+    /// State restored at the next start (lighting, explicit power-off).
+    pub(crate) state: AppState,
+    /// The last read login autostart status and when it was read.
+    pub(crate) autostart_status: Option<(Instant, Result<crate::autostart::Status, String>)>,
     /// The application is quitting; closing must not be redirected to the tray.
     pub(crate) quitting: bool,
     pub(crate) frames: u32,
@@ -137,6 +152,7 @@ impl ScreenGlowApp {
         context: &egui::Context,
         settings: Settings,
         services: Services,
+        state: AppState,
         message: Option<String>,
         exit_cleanup: std::sync::mpsc::Sender<ExitCleanup>,
     ) -> Self {
@@ -176,6 +192,9 @@ impl ScreenGlowApp {
             tray,
             hidden: false,
             pending_tray_start,
+            waiting_for_tray: false,
+            state,
+            autostart_status: None,
             quitting: false,
             frames: 0,
             frames_since: Instant::now(),
@@ -201,10 +220,52 @@ impl ScreenGlowApp {
     }
 
     pub(crate) fn send(&mut self, command: Command) {
-        if let Some(engine) = self.engine()
-            && let Err(error) = engine.send(command)
-        {
+        let record = match &command {
+            Command::SetRunning(running) => Some((*running, None)),
+            Command::SetPower(device, on) => Some((*on, Some(device.clone()))),
+            _ => None,
+        };
+        let Some(engine) = self.engine() else {
+            return;
+        };
+        if let Err(error) = engine.send(command) {
             self.notify(error.to_string());
+            return;
+        }
+        match record {
+            Some((running, None)) => self.record_lighting(running),
+            Some((on, Some(device))) => self.record_power(&[device], on),
+            None => {}
+        }
+    }
+
+    /// Remembers the lighting state the user chose for "Restore previous lighting state".
+    fn record_lighting(&mut self, running: bool) {
+        if self.state.lighting_running != running {
+            self.state.lighting_running = running;
+            self.save_state();
+        }
+    }
+
+    /// Remembers explicit power requests so a light switched off stays off after a restart.
+    pub(crate) fn record_power(&mut self, devices: &[DeviceId], on: bool) {
+        if self.state.record_power(devices, on) {
+            self.save_state();
+        }
+    }
+
+    /// Writes the application state; it changes only on explicit user actions.
+    fn save_state(&mut self) {
+        let Some(path) = self
+            .services
+            .as_ref()
+            .and_then(|services| services.state_path.clone())
+        else {
+            return;
+        };
+        if let Err(error) = self.state.save(&path) {
+            tracing::warn!(%error, path = %path.display(), "the application state could not be saved");
+            self.notify(format!("Could not save the application state: {error}"));
         }
     }
 
@@ -354,7 +415,10 @@ impl ScreenGlowApp {
         if let Some(engine) = self.engine() {
             let started = Instant::now();
             match engine.send(Command::SetAllPower(on)) {
-                Ok(()) => self.tray_power = Some((on, devices, started)),
+                Ok(()) => {
+                    self.record_power(&devices, on);
+                    self.tray_power = Some((on, devices, started));
+                }
                 Err(error) => self.notify(error.to_string()),
             }
         }
@@ -383,6 +447,19 @@ impl ScreenGlowApp {
         }
     }
 
+    /// Shows and focuses the window for a second manual launch.
+    fn bring_to_front(&mut self, context: &egui::Context) {
+        tracing::info!("another launch asked for this window");
+        self.pending_tray_start = false;
+        self.waiting_for_tray = false;
+        if self.hidden {
+            self.show_from_tray(context);
+        } else {
+            context.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            context.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+    }
+
     /// Applies tray actions and the minimize/close-to-tray preferences.
     fn handle_tray(&mut self, context: &egui::Context) {
         let mut actions = Vec::new();
@@ -404,9 +481,30 @@ impl ScreenGlowApp {
             }
         }
         let available = self.tray_available();
+        let wait_for_tray = self
+            .services
+            .as_ref()
+            .is_some_and(|services| services.wait_for_tray);
         if self.pending_tray_start {
-            self.pending_tray_start = false;
-            self.hide_to_tray(context);
+            if available {
+                self.pending_tray_start = false;
+                // A login launch hides only while the user has not restored the window.
+                let minimized = context.input(|input| input.viewport().minimized.unwrap_or(false));
+                if !self.waiting_for_tray || minimized {
+                    self.hide_to_tray(context);
+                }
+            } else if wait_for_tray && self.tray.is_some() {
+                // The tray host may start after ScreenGlow at login: stay out of the way.
+                if !self.waiting_for_tray {
+                    context.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                    self.waiting_for_tray = true;
+                }
+            } else {
+                self.pending_tray_start = false;
+                if wait_for_tray {
+                    context.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                }
+            }
         }
         let (minimized, close_requested) = context.input(|input| {
             let viewport = input.viewport();
@@ -1173,7 +1271,10 @@ impl ScreenGlowApp {
                                 let started = Instant::now();
                                 if let Some(engine) = self.engine() {
                                     match engine.send(Command::SetPower(device.clone(), *on)) {
-                                        Ok(()) => self.object_power = Some((device.clone(), *on, started)),
+                                        Ok(()) => {
+                                            self.record_power(std::slice::from_ref(device), *on);
+                                            self.object_power = Some((device.clone(), *on, started));
+                                        }
                                         Err(error) => self.notify(error.to_string()),
                                     }
                                 }
@@ -1596,6 +1697,9 @@ impl eframe::App for ScreenGlowApp {
                 context.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             self.view = services.engine.view();
+            if services.activation.swap(false, Ordering::Relaxed) {
+                self.bring_to_front(context);
+            }
         }
         self.handle_tray(context);
         self.update_presence(context);

@@ -227,6 +227,21 @@ impl DeviceOutput for DriverHandle {
         self.shared.manager.notify_one();
     }
 
+    fn latch_power(&self, device: &DeviceId, on: bool) {
+        let mut state = self.shared.state();
+        // Revision 0 is what every link starts from, so the latch never sends a command; it
+        // only decides whether frames may be delivered.
+        state.power.entry(device.clone()).or_insert(PowerRequest {
+            revision: 0,
+            on,
+            deadline: None,
+            confirmed: None,
+        });
+        let waker = Arc::clone(state.wakers.entry(device.clone()).or_default());
+        drop(state);
+        waker.notify_one();
+    }
+
     fn statuses(&self) -> HashMap<DeviceId, LinkStatus> {
         self.shared.state().statuses.clone()
     }

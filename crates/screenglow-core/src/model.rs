@@ -184,6 +184,41 @@ keyword_enum!(
     }
 );
 
+keyword_enum!(
+    /// Whether lighting runs when ScreenGlow starts.
+    StartupLighting, fallback = Stopped, {
+        Restore => "Restore previous lighting state",
+        Start => "Start lighting automatically",
+        Stopped => "Keep lighting stopped",
+    }
+);
+
+/// What happens when ScreenGlow starts.
+///
+/// The login registration itself lives in the operating system (an XDG autostart entry or
+/// the user's Run key); `launch_at_login` records the user's intent, so a registration that
+/// was removed outside ScreenGlow can be reported instead of silently restored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StartupSettings {
+    /// The user asked ScreenGlow to start at login.
+    pub launch_at_login: bool,
+    /// A login launch stays in the system tray (or minimized without a tray).
+    pub start_minimized: bool,
+    /// Lighting when the application starts.
+    pub lighting: StartupLighting,
+}
+
+impl Default for StartupSettings {
+    fn default() -> Self {
+        Self {
+            launch_at_login: false,
+            start_minimized: true,
+            lighting: StartupLighting::Stopped,
+        }
+    }
+}
+
 /// Stable identifier of a light in the room.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Default)]
 #[serde(transparent)]
@@ -952,6 +987,8 @@ pub struct Settings {
     pub minimize_to_tray: bool,
     /// The window's close button hides it to the system tray instead of quitting.
     pub close_to_tray: bool,
+    /// Login autostart and the initial lighting state.
+    pub startup: StartupSettings,
     /// Slow decorative tint layer.
     pub decorative: bool,
     /// Screen capture rate in Hz.
@@ -1008,6 +1045,7 @@ impl Default for Settings {
             inspector_visible: false,
             minimize_to_tray: true,
             close_to_tray: false,
+            startup: StartupSettings::default(),
             decorative: false,
             capture_rate: 30,
             composition_rate: 30,

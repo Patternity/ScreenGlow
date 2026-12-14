@@ -4,7 +4,7 @@
 use eframe::egui::{self, RichText, Ui};
 use screenglow_core::color::{format_hex, parse_hex};
 use screenglow_core::engine::backend::{LinkState, LinkStatus};
-use screenglow_core::model::{BaseSource, DisplayMode, LightingMode, ProjectionModel};
+use screenglow_core::model::{BaseSource, DisplayMode, LightingMode, ProjectionModel, StartupLighting};
 use screenglow_core::projection::SPHERE_WIDTHS;
 
 use crate::app::ScreenGlowApp;
@@ -65,7 +65,12 @@ fn color_setting(ui: &mut Ui, value: &mut String) -> bool {
 impl ScreenGlowApp {
     pub(crate) fn settings_tab(&mut self, ui: &mut Ui) {
         self.lighting_section(ui);
-        self.window_section(ui);
+        egui::CollapsingHeader::new(RichText::new("Startup & Behavior").strong())
+            .id_salt("settings-startup")
+            .show(ui, |ui| {
+                self.startup_section(ui);
+                self.window_section(ui);
+            });
         self.audio_open = egui::CollapsingHeader::new(RichText::new("Audio").strong())
             .id_salt("settings-audio")
             .show(ui, |ui| self.audio_section(ui))
@@ -269,6 +274,127 @@ impl ScreenGlowApp {
         );
         if changed {
             self.changed();
+        }
+    }
+
+    /// Login autostart, start minimized and the lighting state at startup.
+    fn startup_section(&mut self, ui: &mut Ui) {
+        self.autostart_controls(ui);
+        let mut changed = ui
+            .checkbox(
+                &mut self.settings.startup.start_minimized,
+                "Start minimized to system tray",
+            )
+            .on_hover_text(
+                "Applies when ScreenGlow starts at login; opening it yourself always shows the window",
+            )
+            .changed();
+        ui.horizontal(|ui| {
+            ui.label("Lighting on startup");
+            egui::ComboBox::from_id_salt("startup-lighting")
+                .selected_text(self.settings.startup.lighting.as_str())
+                .show_ui(ui, |ui| {
+                    for choice in StartupLighting::ALL {
+                        changed |= ui
+                            .selectable_value(&mut self.settings.startup.lighting, *choice, choice.as_str())
+                            .changed();
+                    }
+                });
+        });
+        widgets::hint(
+            ui,
+            "Lights you switched off stay off after a restart; screen capture starts only with lighting.",
+        );
+        if changed {
+            self.changed();
+        }
+    }
+
+    /// The login autostart switch with the registration's actual state and repair.
+    fn autostart_controls(&mut self, ui: &mut Ui) {
+        use crate::autostart::{self, Registration, Status};
+
+        let refresh = self
+            .autostart_status
+            .as_ref()
+            .is_none_or(|(read, _)| read.elapsed() >= std::time::Duration::from_secs(2));
+        let backend = self
+            .services
+            .as_ref()
+            .and_then(|services| services.autostart.as_deref());
+        if refresh && let Some(backend) = backend {
+            let status =
+                Status::read(backend, autostart::gui_executable()).map_err(|error| error.to_string());
+            self.autostart_status = Some((std::time::Instant::now(), status));
+        }
+        let status = self.autostart_status.as_ref().map(|(_, status)| status.clone());
+        let mut request = None;
+        match (backend, status) {
+            (None, _) => {
+                ui.add_enabled(
+                    false,
+                    egui::Checkbox::new(&mut false, "Launch ScreenGlow at system startup"),
+                );
+                widgets::hint(
+                    ui,
+                    "Unavailable for an isolated --config-root profile; use the standard profile.",
+                );
+            }
+            (Some(_), None) => {}
+            (Some(_), Some(Err(error))) => {
+                ui.add_enabled(
+                    false,
+                    egui::Checkbox::new(&mut false, "Launch ScreenGlow at system startup"),
+                );
+                ui.colored_label(
+                    theme::WARNING,
+                    format!("Startup registration could not be read: {error}"),
+                );
+            }
+            (Some(backend), Some(Ok(status))) => {
+                let mut active = status.active();
+                let foreign = status.registration == Registration::Foreign;
+                if ui
+                    .add_enabled(
+                        !foreign && (active || status.executable.is_ok()),
+                        egui::Checkbox::new(&mut active, "Launch ScreenGlow at system startup"),
+                    )
+                    .on_hover_text(
+                        "Starts ScreenGlow when you sign in; no installation or administrator rights",
+                    )
+                    .changed()
+                {
+                    request = Some(active);
+                }
+                if autostart_status_hint(
+                    ui,
+                    &status,
+                    &backend.location(),
+                    self.settings.startup.launch_at_login,
+                ) {
+                    request = Some(true);
+                }
+            }
+        }
+        if let (Some(enable), Some(backend)) = (request, backend) {
+            let result = if enable {
+                match autostart::gui_executable() {
+                    Ok(executable) => {
+                        autostart::enable(backend, &executable).map_err(|error| error.to_string())
+                    }
+                    Err(reason) => Err(reason),
+                }
+            } else {
+                autostart::disable(backend).map_err(|error| error.to_string())
+            };
+            self.autostart_status = None;
+            match result {
+                Ok(()) => {
+                    self.settings.startup.launch_at_login = enable;
+                    self.changed();
+                }
+                Err(error) => self.notify(format!("Startup registration failed: {error}")),
+            }
         }
     }
 
@@ -631,4 +757,62 @@ impl ScreenGlowApp {
             );
         }
     }
+}
+
+/// Explains the login registration below the switch; returns whether Repair was clicked.
+fn autostart_status_hint(
+    ui: &mut Ui,
+    status: &crate::autostart::Status,
+    location: &str,
+    launch_at_login: bool,
+) -> bool {
+    use crate::autostart::Registration;
+
+    match (&status.registration, status.stale(), &status.executable) {
+        (Registration::Foreign, ..) => {
+            widgets::hint(
+                ui,
+                &format!("{location} belongs to another program; ScreenGlow leaves it unchanged."),
+            );
+        }
+        (Registration::Registered { .. }, Some(stale), Ok(_)) => {
+            ui.colored_label(
+                theme::WARNING,
+                format!(
+                    "Starts {}{}, not this copy of ScreenGlow.",
+                    stale.display(),
+                    if stale.exists() { "" } else { " (missing)" }
+                ),
+            );
+            if ui
+                .button("Repair")
+                .on_hover_text("Start this copy at login instead")
+                .clicked()
+            {
+                return true;
+            }
+        }
+        (Registration::Registered { enabled: false, .. }, ..) => {
+            widgets::hint(
+                ui,
+                if cfg!(windows) {
+                    "Disabled in Windows startup settings; enable ScreenGlow in Task Manager → Startup apps."
+                } else {
+                    "Disabled in the desktop's startup settings; turning it on here re-enables ScreenGlow's entry."
+                },
+            );
+        }
+        (Registration::Absent, ..) if launch_at_login => {
+            widgets::hint(
+                ui,
+                "ScreenGlow was removed from login startup outside ScreenGlow.",
+            );
+        }
+        (_, _, Err(reason)) => widgets::hint(ui, &format!("Cannot register this copy: {reason}")),
+        (Registration::Registered { executable, .. }, None, Ok(_)) => {
+            widgets::hint(ui, &format!("Starts {} at login.", executable.display()));
+        }
+        (Registration::Absent, ..) => {}
+    }
+    false
 }
