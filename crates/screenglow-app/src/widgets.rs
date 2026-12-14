@@ -198,6 +198,25 @@ pub(crate) fn lighting_power_button(ui: &mut Ui, running: bool) -> Response {
     response.on_hover_text(label)
 }
 
+pub(crate) fn controls_toggle(ui: &mut Ui, expanded: bool) -> Response {
+    let label = if expanded {
+        "Collapse lighting controls"
+    } else {
+        "Expand lighting controls"
+    };
+    let response = ui.add(egui::Button::new(" ").min_size(Vec2::splat(26.0)));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    let center = response.rect.center();
+    let rise = if expanded { 3.0 } else { -3.0 };
+    let stroke = Stroke::new(1.7, ui.style().interact(&response).fg_stroke.color);
+    let tip = center - Vec2::new(0.0, rise);
+    ui.painter()
+        .line_segment([center + Vec2::new(-5.0, rise), tip], stroke);
+    ui.painter()
+        .line_segment([tip, center + Vec2::new(5.0, rise)], stroke);
+    response.on_hover_text(label)
+}
+
 fn paint_power_symbol(ui: &Ui, rect: egui::Rect, color: Color32, width: f32) {
     let center = rect.center();
     let radius = 0.3 * rect.height().min(rect.width());

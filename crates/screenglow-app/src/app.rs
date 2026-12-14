@@ -1298,14 +1298,7 @@ impl ScreenGlowApp {
                 self.send(Command::SetRunning(!running));
             }
             let expanded = self.settings.controls_expanded;
-            let (icon, label) = if expanded {
-                ("▴", "Collapse lighting controls")
-            } else {
-                ("▾", "Expand lighting controls")
-            };
-            let toggle = ui.add(egui::Button::new(icon).min_size(egui::vec2(26.0, 26.0)));
-            toggle.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-            if toggle.on_hover_text(label).clicked() {
+            if widgets::controls_toggle(ui, expanded).clicked() {
                 self.settings.controls_expanded = !expanded;
                 self.save_due = Some(Instant::now() + SAVE_DEBOUNCE);
             }

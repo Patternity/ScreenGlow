@@ -1108,7 +1108,7 @@ fn switching_presets_with_only_cosmetic_differences_keeps_the_baked_plan() {
     run_until(&mut h.engine, 1.0, 2.0, 0.016);
 
     assert_eq!(h.engine.bake_stats().bakes, before.bakes);
-    assert_eq!(h.engine.bake_stats().signatures, before.signatures);
+    assert_eq!(h.engine.bake_stats().invalidations, before.invalidations);
     let output = h.devices.published();
     assert!(output.len() > published);
     assert!(
