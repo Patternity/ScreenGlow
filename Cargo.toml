@@ -5,6 +5,7 @@ members = [
     "crates/screenglow-devices",
     "crates/screenglow-platform",
     "crates/screenglow-sglp",
+    "crates/screenglow-update",
     "crates/screenglow-app",
 ]
 
@@ -20,6 +21,7 @@ screenglow-core = { path = "crates/screenglow-core" }
 screenglow-devices = { path = "crates/screenglow-devices" }
 screenglow-platform = { path = "crates/screenglow-platform" }
 screenglow-sglp = { path = "crates/screenglow-sglp" }
+screenglow-update = { path = "crates/screenglow-update" }
 
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }

@@ -1,0 +1,37 @@
+[package]
+name = "screenglow-update"
+description = "ScreenGlow release metadata, signature verification, safe extraction and transactional updates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Signing, packaging and the `screenglow-release` command; never needed by the application.
+release-tool = []
+
+[dependencies]
+flate2 = "1"
+ring = "0.17"
+semver = "1"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+zip = { version = "8", default-features = false, features = ["deflate-flate2"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
+[[bin]]
+name = "screenglow-release"
+path = "src/bin/screenglow-release.rs"
+required-features = ["release-tool"]
+
+[lints]
+workspace = true
