@@ -1392,7 +1392,7 @@ impl ScreenGlowApp {
                             return;
                         }
                         if let Some((on, label, device)) = &power
-                            && ui.small_button("⏻").on_hover_text(*label).clicked()
+                            && crate::widgets::power_button(ui).on_hover_text(*label).clicked()
                         {
                             if let Some(device) = device {
                                 let started = Instant::now();

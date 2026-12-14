@@ -152,6 +152,37 @@ pub(crate) fn dot(ui: &mut Ui, color: Color32) {
     ui.painter().circle_filled(rect.center(), 4.0, color);
 }
 
+/// A small button with a drawn power symbol (a circle open at the top and a vertical bar).
+///
+/// No bundled font has the Unicode power symbol, so it is drawn, in the button's text color.
+pub(crate) fn power_button(ui: &mut Ui) -> Response {
+    // Two spaces give the same size as the neighboring glyph buttons.
+    let response = ui.add(egui::Button::new("  ").small());
+    let color = ui.style().interact(&response).fg_stroke.color;
+    let center = response.rect.center();
+    let radius = 0.3 * response.rect.height().min(response.rect.width());
+    let stroke = Stroke::new(1.6, color);
+    let gap = 40_f32.to_radians();
+    let start = -std::f32::consts::FRAC_PI_2 + gap;
+    let sweep = std::f32::consts::TAU - 2.0 * gap;
+    let points: Vec<Pos2> = (0..=24)
+        .map(|step| {
+            let angle = start + sweep * step as f32 / 24.0;
+            center + radius * Vec2::new(angle.cos(), angle.sin())
+        })
+        .collect();
+    let painter = ui.painter();
+    painter.add(egui::Shape::line(points, stroke));
+    painter.line_segment(
+        [
+            center - Vec2::new(0.0, radius * 1.2),
+            center - Vec2::new(0.0, radius * 0.15),
+        ],
+        stroke,
+    );
+    response
+}
+
 /// A muted secondary line.
 pub(crate) fn hint(ui: &mut Ui, text: &str) {
     ui.add(egui::Label::new(RichText::new(text).small().color(theme::MUTED)).wrap());

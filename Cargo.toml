@@ -36,6 +36,9 @@ signal-hook = "0.3"
 x11rb = { version = "0.13", features = ["randr", "render", "composite"] }
 rustix = { version = "1", features = ["fs", "process", "param"] }
 eframe = { version = "0.38", default-features = false, features = ["glow", "x11", "default_fonts", "clipboard"] }
+# Only for its `monochrome_emoji_fonts` feature (eframe does not forward it): symbols such as the
+# gear and emoji in user-entered names need the bundled emoji fonts.
+egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
 
 # ScreenGlow Lighting Protocol, pinned to the Phase 2 revision (reproducible; no local path).
 sglp-core = { git = "ssh://git@github.com/Patternity/sglp.git", rev = "ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c" }
