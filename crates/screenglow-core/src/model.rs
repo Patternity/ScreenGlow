@@ -185,6 +185,36 @@ keyword_enum!(
 );
 
 keyword_enum!(
+    /// Which releases the updater offers.
+    UpdateChannel, fallback = Stable, {
+        Stable => "Stable",
+        Prerelease => "Prerelease",
+    }
+);
+
+/// Software update preferences.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UpdateSettings {
+    /// Check for new releases at startup and periodically.
+    pub auto_check: bool,
+    /// Install a downloaded, verified update when the user quits ScreenGlow.
+    pub auto_install: bool,
+    /// Stable releases only, or prereleases too.
+    pub channel: UpdateChannel,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self {
+            auto_check: true,
+            auto_install: false,
+            channel: UpdateChannel::Stable,
+        }
+    }
+}
+
+keyword_enum!(
     /// Whether lighting runs when ScreenGlow starts.
     StartupLighting, fallback = Stopped, {
         Restore => "Restore previous lighting state",
@@ -989,6 +1019,8 @@ pub struct Settings {
     pub close_to_tray: bool,
     /// Login autostart and the initial lighting state.
     pub startup: StartupSettings,
+    /// Software updates.
+    pub updates: UpdateSettings,
     /// Slow decorative tint layer.
     pub decorative: bool,
     /// Screen capture rate in Hz.
@@ -1046,6 +1078,7 @@ impl Default for Settings {
             minimize_to_tray: true,
             close_to_tray: false,
             startup: StartupSettings::default(),
+            updates: UpdateSettings::default(),
             decorative: false,
             capture_rate: 30,
             composition_rate: 30,

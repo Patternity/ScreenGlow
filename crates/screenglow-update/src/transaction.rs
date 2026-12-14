@@ -284,6 +284,14 @@ impl History {
             .unwrap_or_default()
     }
 
+    /// Returns the latest outcome once, removing it from the history.
+    pub fn take_message(updates: &Path) -> Option<String> {
+        let mut history = Self::load(updates);
+        let message = history.last_message.take()?;
+        let _ = history.save(updates);
+        Some(message)
+    }
+
     /// Writes the history.
     pub fn save(&self, updates: &Path) -> io::Result<()> {
         write_atomic(
@@ -296,9 +304,9 @@ impl History {
         let mut history = Self::load(updates);
         match outcome {
             Outcome::Completed(version) => {
+                // The restarted application announces a successful update itself.
                 history.installed = Some(version.clone());
                 history.failed.retain(|failed| failed != version);
-                history.last_message = Some(format!("Updated to ScreenGlow {version}"));
             }
             Outcome::RolledBack { version, reason } => {
                 if !history.failed.contains(version) {
@@ -731,6 +739,17 @@ fn detached(program: &Path) -> std::process::Command {
         command.creation_flags(FLAGS);
     }
     command
+}
+
+/// Starts `program` with `arguments` detached from this process (own process group, no
+/// console window), for example the external updater.
+pub fn spawn_detached(program: &Path, arguments: &[std::ffi::OsString]) -> io::Result<()> {
+    detached(program)
+        .args(arguments)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(drop)
 }
 
 impl System for OsSystem {

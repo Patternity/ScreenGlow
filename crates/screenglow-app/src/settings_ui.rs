@@ -86,6 +86,9 @@ impl ScreenGlowApp {
         egui::CollapsingHeader::new(RichText::new("Advanced").strong())
             .id_salt("settings-advanced")
             .show(ui, |ui| self.advanced_section(ui));
+        egui::CollapsingHeader::new(RichText::new("Software Updates").strong())
+            .id_salt("settings-updates")
+            .show(ui, |ui| self.updates_section(ui));
         egui::CollapsingHeader::new(RichText::new("Storage").strong())
             .id_salt("settings-storage")
             .show(ui, |ui| self.storage_section(ui));

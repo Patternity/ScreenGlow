@@ -34,10 +34,10 @@ pub(crate) struct RotatingFile {
 }
 
 impl RotatingFile {
-    /// Opens (appending to) `directory/screenglow.log`, creating a private directory.
-    pub(crate) fn open(directory: &Path, max_bytes: u64, keep: usize) -> io::Result<Arc<Self>> {
+    /// Opens (appending to) `directory/name`, creating a private directory.
+    pub(crate) fn open(directory: &Path, name: &str, max_bytes: u64, keep: usize) -> io::Result<Arc<Self>> {
         screenglow_core::config::create_private_dir(directory)?;
-        let path = directory.join(FILE_NAME);
+        let path = directory.join(name);
         let file = private_options().create(true).append(true).open(&path)?;
         let written = file.metadata().map_or(0, |metadata| metadata.len());
         Ok(Arc::new(Self {
@@ -159,8 +159,13 @@ impl<'a> MakeWriter<'a> for FileWriter {
 ///
 /// Returns the log file path, or `None` when the file could not be opened.
 pub(crate) fn init(level: tracing::Level, directory: Option<&Path>) -> Option<PathBuf> {
+    init_named(level, directory, FILE_NAME)
+}
+
+/// [`init`] with another file name (the updater keeps its own log).
+pub(crate) fn init_named(level: tracing::Level, directory: Option<&Path>, name: &str) -> Option<PathBuf> {
     use tracing_subscriber::fmt::writer::MakeWriterExt as _;
-    let file = directory.and_then(|directory| RotatingFile::open(directory, MAX_BYTES, KEEP).ok());
+    let file = directory.and_then(|directory| RotatingFile::open(directory, name, MAX_BYTES, KEEP).ok());
     let path = file.as_ref().map(|file| file.path().to_owned());
     let ansi = std::io::IsTerminal::is_terminal(&std::io::stderr());
     match file {
@@ -193,7 +198,7 @@ mod tests {
     fn rotation_bounds_the_total_size() {
         let directory = std::env::temp_dir().join(format!("screenglow-log-test-{}", std::process::id()));
         let _removed = fs::remove_dir_all(&directory);
-        let file = RotatingFile::open(&directory, 1000, 2).expect("open");
+        let file = RotatingFile::open(&directory, FILE_NAME, 1000, 2).expect("open");
         let writer = FileWriter(Arc::clone(&file));
         for line in 0..200 {
             let mut record = writer.make_writer();

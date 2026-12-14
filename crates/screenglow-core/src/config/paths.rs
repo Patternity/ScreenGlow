@@ -269,6 +269,16 @@ impl ConfigPaths {
         self.credentials.join("sglp-token")
     }
 
+    /// Downloads, staging files, transactions and history of software updates.
+    pub fn updates(&self) -> PathBuf {
+        self.state.join("updates")
+    }
+
+    /// Cached release metadata (recoverable).
+    pub fn update_cache(&self) -> PathBuf {
+        self.cache.join("releases.json")
+    }
+
     /// The persistent application state document.
     pub fn state_file(&self) -> PathBuf {
         self.state.join("state.json")

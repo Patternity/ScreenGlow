@@ -41,6 +41,13 @@ pub(crate) struct Guard {
     directory: PathBuf,
 }
 
+/// The lock file of the profile of `paths` (the updater waits for it to be released).
+pub(crate) fn lock_path(paths: &ConfigPaths) -> PathBuf {
+    paths
+        .instance_dir()
+        .join(format!("instance-{}.lock", paths.profile_key()))
+}
+
 /// Claims the profile of `paths`.
 pub(crate) fn claim(paths: &ConfigPaths) -> io::Result<Claim> {
     let directory = paths.instance_dir().to_owned();
@@ -55,7 +62,7 @@ pub(crate) fn claim(paths: &ConfigPaths) -> io::Result<Claim> {
     }
     // The lock file is never deleted: removing it could let two processes lock different
     // files of the same name.
-    let lock = options.open(directory.join(format!("instance-{key}.lock")))?;
+    let lock = options.open(lock_path(paths))?;
     match lock.try_lock() {
         Ok(()) => Ok(Claim::Primary(Guard {
             _lock: lock,

@@ -849,6 +849,11 @@ fn legacy_configuration_migrates_like_reference() {
             "lighting": "Keep lighting stopped"
         }))
     );
+    // Software updates: automatic checks on, automatic installation off, stable channel.
+    assert_eq!(
+        object.remove("updates"),
+        Some(serde_json::json!({"auto_check": true, "auto_install": false, "channel": "Stable"}))
+    );
     // Game integration (SGLP) is disabled by default; no Listener Anchor is stored.
     let game = object.remove("game").expect("game settings");
     assert_eq!(game["enabled"], Value::from(false));

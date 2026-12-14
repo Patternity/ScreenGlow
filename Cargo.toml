@@ -85,3 +85,7 @@ strip = true
 inherits = "release"
 strip = false
 debug = "line-tables-only"
+
+# SHA-256 and Ed25519 stay fast in debug builds and tests (hundreds of MiB are hashed).
+[profile.dev.package.ring]
+opt-level = 3

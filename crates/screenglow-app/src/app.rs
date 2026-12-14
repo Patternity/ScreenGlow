@@ -86,6 +86,12 @@ pub(crate) struct Services {
     pub(crate) autostart: Option<Box<dyn crate::autostart::Backend>>,
     /// Where application state is saved; none when a newer build owns the file.
     pub(crate) state_path: Option<PathBuf>,
+    /// The background update checker (absent if its thread could not start).
+    pub(crate) updates: Option<crate::updates::UpdateService>,
+    /// Started by the updater: confirm the update once the window runs.
+    pub(crate) update_confirm: Option<PathBuf>,
+    /// Command-line switches a restart after an update keeps.
+    pub(crate) launch_flags: Vec<String>,
 }
 
 /// The exact mapping of the selected light, rebaked only when its inputs change.
@@ -139,6 +145,10 @@ pub(crate) struct ScreenGlowApp {
     pub(crate) waiting_for_tray: bool,
     /// State restored at the next start (lighting, explicit power-off).
     pub(crate) state: AppState,
+    /// The newest version already announced in the status bar.
+    pub(crate) update_notified: Option<String>,
+    /// The updater to start after shutdown ("Update & Restart").
+    pub(crate) pending_update: Option<crate::updates::PendingUpdate>,
     /// The last read login autostart status and when it was read.
     pub(crate) autostart_status: Option<(Instant, Result<crate::autostart::Status, String>)>,
     /// The application is quitting; closing must not be redirected to the tray.
@@ -193,6 +203,8 @@ impl ScreenGlowApp {
             hidden: false,
             pending_tray_start,
             waiting_for_tray: false,
+            update_notified: None,
+            pending_update: None,
             state,
             autostart_status: None,
             quitting: false,
@@ -309,6 +321,9 @@ impl ScreenGlowApp {
             self.dirty = false;
             if let Some(services) = &self.services {
                 services.game_server.configure(&self.settings.game);
+                if let Some(updates) = &services.updates {
+                    updates.configure(&self.settings.updates);
+                }
             }
             if let Some(engine) = self.engine() {
                 let mut live = self.settings.clone();
@@ -350,14 +365,19 @@ impl ScreenGlowApp {
     }
 
     fn shutdown(&mut self) {
+        let pending = self.pending_update.take().or_else(|| self.install_on_quit());
         if let Some(Services {
             engine,
             game_server,
             driver,
             paths,
+            updates,
             ..
         }) = self.services.take()
         {
+            if let Some(updates) = &updates {
+                updates.stop();
+            }
             let settings = self.settings.clone();
             let cleanup: ExitCleanup = Box::new(move || {
                 if let Err(error) = config::save(&settings, &paths.config) {
@@ -365,9 +385,114 @@ impl ScreenGlowApp {
                 }
                 engine.shutdown();
                 game_server.shutdown();
+                // Lamps are released before the updater can start the next version.
                 driver.close();
+                if let Some(pending) = pending {
+                    pending.launch();
+                }
             });
             let _ = self.exit_cleanup.send(cleanup);
+        }
+    }
+
+    /// Automatic installation: only when the user quits (not on a signal or timeout), only a
+    /// verified update that never failed before, and without restarting.
+    fn install_on_quit(&self) -> Option<crate::updates::PendingUpdate> {
+        let services = self.services.as_ref()?;
+        if !self.settings.updates.auto_install || services.close_requested.load(Ordering::Relaxed) {
+            return None;
+        }
+        let status = services.updates.as_ref()?.status();
+        let ready = status.ready.as_ref()?;
+        if status.offer.as_ref().is_some_and(|offer| offer.failed_before) {
+            return None;
+        }
+        match crate::updates::prepare(&services.paths, ready, None) {
+            Ok(pending) => {
+                tracing::info!(version = %ready.version, "installing the update on quit");
+                Some(pending)
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the update is not installed on quit");
+                None
+            }
+        }
+    }
+
+    /// Arguments that restart ScreenGlow as it is now (lighting, tray, profile).
+    fn restart_arguments(&self) -> Vec<String> {
+        let Some(services) = &self.services else {
+            return Vec::new();
+        };
+        let mut arguments = services.launch_flags.clone();
+        if self.view.running {
+            arguments.push("--start".to_owned());
+        }
+        if self.hidden {
+            arguments.push("--tray".to_owned());
+        }
+        if let screenglow_core::config::Profile::Override(root) = &services.paths.profile {
+            arguments.extend(["--config-root".to_owned(), root.display().to_string()]);
+        }
+        arguments
+    }
+
+    /// "Update & Restart": hands over to the updater once the update is verified.
+    pub(crate) fn update_and_restart(&mut self, context: &egui::Context) {
+        let Some(services) = &self.services else {
+            return;
+        };
+        let Some(updates) = &services.updates else {
+            return;
+        };
+        let status = updates.status();
+        let Some(ready) = status.ready else {
+            updates.download(true);
+            return;
+        };
+        updates.clear_restart();
+        match crate::updates::prepare(&services.paths, &ready, Some(self.restart_arguments())) {
+            Ok(pending) => {
+                tracing::info!(version = %ready.version, "restarting to install the update");
+                self.pending_update = Some(pending);
+                self.quitting = true;
+                context.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            Err(error) => self.notify(format!("Update not installed: {error}")),
+        }
+    }
+
+    /// Confirms a successful start after an update and announces new versions once.
+    fn follow_updates(&mut self, context: &egui::Context) {
+        let Some(services) = &mut self.services else {
+            return;
+        };
+        if let Some(path) = services.update_confirm.take() {
+            match screenglow_update::transaction::confirm(&path, crate::updates::VERSION, true) {
+                Ok(_) => self.notify(format!("Updated to ScreenGlow {}", crate::updates::VERSION)),
+                Err(error) => tracing::warn!(%error, "the update could not be confirmed"),
+            }
+            return;
+        }
+        let Some(status) = services
+            .updates
+            .as_ref()
+            .map(crate::updates::UpdateService::status)
+        else {
+            return;
+        };
+        if status.restart_requested && status.ready.is_some() {
+            self.update_and_restart(context);
+            return;
+        }
+        if let Some(offer) = status.offer
+            && self.update_notified.as_deref() != Some(offer.version.as_str())
+        {
+            self.notify(format!(
+                "ScreenGlow {} is available: Settings → Software Updates",
+                offer.version
+            ));
+            self.update_notified = Some(offer.version);
         }
     }
 
@@ -1701,6 +1826,7 @@ impl eframe::App for ScreenGlowApp {
                 self.bring_to_front(context);
             }
         }
+        self.follow_updates(context);
         self.handle_tray(context);
         self.update_presence(context);
         self.flush_changes(context);

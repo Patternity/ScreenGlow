@@ -24,6 +24,8 @@ mod settings_ui;
 mod storage;
 mod theme;
 mod tray;
+mod updates;
+mod updates_ui;
 mod widgets;
 
 use std::process::ExitCode;
@@ -95,6 +97,27 @@ pub fn run_main(entry: Entry) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if options.update_self_test {
+        return updates::self_test(&paths);
+    }
+    if let Some(transaction) = &options.apply_update {
+        let log_path = logging::init_named(tracing::Level::INFO, Some(&paths.logs), "updater.log");
+        tracing::info!(log = ?log_path, "updater started");
+        return match updates::run_updater(&paths, transaction) {
+            Ok(outcome) => {
+                tracing::info!(%outcome, "updater finished");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                tracing::error!(%error, "updater failed");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if options.update_confirm.is_none() && updates::updater_running(&paths, Duration::from_secs(10)) {
+        eprintln!("ScreenGlow is being updated and restarts by itself.");
+        return ExitCode::SUCCESS;
+    }
     // Claim the profile before touching its files: only one instance migrates, logs and
     // connects to lights.
     let (guard, claim_error) = match instance::claim(&paths) {
@@ -113,6 +136,16 @@ pub fn run_main(entry: Entry) -> ExitCode {
         );
     }
     let migration = storage::migrate(&mut paths);
+    // The updater confirms or rolls back its own transaction; other starts recover one.
+    let update = if options.update_confirm.is_none() {
+        updates::recover(&paths)
+    } else {
+        None
+    };
+    let migration = [migration, update]
+        .into_iter()
+        .flatten()
+        .reduce(|first, second| format!("{first}. {second}"));
     match run(&options, paths, log_path, migration, guard.as_ref()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -396,6 +429,41 @@ fn start_live_engine(
     Ok((handle, server))
 }
 
+/// Requests a clean close after `seconds` (`--seconds`).
+fn close_after(seconds: f64, flag: Arc<AtomicBool>, context: Arc<OnceLock<egui::Context>>) {
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs_f64(seconds));
+        flag.store(true, Ordering::Relaxed);
+        if let Some(context) = context.get() {
+            context.request_repaint();
+        }
+    });
+}
+
+/// The background update checker of the window.
+fn start_updates(
+    paths: &ConfigPaths,
+    settings: &screenglow_core::model::UpdateSettings,
+    context: &egui::Context,
+) -> Option<updates::UpdateService> {
+    let context = context.clone();
+    updates::UpdateService::start(paths, settings, Arc::new(move || context.request_repaint()))
+        .map_err(|error| tracing::warn!(%error, "software updates are unavailable"))
+        .ok()
+}
+
+/// Options a restart after an update keeps (development and diagnostic switches).
+fn launch_flags(options: &Options) -> Vec<String> {
+    let mut flags = Vec::new();
+    if options.no_bluetooth {
+        flags.push("--no-bluetooth".to_owned());
+    }
+    if options.metrics {
+        flags.push("--metrics".to_owned());
+    }
+    flags
+}
+
 /// A second manual launch sets the returned flag and wakes the window.
 fn listen_for_activation(
     instance: Option<&instance::Guard>,
@@ -447,15 +515,7 @@ fn run(
     let context_slot: Arc<OnceLock<egui::Context>> = Arc::new(OnceLock::new());
     watch_signals(Arc::clone(&close_requested), Arc::clone(&context_slot))?;
     if let Some(seconds) = options.seconds {
-        let flag = Arc::clone(&close_requested);
-        let slot = Arc::clone(&context_slot);
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs_f64(seconds));
-            flag.store(true, Ordering::Relaxed);
-            if let Some(context) = slot.get() {
-                context.request_repaint();
-            }
-        });
+        close_after(seconds, Arc::clone(&close_requested), Arc::clone(&context_slot));
     }
     if let Some(path) = &log_path {
         tracing::info!(log = %path.display(), "logging to file");
@@ -470,6 +530,11 @@ fn run(
     let login_tray = options.autostart && startup.settings.startup.start_minimized;
     let start_in_tray = options.tray || login_tray;
     let native = window_options(options);
+    let update_confirm = options
+        .update_confirm
+        .clone()
+        .filter(|path| updates::is_transaction(&startup.paths, path));
+    let launch_flags = launch_flags(options);
     let mut startup = Some(startup);
     let (exit_cleanup, cleanup) = std::sync::mpsc::channel::<app::ExitCleanup>();
     let result = eframe::run_native(
@@ -511,6 +576,7 @@ fn run(
                 .then(autostart::system_backend)
                 .flatten();
             let state_path = state_writable.then(|| paths.state_file());
+            let updates = start_updates(&paths, &settings.updates, &context);
             let services = app::Services {
                 engine: handle,
                 game_server,
@@ -524,6 +590,9 @@ fn run(
                 activation,
                 autostart,
                 state_path,
+                updates,
+                update_confirm,
+                launch_flags,
             };
             Ok(Box::new(app::ScreenGlowApp::new(
                 &context,
@@ -556,6 +625,15 @@ fn run_headless(startup: Startup, options: &Options, close_requested: &AtomicBoo
     handle.set_presence(Presence::default());
     if options.start {
         handle.send(Command::SetRunning(true))?;
+    }
+    // A headless restart after an update confirms once the engine runs.
+    if let Some(path) = options
+        .update_confirm
+        .as_ref()
+        .filter(|path| updates::is_transaction(&paths, path))
+        && let Err(error) = screenglow_update::transaction::confirm(path, updates::VERSION, true)
+    {
+        tracing::warn!(%error, "the update could not be confirmed");
     }
     while !close_requested.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(100));

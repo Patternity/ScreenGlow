@@ -19,7 +19,11 @@ Options:
   --tray                    Start hidden in the system tray (if the desktop has one)
   --autostart               Started at login: apply Startup & Behavior without taking focus
   --save                    In headless mode, save the configuration on exit
-  -h, --help                Show this help";
+  --update-self-test        Print the version and check that the configuration is readable
+  -h, --help                Show this help
+
+The updater starts ScreenGlow with --apply-update FILE and --update-confirm FILE;
+these internal options accept only the profile's own update transaction.";
 
 /// Parsed options.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -37,6 +41,9 @@ pub(crate) struct Options {
     pub(crate) autostart: bool,
     pub(crate) save: bool,
     pub(crate) help: bool,
+    pub(crate) update_self_test: bool,
+    pub(crate) apply_update: Option<PathBuf>,
+    pub(crate) update_confirm: Option<PathBuf>,
 }
 
 impl Options {
@@ -59,6 +66,17 @@ impl Options {
                 "--tray" => options.tray = true,
                 "--autostart" => options.autostart = true,
                 "--save" => options.save = true,
+                "--update-self-test" => options.update_self_test = true,
+                "--apply-update" => {
+                    options.apply_update = Some(PathBuf::from(
+                        arguments.next().ok_or("--apply-update needs a file")?,
+                    ));
+                }
+                "--update-confirm" => {
+                    options.update_confirm = Some(PathBuf::from(
+                        arguments.next().ok_or("--update-confirm needs a file")?,
+                    ));
+                }
                 "-h" | "--help" => options.help = true,
                 "--seconds" => {
                     let value = arguments.next().ok_or("--seconds needs a value")?;
@@ -103,6 +121,10 @@ mod tests {
         .expect("valid");
         assert!(options.start && options.metrics && !options.autostart);
         assert!(parse(&["--autostart"]).expect("valid").autostart);
+        let update = parse(&["--update-confirm", "/s/t.json", "--update-self-test"]).expect("valid");
+        assert_eq!(update.update_confirm, Some(PathBuf::from("/s/t.json")));
+        assert!(update.update_self_test);
+        assert!(parse(&["--apply-update"]).is_err());
         assert_eq!(options.seconds, Some(2.5));
         assert_eq!(options.config_root, Some(PathBuf::from("/tmp/x")));
         assert!(parse(&["--seconds"]).is_err());
