@@ -1,0 +1,67 @@
+# Isolated Linux verification: private Xvfb, private session bus, HOME and XDG directories in a sandbox
+== first start from <sandbox>/Apps with spaces/Screen Glow ✓
+window: 0x400003
+WM_CLASS(STRING) = "screenglow", "screenglow"
+WM_NAME(STRING) = "ScreenGlow"
+_NET_WM_PID(CARDINAL) = 43907
+first run exit 0
+2026-12-14T22:01:50.267520Z  WARN another launch cannot show this window error=path must be shorter than SUN_LEN
+2026-12-14T22:01:50.269518Z  INFO desktop launcher registered entry=<sandbox>/home/.local/share/applications/screenglow.desktop executable=<sandbox>/Apps with spaces/Screen Glow ✓/screenglow
+2026-12-14T22:01:50.269777Z  WARN error setting XSETTINGS; Xft options won't reload automatically
+== launcher files
+<sandbox>/home/.local/share/applications/screenglow.desktop
+<sandbox>/home/.local/share/icons/hicolor/128x128/apps/screenglow.png
+<sandbox>/home/.local/share/icons/hicolor/16x16/apps/screenglow.png
+<sandbox>/home/.local/share/icons/hicolor/22x22/apps/screenglow.png
+<sandbox>/home/.local/share/icons/hicolor/24x24/apps/screenglow.png
+<sandbox>/home/.local/share/icons/hicolor/256x256/apps/screenglow.png
+<sandbox>/home/.local/share/icons/hicolor/32x32/apps/screenglow.png
+<sandbox>/home/.local/share/icons/hicolor/48x48/apps/screenglow.png
+<sandbox>/home/.local/share/icons/hicolor/512x512/apps/screenglow.png
+<sandbox>/home/.local/share/icons/hicolor/64x64/apps/screenglow.png
+<sandbox>/home/.local/share/icons/hicolor/96x96/apps/screenglow.png
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=ScreenGlow
+GenericName=Room Lighting
+Comment=Spatial room lighting from the screen, audio and games
+Exec="<sandbox>/Apps with spaces/Screen Glow ✓/screenglow"
+TryExec=<sandbox>/Apps with spaces/Screen Glow ✓/screenglow
+Icon=screenglow
+Terminal=false
+Categories=Utility;
+Keywords=lighting;ambient;LED;Bluetooth;
+StartupWMClass=screenglow
+SingleMainWindow=true
+X-ScreenGlow-Launcher=true
+desktop-file-validate: OK
+hicolor icons identical to the supplied PNG files
+no autostart entry was created
+== relocation
+moved run exit 0
+2026-12-14T22:01:56.323390Z  INFO desktop launcher registered entry=<sandbox>/home/.local/share/applications/screenglow.desktop executable=<sandbox>/Moved/ScreenGlow-x86_64/screenglow
+Exec=<sandbox>/Moved/ScreenGlow-x86_64/screenglow
+TryExec=<sandbox>/Moved/ScreenGlow-x86_64/screenglow
+StartupWMClass=screenglow
+== console executable registers the desktop executable
+cli window run exit 0
+Exec=<sandbox>/Moved/ScreenGlow-x86_64/screenglow
+TryExec=<sandbox>/Moved/ScreenGlow-x86_64/screenglow
+== removal is kept
+ScreenGlow was removed from the application menu (<sandbox>/home/.local/share/applications/screenglow.desktop); --install-launcher adds it again
+<sandbox>/home/.local/state/screenglow/launcher-removed
+a start after removal did not restore the launcher
+ScreenGlow is in the application menu: <sandbox>/home/.local/share/applications/screenglow.desktop starts <sandbox>/Moved/ScreenGlow-x86_64/screenglow
+reinstalled
+== override profiles and headless runs never register
+nothing registered
+screenglow: the desktop launcher belongs to the standard profile; omit --config-root
+refused for an override profile (exit 1)
+== tray (private session bus, minimal StatusNotifierWatcher)
+org.kde.StatusNotifierItem-43907-1: Id=screenglow Title=ScreenGlow sizes=[16, 22, 24, 32, 48, 64] identical_to_supplied_png=True corner_alpha=[0]
+org.kde.StatusNotifierItem-43979-1: Id=screenglow Title=ScreenGlow sizes=[16, 22, 24, 32, 48, 64] identical_to_supplied_png=True corner_alpha=[0]
+org.kde.StatusNotifierItem-44035-1: Id=screenglow Title=ScreenGlow sizes=[16, 22, 24, 32, 48, 64] identical_to_supplied_png=True corner_alpha=[0]
+org.kde.StatusNotifierItem-44088-1: Id=screenglow Title=ScreenGlow sizes=[16, 22, 24, 32, 48, 64] identical_to_supplied_png=True corner_alpha=[0]
+org.kde.StatusNotifierItem-44139-1: Id=screenglow Title=ScreenGlow sizes=[16, 22, 24, 32, 48, 64] identical_to_supplied_png=True corner_alpha=[0]
+== X11 window icon (separate 5 s run): _NET_WM_ICON 256x256, single icon, identical to assets/icons/screenglow-256.png

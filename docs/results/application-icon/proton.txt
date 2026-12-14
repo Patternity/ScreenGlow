@@ -1,0 +1,56 @@
+# Proton 11 (Wine, not native Windows): dist/application-icon-b770a4f executables, private Xvfb, scratch prefix
+## screenglow.exe window: _NET_WM_ICON that Wine derives from WM_SETICON (ICON_BIG, ICON_SMALL)
+icon 32x32 corner alpha 0 center alpha 253 (artwork tile alpha is 253)
+icon 16x16 corner alpha 1 center alpha 253 (artwork tile alpha is 253)
+## screenglow.exe --metrics log: the tray loaded icon resource 1 (no fallback line, no 'no system tray available')
+2026-12-14T22:02:33.211904Z  INFO logging to file log=Z:<scratch>\win-final\profile-gui\screenglow\logs\screenglow.log
+## screenglow-cli.exe --metrics log: no icon resource, embedded 32 px PNG fallback
+2026-12-14T22:02:45.642787Z  INFO logging to file log=Z:<scratch>\win-final\profile-cli\screenglow\logs\screenglow.log
+2026-12-14T22:02:45.681027Z  INFO no icon resource in this executable; using the embedded tray icon error=OS error when instantiating the icon: Os { code: 1812, kind: Uncategorized, message: "Раздел ресурсов не найден." }
+## Windows-target unit tests (debug build of the same source)
+test alignment::tests::alignment_actions_change_only_what_they_name ... ok
+test alignment::tests::custom_layouts_align_by_their_point_center ... ok
+test alignment::tests::new_fixture_matches_the_display_span ... ok
+test app::tests::deleting_a_display_rebinds_the_capture_and_listener ... ok
+test app::tests::deleting_a_light_disables_only_its_explicit_routes ... ok
+test app::tests::point_validation_follows_the_reference ... ok
+test autostart::tests::enabling_and_disabling_change_only_screenglows_entry ... ok
+test autostart::tests::run_key_round_trip_in_a_disposable_profile ... ignored, changes the current user's Run key; run only in a disposable profile
+test autostart::tests::exec_arguments_round_trip_through_quoting_and_escaping ... ok
+test autostart::tests::run_key_commands_quote_the_gui_executable ... ok
+test bootstrap::tests::existing_plans_only_get_missing_aspects ... ok
+test bootstrap::tests::imports_ble_as_inactive_without_losing_layout ... ok
+test bootstrap::tests::first_run_seeds_displays_lights_and_active_output ... ok
+test cli::tests::parses_flags_and_values ... ok
+test elevation::tests::image_position_weights_rows_and_sections ... ok
+test events_ui::tests::existing_pixel_mask_is_shown_and_kept ... ok
+test events_ui::tests::new_events_start_with_the_recommended_highlight ... ok
+test events_ui::tests::rank_ranges_become_masks ... ok
+test events_ui::tests::saving_a_draft_stores_every_field ... ok
+test events_ui::tests::targets_round_trip_through_choices ... ok
+test autostart::tests::entries_disabled_by_the_desktop_are_reported_and_foreign_ones_kept ... ok
+test names::tests::shortening_respects_characters_not_bytes ... ok
+test names::tests::windows_identifiers_become_friendly_titles ... ok
+test room::tests::dragging_changes_plan_position_but_never_height ... ok
+test instance::tests::activation_without_a_running_instance_fails ... ok
+test room::tests::moving_the_listener_preserves_its_height_heading_and_display ... ok
+test room::tests::object_actions_are_clamped_to_the_plan ... ok
+test room::tests::rotation_handle_turns_toward_the_pointer ... ok
+test room::tests::viewport_width_changes_preserve_the_camera_center ... ok
+test sampling_ui::tests::pointer_fractions_map_to_capture_pixels ... ok
+test sampling_ui::tests::section_edges_follow_the_traditional_thirds ... ok
+test sampling_ui::tests::shared_weight_is_one_for_identical_maps_and_zero_for_disjoint_ones ... ok
+test autostart::tests::a_moved_executable_makes_the_registration_stale ... ok
+test tests::startup_lighting_follows_the_preference_unless_started_explicitly ... ok
+test tray::tests::labels_follow_the_state ... ok
+test instance::tests::a_second_claim_of_the_same_profile_finds_the_running_instance ... ok
+test updates::tests::internal_options_accept_only_the_profiles_transaction ... ok
+test updates::tests::stale_downloads_and_the_updater_copy_are_removed ... ok
+test logging::tests::rotation_bounds_the_total_size ... ok
+test instance::tests::a_second_launch_activates_the_running_window ... ok
+test icon::tests::embedded_renditions_are_transparent_squares_of_their_size ... ok
+test room::tests::canvas_requests_an_inspector_only_on_double_click ... ok
+test result: ok. 41 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test malformed_icon_files_are_rejected ... ok
+test the_resource_holds_every_supplied_image_and_one_group ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

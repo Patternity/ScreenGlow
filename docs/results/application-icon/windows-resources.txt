@@ -1,0 +1,14 @@
+# PE resources of the development build (parsed on Linux)
+dist/application-icon-b770a4f/windows-x86_64/screenglow.exe subsystem GUI
+  type 3 entries [(1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (6, 0), (7, 0)]
+  type 14 entries [(1, 0)]
+  group (14, 1, 0) count 7
+    16x16 32bpp 922 bytes id 1 png=True size_ok=True identical_to_ico=True
+    24x24 32bpp 1680 bytes id 2 png=True size_ok=True identical_to_ico=True
+    32x32 32bpp 2576 bytes id 3 png=True size_ok=True identical_to_ico=True
+    48x48 32bpp 5058 bytes id 4 png=True size_ok=True identical_to_ico=True
+    64x64 32bpp 8075 bytes id 5 png=True size_ok=True identical_to_ico=True
+    128x128 32bpp 26581 bytes id 6 png=True size_ok=True identical_to_ico=True
+    256x256 32bpp 81679 bytes id 7 png=True size_ok=True identical_to_ico=True
+dist/application-icon-b770a4f/windows-x86_64/screenglow-cli.exe subsystem console
+  no RT_GROUP_ICON
