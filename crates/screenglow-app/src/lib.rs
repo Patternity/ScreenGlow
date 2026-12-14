@@ -19,6 +19,7 @@ mod logging;
 mod names;
 mod room;
 mod settings_ui;
+mod storage;
 mod theme;
 mod tray;
 mod widgets;
@@ -83,8 +84,22 @@ pub fn run_main(entry: Entry) -> ExitCode {
     } else {
         tracing::Level::WARN
     };
-    let log_path = logging::init(level, options.config_root.as_deref());
-    match run(&options, log_path) {
+    let (mut paths, ignored) = match storage::resolve(options.config_root.as_deref()) {
+        Ok(resolved) => resolved,
+        Err(error) => {
+            eprintln!("screenglow: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let log_path = logging::init(level, Some(&paths.logs));
+    for variable in ignored {
+        tracing::warn!(
+            variable,
+            "ignored a relative path in the environment (the XDG specification requires absolute paths)"
+        );
+    }
+    let migration = storage::migrate(&mut paths);
+    match run(&options, paths, log_path, migration) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!("{error:#}");
@@ -128,7 +143,7 @@ struct Startup {
     message: Option<String>,
 }
 
-fn prepare(options: &Options) -> anyhow::Result<Startup> {
+fn prepare(options: &Options, paths: ConfigPaths, migration: Option<String>) -> anyhow::Result<Startup> {
     #[cfg(target_os = "linux")]
     let x11 = !std::env::var("XDG_SESSION_TYPE").is_ok_and(|session| session == "wayland")
         && std::env::var_os("DISPLAY").is_some_and(|display| !display.is_empty());
@@ -136,16 +151,12 @@ fn prepare(options: &Options) -> anyhow::Result<Startup> {
     if !x11 && !options.headless {
         anyhow::bail!("ScreenGlow requires a native X11 session (DISPLAY set, not Wayland)");
     }
-    let paths = options
-        .config_root
-        .as_deref()
-        .map_or_else(ConfigPaths::from_env, ConfigPaths::under);
     let import = options
         .import_config
         .as_deref()
         .or(options.import_python.then_some(paths.python.as_path()));
     if let Some(source) = import
-        && let (Ok(source), Ok(destination)) = (source.canonicalize(), paths.rust.canonicalize())
+        && let (Ok(source), Ok(destination)) = (source.canonicalize(), paths.config.canonicalize())
         && source == destination
     {
         anyhow::bail!("Import source must be separate from the active configuration");
@@ -176,9 +187,14 @@ fn prepare(options: &Options) -> anyhow::Result<Startup> {
         resources: Some(resource_usage),
     };
     let engine = Engine::new(Arc::new(settings.clone()), backends, outputs, 0.0);
-    let message = loaded
-        .message
-        .or(display_error.map(|error| format!("Screen capture unavailable: {error}")));
+    let message = [
+        migration,
+        loaded.message,
+        display_error.map(|error| format!("Screen capture unavailable: {error}")),
+    ]
+    .into_iter()
+    .flatten()
+    .reduce(|first, second| format!("{first}. {second}"));
     if let Some(message) = &message {
         tracing::info!("{message}");
     }
@@ -251,7 +267,7 @@ fn start_live_engine(
     let wake_engine: Arc<OnceLock<Notifier>> = Arc::new(OnceLock::new());
     let wake = Arc::clone(&wake_engine);
     let server = GameServer::start(
-        paths.rust.with_file_name("sglp-token"),
+        paths.sglp_token(),
         Arc::new(move || {
             if let Some(notify) = wake.get() {
                 notify();
@@ -268,8 +284,13 @@ fn start_live_engine(
     Ok((handle, server))
 }
 
-fn run(options: &Options, log_path: Option<std::path::PathBuf>) -> anyhow::Result<()> {
-    let startup = prepare(options)?;
+fn run(
+    options: &Options,
+    paths: ConfigPaths,
+    log_path: Option<std::path::PathBuf>,
+    migration: Option<String>,
+) -> anyhow::Result<()> {
+    let startup = prepare(options, paths, migration)?;
     let close_requested = Arc::new(AtomicBool::new(false));
     let context_slot: Arc<OnceLock<egui::Context>> = Arc::new(OnceLock::new());
     watch_signals(Arc::clone(&close_requested), Arc::clone(&context_slot))?;
@@ -387,7 +408,7 @@ fn run_headless(startup: Startup, options: &Options, close_requested: &AtomicBoo
     game_server.shutdown();
     driver.close();
     if options.save {
-        config::save(&settings, &paths.rust).context("saving the configuration")?;
+        config::save(&settings, &paths.config).context("saving the configuration")?;
     }
     Ok(())
 }

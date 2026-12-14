@@ -1,15 +1,21 @@
-//! Configuration files: the Rust-owned versioned file and read-only import of the reference.
+//! Configuration files: the versioned ScreenGlow document and read-only import of the reference.
 //!
-//! The Rust build keeps its own file so it never rewrites the settings of a Python
-//! installation running on the same machine. The document is the reference JSON layout
-//! with one extra top-level key, `format_version`. A file without that key is a Python
-//! `room.json` and is migrated in memory: legacy `address`/`transport` pairs become typed
-//! `device` objects and missing fields take their defaults. Saves are atomic.
+//! The document lives in the platform's per-user configuration location ([`paths`]); it
+//! never shares a file with the Python reference running on the same machine. The document
+//! is the reference JSON layout with one extra top-level key, `format_version`. A file
+//! without that key is a Python `room.json` and is migrated in memory: legacy
+//! `address`/`transport` pairs become typed `device` objects and missing fields take their
+//! defaults. Saves are atomic.
 //!
 //! Format 2 adds the projection model, per-fixture vertical fit, display names and event
 //! blend modes. A format 1 document is migrated explicitly ([`migrate`]): its screen light
 //! switches from the reference cone or sphere to the Physical Display projection, nothing
-//! else changes, and [`load`] keeps the original file next to it as `config.v1.json`.
+//! else changes, and [`load`] keeps the original document in the backups directory as
+//! `config.v1.json`. Configuration written before the product rename (`screenglow-rs`) is
+//! copied once by [`migration::migrate_legacy`].
+
+pub mod migration;
+pub mod paths;
 
 use std::fs;
 use std::io::{self, Write};
@@ -18,17 +24,13 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 use thiserror::Error;
 
+pub use self::paths::{BaseDirectories, ConfigPaths, PathError, Platform, Profile, create_private_dir};
 use crate::model::Settings;
 
 /// Version of the Rust configuration document written by this build.
 pub const FORMAT_VERSION: u64 = 3;
 /// The oldest Rust configuration version this build migrates.
 pub const OLDEST_VERSION: u64 = 1;
-
-const RUST_DIRECTORY: &str = "screenglow-rs";
-const RUST_FILE: &str = "config.json";
-const PYTHON_DIRECTORY: &str = "screenglow";
-const PYTHON_FILE: &str = "room.json";
 
 /// Errors while reading or writing a configuration file.
 #[derive(Debug, Error)]
@@ -69,51 +71,10 @@ pub enum ConfigError {
     },
 }
 
-/// Where configuration files live on this platform.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConfigPaths {
-    /// The Rust-owned configuration file.
-    pub rust: PathBuf,
-    /// The Python reference `room.json`, used only for import.
-    pub python: PathBuf,
-}
-
-impl ConfigPaths {
-    /// Resolves paths from the environment (XDG on Linux, Local AppData on Windows).
-    pub fn from_env() -> Self {
-        Self::under(&config_root())
-    }
-
-    /// Paths below an explicit configuration root, used by tests and `--config-root`.
-    pub fn under(root: &Path) -> Self {
-        Self {
-            rust: root.join(RUST_DIRECTORY).join(RUST_FILE),
-            python: root.join(PYTHON_DIRECTORY).join(PYTHON_FILE),
-        }
-    }
-}
-
-fn config_root() -> PathBuf {
-    let from_env = |name: &str| {
-        std::env::var_os(name)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-    };
-    if cfg!(windows) {
-        return from_env("LOCALAPPDATA")
-            .or_else(|| from_env("APPDATA"))
-            .or_else(|| from_env("USERPROFILE").map(|home| home.join("AppData").join("Local")))
-            .unwrap_or_else(|| std::env::temp_dir().join("ScreenGlow"));
-    }
-    from_env("XDG_CONFIG_HOME")
-        .or_else(|| from_env("HOME").map(|home| home.join(".config")))
-        .unwrap_or_else(|| PathBuf::from(".config"))
-}
-
 /// How the settings were obtained at startup.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoadOrigin {
-    /// Read from the Rust configuration file.
+    /// Read from the ScreenGlow configuration file.
     Rust,
     /// Imported from the Python reference file, which was left untouched.
     ImportedFromPython,
@@ -335,11 +296,11 @@ pub fn encode(settings: &Settings) -> String {
     text
 }
 
-/// Loads the Rust configuration, importing Python settings only when it is absent.
+/// Loads the configuration, importing Python settings only when it is absent.
 pub fn load(paths: &ConfigPaths) -> (Settings, LoadOrigin, Option<ConfigError>) {
-    match read_versioned(&paths.rust) {
+    match read_versioned(&paths.config) {
         Ok((settings, Some(version))) if version < FORMAT_VERSION => {
-            return match preserve_version(&paths.rust, version) {
+            return match preserve_version(&paths.config, &paths.backups, version) {
                 Ok(backup) => (
                     settings,
                     LoadOrigin::Migrated {
@@ -352,7 +313,7 @@ pub fn load(paths: &ConfigPaths) -> (Settings, LoadOrigin, Option<ConfigError>) 
                     settings,
                     LoadOrigin::Rust,
                     Some(ConfigError::Io {
-                        path: paths.rust.clone(),
+                        path: paths.backups.clone(),
                         source,
                     }),
                 ),
@@ -362,13 +323,13 @@ pub fn load(paths: &ConfigPaths) -> (Settings, LoadOrigin, Option<ConfigError>) 
         Err(ConfigError::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound => {}
         Err(error) => {
             if matches!(error, ConfigError::Parse { .. } | ConfigError::Invalid { .. })
-                && let Err(source) = preserve_invalid(&paths.rust)
+                && let Err(source) = preserve_invalid(&paths.config, &paths.backups)
             {
                 return (
                     Settings::default(),
                     LoadOrigin::Defaults,
                     Some(ConfigError::Io {
-                        path: paths.rust.clone(),
+                        path: paths.config.clone(),
                         source,
                     }),
                 );
@@ -385,32 +346,28 @@ pub fn load(paths: &ConfigPaths) -> (Settings, LoadOrigin, Option<ConfigError>) 
     }
 }
 
-/// Keeps an older document as `config.v{version}.json` (or `config.v{version}.{n}.json`)
-/// before the first save replaces it; the original stays in place until then.
-fn preserve_version(path: &Path, version: u64) -> io::Result<PathBuf> {
+/// Keeps an older document as `backups/config.v{version}.json` (or
+/// `config.v{version}.{n}.json`) before the first save replaces it; the original stays in
+/// place until then.
+fn preserve_version(path: &Path, backups: &Path, version: u64) -> io::Result<PathBuf> {
     let stem = path
         .file_stem()
         .map_or_else(|| "config".into(), |stem| stem.to_string_lossy().into_owned());
+    create_private_dir(backups)?;
     for index in 0..1000 {
         let name = if index == 0 {
             format!("{stem}.v{version}.json")
         } else {
             format!("{stem}.v{version}.{index}.json")
         };
-        let backup = path.with_file_name(name);
+        let backup = backups.join(name);
         // A start that did not save leaves the original in place: reuse its backup.
         if let (Ok(existing), Ok(current)) = (fs::read(&backup), fs::read(path))
             && existing == current
         {
             return Ok(backup);
         }
-        let result = fs::hard_link(path, &backup);
-        #[cfg(windows)]
-        let result = match result {
-            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => copy_backup(path, &backup),
-            result => result,
-        };
-        match result {
+        match link_or_copy(path, &backup) {
             Ok(()) => return Ok(backup),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
@@ -422,21 +379,20 @@ fn preserve_version(path: &Path, version: u64) -> io::Result<PathBuf> {
     ))
 }
 
-fn preserve_invalid(path: &Path) -> io::Result<()> {
+/// Moves an unreadable document to `backups/config.json.invalid` (or a numbered name).
+fn preserve_invalid(path: &Path, backups: &Path) -> io::Result<()> {
+    let name = path.file_name().map_or_else(
+        || "config.json".into(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    create_private_dir(backups)?;
     for index in 0..1000 {
-        let extension = if index == 0 {
-            "json.invalid".to_owned()
+        let backup = if index == 0 {
+            backups.join(format!("{name}.invalid"))
         } else {
-            format!("json.invalid.{index}")
+            backups.join(format!("{name}.invalid.{index}"))
         };
-        let backup = path.with_extension(extension);
-        let result = fs::hard_link(path, &backup);
-        #[cfg(windows)]
-        let result = match result {
-            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => copy_backup(path, &backup),
-            result => result,
-        };
-        match result {
+        match link_or_copy(path, &backup) {
             Ok(()) => return fs::remove_file(path),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
@@ -448,10 +404,25 @@ fn preserve_invalid(path: &Path) -> io::Result<()> {
     ))
 }
 
-#[cfg(windows)]
+/// Creates `backup` as a hard link to `path`, or as a copy where links are unavailable
+/// (FAT volumes, different file systems); fails with `AlreadyExists` if `backup` exists.
+fn link_or_copy(path: &Path, backup: &Path) -> io::Result<()> {
+    match fs::hard_link(path, backup) {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => copy_backup(path, backup),
+        result => result,
+    }
+}
+
 fn copy_backup(path: &Path, backup: &Path) -> io::Result<()> {
     let mut source = fs::File::open(path)?;
-    let mut target = fs::OpenOptions::new().write(true).create_new(true).open(backup)?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let mut target = options.open(backup)?;
     let result = io::copy(&mut source, &mut target).and_then(|_| target.sync_all());
     drop(target);
     if result.is_err() {
@@ -473,7 +444,7 @@ pub fn save(settings: &Settings, path: &Path) -> Result<(), ConfigError> {
         source,
     };
     let directory = path.parent().unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(directory).map_err(io_error)?;
+    create_private_dir(directory).map_err(io_error)?;
     let file_name = path
         .file_name()
         .map_or_else(|| "config.json".into(), |name| name.to_string_lossy());
@@ -565,7 +536,7 @@ mod tests {
             Some(DeviceId::new(Transport::Ble, "02:00:00:00:00:01"))
         );
         assert_eq!(settings.room.screens[0].aspect, 0.0);
-        save(&settings, &paths.rust).expect("save");
+        save(&settings, &paths.config).expect("save");
         assert_eq!(fs::read_to_string(&paths.python).expect("read"), legacy);
         let (reloaded, origin, _) = load(&paths);
         assert_eq!(origin, LoadOrigin::Rust);
@@ -577,26 +548,30 @@ mod tests {
     fn preserves_every_corrupt_document_and_uses_private_permissions() {
         let root = temporary_root("repeated-invalid");
         let paths = ConfigPaths::under(&root);
-        fs::create_dir_all(paths.rust.parent().expect("parent")).expect("mkdir");
+        fs::create_dir_all(paths.config.parent().expect("parent")).expect("mkdir");
         for text in ["first broken file", "second broken file"] {
-            fs::write(&paths.rust, text).expect("write broken file");
+            fs::write(&paths.config, text).expect("write broken file");
             let (settings, _, error) = load(&paths);
             assert!(matches!(error, Some(ConfigError::Parse { .. })));
-            save(&settings, &paths.rust).expect("save after backup");
+            save(&settings, &paths.config).expect("save after backup");
         }
         assert_eq!(
-            fs::read_to_string(paths.rust.with_extension("json.invalid")).expect("first backup"),
+            fs::read_to_string(paths.backups.join("config.json.invalid")).expect("first backup"),
             "first broken file"
         );
         assert_eq!(
-            fs::read_to_string(paths.rust.with_extension("json.invalid.1")).expect("second backup"),
+            fs::read_to_string(paths.backups.join("config.json.invalid.1")).expect("second backup"),
             "second broken file"
         );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
             assert_eq!(
-                fs::metadata(&paths.rust).expect("metadata").permissions().mode() & 0o777,
+                fs::metadata(&paths.config)
+                    .expect("metadata")
+                    .permissions()
+                    .mode()
+                    & 0o777,
                 0o600
             );
         }
@@ -660,8 +635,8 @@ mod tests {
     fn migrates_version_1_and_keeps_the_original() {
         let root = temporary_root("migrate");
         let paths = ConfigPaths::under(&root);
-        fs::create_dir_all(paths.rust.parent().expect("parent")).expect("mkdir");
-        fs::write(&paths.rust, VERSION_1).expect("write");
+        fs::create_dir_all(paths.config.parent().expect("parent")).expect("mkdir");
+        fs::write(&paths.config, VERSION_1).expect("write");
         let (settings, origin, error) = load(&paths);
         assert!(error.is_none(), "{error:?}");
         let LoadOrigin::Migrated { from: 1, backup } = origin else {
@@ -676,7 +651,7 @@ mod tests {
                 backup: backup.clone()
             }
         );
-        assert_eq!(backup, paths.rust.with_file_name("config.v1.json"));
+        assert_eq!(backup, paths.backups.join("config.v1.json"));
         assert_eq!(fs::read_to_string(&backup).expect("backup"), VERSION_1);
         assert_eq!(settings.projection, crate::model::ProjectionModel::Physical);
         assert_eq!(settings.lighting_mode, crate::model::LightingMode::Virtual);
@@ -688,15 +663,15 @@ mod tests {
         assert_eq!(rule.mask.as_deref(), Some("pixels:16,17"));
         assert_eq!(rule.blend, None);
         assert_eq!(settings.audio_routes["*"], "group:Desk|Top");
-        save(&settings, &paths.rust).expect("save migrated");
-        let (saved, version) = read_versioned(&paths.rust).expect("read back");
+        save(&settings, &paths.config).expect("save migrated");
+        let (saved, version) = read_versioned(&paths.config).expect("read back");
         assert_eq!(version, Some(FORMAT_VERSION));
         assert_eq!(saved, settings);
         assert_eq!(fs::read_to_string(&backup).expect("backup kept"), VERSION_1);
         // A second start reads format 2 and makes no further backup.
         let (_, origin, _) = load(&paths);
         assert_eq!(origin, LoadOrigin::Rust);
-        assert!(!paths.rust.with_file_name("config.v1.1.json").exists());
+        assert!(!paths.backups.join("config.v1.1.json").exists());
         let _removed = fs::remove_dir_all(&root);
     }
 
@@ -704,8 +679,8 @@ mod tests {
     fn rejects_newer_format_and_keeps_the_file() {
         let root = temporary_root("newer");
         let paths = ConfigPaths::under(&root);
-        fs::create_dir_all(paths.rust.parent().expect("parent")).expect("mkdir");
-        fs::write(&paths.rust, r#"{"format_version": 99}"#).expect("write");
+        fs::create_dir_all(paths.config.parent().expect("parent")).expect("mkdir");
+        fs::write(&paths.config, r#"{"format_version": 99}"#).expect("write");
         let (settings, origin, error) = load(&paths);
         assert_eq!(settings, Settings::default());
         assert_eq!(origin, LoadOrigin::Defaults);
@@ -714,11 +689,11 @@ mod tests {
             Some(ConfigError::UnsupportedVersion { found: 99, .. })
         ));
         assert_eq!(
-            fs::read_to_string(&paths.rust).expect("future config retained"),
+            fs::read_to_string(&paths.config).expect("future config retained"),
             r#"{"format_version": 99}"#
         );
         assert!(matches!(
-            save(&settings, &paths.rust),
+            save(&settings, &paths.config),
             Err(ConfigError::UnsupportedVersion { .. })
         ));
         let _removed = fs::remove_dir_all(&root);

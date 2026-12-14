@@ -15,6 +15,8 @@
 //! The protocol itself (framing, validation, heartbeats, latest-state delivery, event limits)
 //! is entirely `sglp-server`; nothing here re-implements it.
 
+mod credential;
+
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, VecDeque};
 use std::hash::{Hash, Hasher};
@@ -25,6 +27,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+pub use credential::{Adoption, adopt_legacy as adopt_legacy_credential};
 use screenglow_core::engine::backend::GameLink;
 use screenglow_core::game::{FieldShape, GameEvent, GameFrame, GameSession};
 use screenglow_core::model::GameSettings;
@@ -294,7 +297,7 @@ impl GameServer {
     /// pair a game). Creates it if it does not exist yet. Never log the result.
     pub fn credential(&self) -> io::Result<Token> {
         let _credential = lock(&self.shared.credential_io);
-        load_or_create(&self.shared.token_path)
+        credential::load_or_create(&self.shared.token_path)
     }
 
     fn request(&self, request: Request) {
@@ -502,7 +505,7 @@ async fn reconcile(
 async fn bind(shared: &Arc<Shared>, desired: &Desired) -> io::Result<Server> {
     let token = {
         let _credential = lock(&shared.credential_io);
-        load_or_create(&shared.token_path)?
+        credential::load_or_create(&shared.token_path)?
     };
     let mut config = Config::new(SocketAddrV4::new(Ipv4Addr::LOCALHOST, desired.port), token);
     config.directional = desired.allow_lighting;
@@ -554,7 +557,7 @@ fn serve_requests(shared: &Arc<Shared>, server: Option<&Server>) {
             }
             Request::Rotate => {
                 let _credential = lock(&shared.credential_io);
-                let result = create(&shared.token_path)
+                let result = credential::create(&shared.token_path)
                     .and_then(|token| server.map_or(Ok(()), |server| server.replace_credential(Some(token))));
                 *lock(&shared.rotation) = Some(result.map_err(|error| error.to_string()));
                 (shared.on_status)();
@@ -588,32 +591,6 @@ fn describe(error: &io::Error, port: u16) -> String {
     }
 }
 
-/// Reads the credential, creating it on first use.
-fn load_or_create(path: &Path) -> io::Result<Token> {
-    match sglp_discovery::read_token_file(path) {
-        Ok(token) => Ok(token),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => create(path),
-        Err(error) => Err(error),
-    }
-}
-
-/// Generates a new 256-bit credential and stores it with user-only permissions.
-fn create(path: &Path) -> io::Result<Token> {
-    use std::io::Write;
-
-    let token = sglp_server::generate_token()?;
-    let directory = path
-        .parent()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "credential path has no directory"))?;
-    std::fs::create_dir_all(directory)?;
-    let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-    temporary.write_all(token.expose_secret().as_bytes())?;
-    temporary.write_all(b"\n")?;
-    temporary.as_file().sync_all()?;
-    temporary.persist(path).map_err(|error| error.error)?;
-    Ok(token)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -629,26 +606,5 @@ mod tests {
         policy.applications.insert("org.example.game".to_owned(), false);
         policy.ask_new = false;
         assert_eq!(policy.admission("org.example.game"), Admission::Blocked);
-    }
-
-    #[test]
-    fn the_credential_file_is_private_and_reused() {
-        let directory = std::env::temp_dir().join(format!("screenglow-sglp-test-{}", std::process::id()));
-        let path = directory.join("sglp-token");
-        let _ = std::fs::remove_dir_all(&directory);
-        let first = load_or_create(&path).expect("created");
-        let again = load_or_create(&path).expect("read back");
-        assert_eq!(first.expose_secret(), again.expose_secret());
-        assert_eq!(first.expose_secret().len(), 64);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&path).expect("metadata").permissions().mode();
-            assert_eq!(mode & 0o077, 0, "group and others have no access");
-        }
-        let rotated = create(&path).expect("rotated");
-        assert_ne!(rotated.expose_secret(), first.expose_secret());
-        assert!(!format!("{rotated:?}").contains(rotated.expose_secret()));
-        let _ = std::fs::remove_dir_all(&directory);
     }
 }

@@ -369,14 +369,14 @@ fn test_persistent_configuration_and_legacy_default() {
     let mut light = Light::new("lamp", "Lamp", 3.0, 2.0);
     light.zone_count = 18;
     settings.room.lights.push(light);
-    config::save(&settings, &paths.rust).expect("save");
-    assert_eq!(config::read(&paths.rust).expect("load"), settings);
+    config::save(&settings, &paths.config).expect("save");
+    assert_eq!(config::read(&paths.config).expect("load"), settings);
     let mut content: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&paths.rust).expect("read")).expect("json");
+        serde_json::from_str(&std::fs::read_to_string(&paths.config).expect("read")).expect("json");
     let entry = content["room"]["lights"][0].as_object_mut().expect("light");
     entry.retain(|key, _| !key.starts_with("zone_"));
-    std::fs::write(&paths.rust, content.to_string()).expect("write");
-    let reloaded = config::read(&paths.rust).expect("legacy load");
+    std::fs::write(&paths.config, content.to_string()).expect("write");
+    let reloaded = config::read(&paths.config).expect("legacy load");
     assert_eq!(default_zones(&reloaded.room.lights[0]).len(), 1);
     let _removed = std::fs::remove_dir_all(&root);
 }

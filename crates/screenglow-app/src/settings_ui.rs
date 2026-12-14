@@ -81,9 +81,88 @@ impl ScreenGlowApp {
         egui::CollapsingHeader::new(RichText::new("Advanced").strong())
             .id_salt("settings-advanced")
             .show(ui, |ui| self.advanced_section(ui));
+        egui::CollapsingHeader::new(RichText::new("Storage").strong())
+            .id_salt("settings-storage")
+            .show(ui, |ui| self.storage_section(ui));
         egui::CollapsingHeader::new(RichText::new("Diagnostics").strong())
             .id_salt("settings-diagnostics")
             .show(ui, |ui| self.diagnostics_section(ui));
+    }
+
+    /// Where this instance keeps its files, with buttons that open the folders.
+    fn storage_section(&mut self, ui: &mut Ui) {
+        let Some(paths) = self.paths().cloned() else {
+            return;
+        };
+        let log_dir = self
+            .log_path()
+            .and_then(std::path::Path::parent)
+            .map_or_else(|| paths.logs.clone(), std::path::Path::to_owned);
+        let mut open = None;
+        for (label, button, folder, shown) in [
+            (
+                "Configuration",
+                "Open configuration folder",
+                paths.config_dir().to_owned(),
+                paths.config.clone(),
+            ),
+            ("Logs", "Open logs folder", log_dir.clone(), log_dir),
+        ] {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(label).strong());
+                if ui.small_button(button).clicked() {
+                    open = Some(folder);
+                }
+                if ui.small_button("Copy path").clicked() {
+                    ui.ctx().copy_text(shown.display().to_string());
+                }
+            });
+            ui.add(egui::Label::new(RichText::new(shown.display().to_string()).small().monospace()).wrap());
+        }
+        egui::CollapsingHeader::new("More locations")
+            .id_salt("storage-more")
+            .show(ui, |ui| {
+                for (label, path) in [
+                    ("State", &paths.state),
+                    ("Credentials", &paths.credentials),
+                    ("Backups", &paths.backups),
+                    ("Cache", &paths.cache),
+                    ("Data", &paths.data),
+                ] {
+                    ui.label(label);
+                    ui.add(
+                        egui::Label::new(RichText::new(path.display().to_string()).small().monospace())
+                            .wrap(),
+                    );
+                }
+            });
+        if let screenglow_core::config::Profile::Override(root) = &paths.profile {
+            widgets::hint(
+                ui,
+                &format!(
+                    "Isolated profile below {} (--config-root); the standard locations are not used.",
+                    root.display()
+                ),
+            );
+        } else if let Some(legacy) = paths
+            .legacy
+            .as_ref()
+            .filter(|legacy| legacy.join("config.json").is_file())
+            && paths.config.parent() != Some(legacy.as_path())
+        {
+            widgets::hint(
+                ui,
+                &format!(
+                    "Settings of an earlier build remain in {} for older versions; this version does not use them.",
+                    legacy.display()
+                ),
+            );
+        }
+        if let Some(folder) = open
+            && let Err(error) = crate::storage::open_folder(&folder)
+        {
+            self.notify(format!("Could not open {}: {error}", folder.display()));
+        }
     }
 
     fn display_blend_setting(&mut self, ui: &mut Ui) -> bool {
@@ -544,26 +623,6 @@ impl ScreenGlowApp {
                 )
                 .wrap(),
             );
-        }
-        widgets::section(ui, "Files");
-        let paths: Vec<(&str, String)> = [
-            (
-                "Configuration",
-                self.config_path().map(|path| path.display().to_string()),
-            ),
-            ("Log", self.log_path().map(|path| path.display().to_string())),
-        ]
-        .into_iter()
-        .filter_map(|(label, path)| Some((label, path?)))
-        .collect();
-        for (label, path) in paths {
-            ui.horizontal(|ui| {
-                ui.label(label);
-                if ui.small_button("Copy path").clicked() {
-                    ui.ctx().copy_text(path.clone());
-                }
-            });
-            ui.add(egui::Label::new(RichText::new(path).small().monospace()).wrap());
         }
         if !self.view.status_line.is_empty() {
             widgets::truncated(

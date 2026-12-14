@@ -221,10 +221,9 @@ impl ScreenGlowApp {
         self.services.as_ref().map(|services| &services.game_server)
     }
 
-    pub(crate) fn config_path(&self) -> Option<&std::path::Path> {
-        self.services
-            .as_ref()
-            .map(|services| services.paths.rust.as_path())
+    /// The storage locations of this instance.
+    pub(crate) fn paths(&self) -> Option<&ConfigPaths> {
+        self.services.as_ref().map(|services| &services.paths)
     }
 
     pub(crate) fn log_path(&self) -> Option<&std::path::Path> {
@@ -238,7 +237,7 @@ impl ScreenGlowApp {
         let Some(services) = &self.services else {
             return;
         };
-        if let Err(error) = config::save(&self.settings, &services.paths.rust) {
+        if let Err(error) = config::save(&self.settings, &services.paths.config) {
             tracing::error!(%error, "configuration save failed");
             self.notify(format!("Configuration save failed: {error}"));
         }
@@ -300,7 +299,7 @@ impl ScreenGlowApp {
         {
             let settings = self.settings.clone();
             let cleanup: ExitCleanup = Box::new(move || {
-                if let Err(error) = config::save(&settings, &paths.rust) {
+                if let Err(error) = config::save(&settings, &paths.config) {
                     tracing::error!(%error, "configuration save failed on exit");
                 }
                 engine.shutdown();

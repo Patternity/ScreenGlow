@@ -79,7 +79,7 @@ pub(crate) fn load_settings(paths: &ConfigPaths, import: Option<&std::path::Path
         (LoadOrigin::ImportedFromPython, None) => Some(format!(
             "Imported {} (left unchanged); saving to {}",
             paths.python.display(),
-            paths.rust.display()
+            paths.config.display()
         )),
         _ => None,
     };

@@ -1,4 +1,4 @@
-//! Diagnostic logging to stderr and a bounded, rotating file in the user's state directory.
+//! Diagnostic logging to stderr and a bounded, rotating file in the profile's log directory.
 //!
 //! Only engine and device diagnostics are logged: never captured pixels, audio samples or
 //! clipboard contents. The file is rotated at [`MAX_BYTES`] and at most [`KEEP`] old files
@@ -18,28 +18,6 @@ pub(crate) const KEEP: usize = 2;
 /// Name of the current log file.
 pub(crate) const FILE_NAME: &str = "screenglow.log";
 
-/// The log directory: `<config root>/screenglow-rs/logs` for an explicit root, otherwise
-/// `%LOCALAPPDATA%\screenglow-rs\logs` on Windows and `$XDG_STATE_HOME/screenglow-rs/logs`
-/// (or `~/.local/state/…`) on Linux.
-pub(crate) fn directory(config_root: Option<&Path>) -> PathBuf {
-    if let Some(root) = config_root {
-        return root.join("screenglow-rs").join("logs");
-    }
-    let from_env = |name: &str| {
-        std::env::var_os(name)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-    };
-    let base = if cfg!(windows) {
-        from_env("LOCALAPPDATA").unwrap_or_else(std::env::temp_dir)
-    } else {
-        from_env("XDG_STATE_HOME")
-            .or_else(|| from_env("HOME").map(|home| home.join(".local").join("state")))
-            .unwrap_or_else(std::env::temp_dir)
-    };
-    base.join("screenglow-rs").join("logs")
-}
-
 #[derive(Debug)]
 struct State {
     file: Option<File>,
@@ -56,11 +34,11 @@ pub(crate) struct RotatingFile {
 }
 
 impl RotatingFile {
-    /// Opens (appending to) `directory/screenglow.log`, creating the directory.
+    /// Opens (appending to) `directory/screenglow.log`, creating a private directory.
     pub(crate) fn open(directory: &Path, max_bytes: u64, keep: usize) -> io::Result<Arc<Self>> {
-        fs::create_dir_all(directory)?;
+        screenglow_core::config::create_private_dir(directory)?;
         let path = directory.join(FILE_NAME);
-        let file = OpenOptions::new().create(true).append(true).open(&path)?;
+        let file = private_options().create(true).append(true).open(&path)?;
         let written = file.metadata().map_or(0, |metadata| metadata.len());
         Ok(Arc::new(Self {
             path,
@@ -99,7 +77,7 @@ impl RotatingFile {
             fs::rename(&self.path, self.rotated(1))?;
         }
         state.file = Some(
-            OpenOptions::new()
+            private_options()
                 .create(true)
                 .write(true)
                 .truncate(true)
@@ -120,6 +98,18 @@ impl RotatingFile {
         }
         Ok(())
     }
+}
+
+/// Log files are readable by the user only (they name devices and file locations).
+fn private_options() -> OpenOptions {
+    #[cfg_attr(not(unix), expect(unused_mut, reason = "only Unix sets a mode"))]
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    options
 }
 
 /// One formatted event; written as a whole when dropped.
@@ -164,12 +154,13 @@ impl<'a> MakeWriter<'a> for FileWriter {
     }
 }
 
-/// Installs the global subscriber: stderr always, plus the rotating file when it opens.
+/// Installs the global subscriber: stderr always, plus the rotating file in `directory`
+/// when it opens.
 ///
 /// Returns the log file path, or `None` when the file could not be opened.
-pub(crate) fn init(level: tracing::Level, config_root: Option<&Path>) -> Option<PathBuf> {
+pub(crate) fn init(level: tracing::Level, directory: Option<&Path>) -> Option<PathBuf> {
     use tracing_subscriber::fmt::writer::MakeWriterExt as _;
-    let file = RotatingFile::open(&directory(config_root), MAX_BYTES, KEEP).ok();
+    let file = directory.and_then(|directory| RotatingFile::open(directory, MAX_BYTES, KEEP).ok());
     let path = file.as_ref().map(|file| file.path().to_owned());
     let ansi = std::io::IsTerminal::is_terminal(&std::io::stderr());
     match file {

@@ -18,8 +18,8 @@ trap 'kill "$xp" 2>/dev/null || true' EXIT
 for i in {1..30}; do test -s "$d/display-$tag" && break; sleep .1; done
 export DISPLAY=":$(cat "$d/display-$tag")" LIBGL_ALWAYS_SOFTWARE=1
 root="$d/run-$tag"
-mkdir -p "$root/screenglow-rs"
-python3 - "$root/screenglow-rs/config.json" "$mode" "$count" <<'PY'
+mkdir -p "$root/screenglow"
+python3 - "$root/screenglow/config.json" "$mode" "$count" <<'PY'
 import json,sys
 out,mode,count=sys.argv[1:]
 lights=[dict(id=f"lamp{i}",name=f"Lamp {i}",x=2.7 + (i%10)*.22,y=2 + (i//10)*.25,z=1.2,zone_count=18,device=dict(transport="sim",value=f"lamp{i}")) for i in range(int(count))]

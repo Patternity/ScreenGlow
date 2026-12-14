@@ -10,7 +10,8 @@ Options:
   --start                   Start lighting immediately
   --seconds <SECONDS>       Close after the given time
   --metrics                 Log capture, composition, CPU, RSS and device metrics
-  --config-root <DIR>       Use <DIR> instead of $XDG_CONFIG_HOME for configuration
+  --config-root <DIR>       Keep every file in an isolated profile below <DIR>/screenglow
+                            instead of the standard per-user locations
   --import-config <FILE>   Import a room.json or ScreenGlow configuration read-only
   --import-python-config    Re-import the Python room.json (it is never modified)
   --no-bluetooth            Do not use the system Bluetooth stack (emulated devices only)

@@ -2234,6 +2234,7 @@ dependencies = [
 name = "screenglow-sglp"
 version = "0.1.0"
 dependencies = [
+ "rustix 1.1.6",
  "screenglow-core",
  "sglp-client",
  "sglp-core",
@@ -2242,6 +2243,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "windows",
 ]
 
 [[package]]
