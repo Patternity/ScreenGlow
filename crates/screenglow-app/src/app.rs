@@ -321,6 +321,7 @@ impl ScreenGlowApp {
     fn flush_changes(&mut self, context: &egui::Context) {
         if self.dirty {
             self.dirty = false;
+            self.settings.remember_scenario_edits();
             if let Some(services) = &self.services {
                 services.game_server.configure(&self.settings.game);
                 if let Some(updates) = &services.updates {
@@ -937,22 +938,6 @@ impl ScreenGlowApp {
     fn toolbar(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            let running = self.view.running;
-            let (label, fill) = if running {
-                ("Stop", theme::ACCENT_2.gamma_multiply(0.55))
-            } else {
-                ("Start", theme::ACCENT.gamma_multiply(0.5))
-            };
-            let button = egui::Button::new(RichText::new(label).size(15.0).strong())
-                .fill(fill)
-                .min_size(egui::vec2(96.0, 30.0));
-            if ui
-                .add(button)
-                .on_hover_text("Start or stop the lighting")
-                .clicked()
-            {
-                self.send(Command::SetRunning(!running));
-            }
             let inspector_visible = self.settings.inspector_visible;
             let tooltip = if inspector_visible {
                 "Hide inspector"
@@ -966,19 +951,31 @@ impl ScreenGlowApp {
                 self.set_inspector_visible(!inspector_visible);
             }
             ui.separator();
-            let current = Scenario::detect(&self.settings);
             for scenario in Scenario::ALL {
-                let selected = current == Some(scenario);
+                let selected = self.settings.scenarios.active() == Some(scenario);
                 let text =
                     RichText::new(scenario.name()).color(if selected { theme::ACCENT } else { theme::TEXT });
-                if ui
-                    .add(egui::Button::new(text).selected(selected))
-                    .on_hover_text(scenario.description())
-                    .clicked()
-                {
-                    scenario.apply(&mut self.settings);
+                let button = ui.add(egui::Button::new(text).selected(selected)).on_hover_text(
+                    if self.settings.scenarios.is_customized(scenario) {
+                        "Customized preset"
+                    } else {
+                        scenario.description()
+                    },
+                );
+                if button.clicked() {
+                    self.settings.select_scenario(scenario);
                     self.changed();
                 }
+                button.context_menu(|ui| {
+                    ui.menu_button("Reset to defaults", |ui| {
+                        ui.label(format!("Reset {} settings?", scenario.name()));
+                        if ui.button("Reset preset").clicked() {
+                            self.settings.reset_scenario(scenario);
+                            self.changed();
+                            ui.close();
+                        }
+                    });
+                });
             }
             ui.separator();
             ui.spacing_mut().slider_width = 110.0;
@@ -1294,7 +1291,29 @@ impl ScreenGlowApp {
         }
     }
 
+    fn floating_controls(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            let running = self.view.running;
+            if widgets::lighting_power_button(ui, running).clicked() {
+                self.send(Command::SetRunning(!running));
+            }
+            let expanded = self.settings.controls_expanded;
+            let (icon, label) = if expanded {
+                ("▴", "Collapse lighting controls")
+            } else {
+                ("▾", "Expand lighting controls")
+            };
+            let toggle = ui.add(egui::Button::new(icon).min_size(egui::vec2(26.0, 26.0)));
+            toggle.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+            if toggle.on_hover_text(label).clicked() {
+                self.settings.controls_expanded = !expanded;
+                self.save_due = Some(Instant::now() + SAVE_DEBOUNCE);
+            }
+        });
+    }
+
     fn room_canvas(&mut self, ui: &mut Ui) {
+        self.floating_controls(ui);
         let native = self.view.game.reason == screenglow_core::game::SourceReason::Native;
         if native {
             self.game_field_preview(ui);
@@ -1838,13 +1857,15 @@ impl eframe::App for ScreenGlowApp {
         self.count_frame();
         let context = ui.ctx().clone();
         let width = ui.available_width();
-        egui::Panel::top("toolbar").show(ui, |ui| {
-            ui.add_space(5.0);
-            self.toolbar(ui);
-            self.lighting_source_controls(ui);
-            self.window_source_controls(ui);
-            ui.add_space(3.0);
-        });
+        if self.settings.controls_expanded {
+            egui::Panel::top("toolbar").show(ui, |ui| {
+                ui.add_space(5.0);
+                self.toolbar(ui);
+                self.lighting_source_controls(ui);
+                self.window_source_controls(ui);
+                ui.add_space(3.0);
+            });
+        }
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.add_space(2.0);
             self.status_bar(ui);

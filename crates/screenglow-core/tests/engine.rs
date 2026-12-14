@@ -571,7 +571,10 @@ fn a_restored_power_off_stays_dark_without_a_power_command() {
     h.engine.restore_power_off([device()]);
     h.devices.connect(&device(), 18);
     h.engine.handle(Command::SetRunning(true), 0.0);
-    run_until(&mut h.engine, 0.0, 0.5, 0.016);
+    run_until(&mut h.engine, 0.0, 0.3, 0.016);
+    h.engine.handle(Command::SetRunning(false), 0.3);
+    h.engine.handle(Command::SetRunning(true), 0.4);
+    run_until(&mut h.engine, 0.4, 0.5, 0.016);
     {
         let state = h.devices.0.lock().expect("devices");
         // The driver withholds frames from a latched device; no command is sent to it.
@@ -1080,6 +1083,39 @@ fn saturation(colors: &[[u8; 3]]) -> f64 {
         })
         .sum::<f64>()
         / colors.len() as f64
+}
+
+#[test]
+fn switching_presets_with_only_cosmetic_differences_keeps_the_baked_plan() {
+    use screenglow_core::scenario::Scenario;
+
+    let mut scene = settings(BaseSource::Screen);
+    scene.select_scenario(Scenario::Cinema);
+    let cinema = scene.clone();
+    scene.select_scenario(Scenario::Gaming);
+    scene.spread = cinema.spread;
+    scene.capture_rate = cinema.capture_rate;
+    scene.composition_rate = cinema.composition_rate;
+    scene.audio_effects = cinema.audio_effects;
+    scene.color_vibrance = 0.7;
+    scene.select_scenario(Scenario::Cinema);
+    let mut h = running_screen(scene.clone(), block_frame([245; 3], [242, 22, 24]));
+    let before = h.engine.bake_stats();
+    let published = h.devices.published().len();
+
+    scene.select_scenario(Scenario::Gaming);
+    h.engine.apply_settings(Arc::new(scene), 1.0);
+    run_until(&mut h.engine, 1.0, 2.0, 0.016);
+
+    assert_eq!(h.engine.bake_stats().bakes, before.bakes);
+    assert_eq!(h.engine.bake_stats().signatures, before.signatures);
+    let output = h.devices.published();
+    assert!(output.len() > published);
+    assert!(
+        output[published..]
+            .iter()
+            .all(|frames| frames.contains_key(&device()))
+    );
 }
 
 #[test]

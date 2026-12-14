@@ -824,7 +824,10 @@ fn legacy_configuration_migrates_like_reference() {
     let mut encoded: Value =
         serde_json::from_str(&screenglow_core::config::encode(&settings)).expect("encoded JSON");
     let object = encoded.as_object_mut().expect("object");
-    assert_eq!(object.remove("format_version"), Some(Value::from(3)));
+    assert_eq!(
+        object.remove("format_version"),
+        Some(Value::from(screenglow_core::config::FORMAT_VERSION))
+    );
     for screen in object["room"]["screens"].as_array_mut().expect("screens") {
         let screen = screen.as_object_mut().expect("screen");
         let output = screen["output"].clone();

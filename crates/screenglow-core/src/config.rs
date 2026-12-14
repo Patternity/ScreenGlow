@@ -28,7 +28,7 @@ pub use self::paths::{BaseDirectories, ConfigPaths, PathError, Platform, Profile
 use crate::model::Settings;
 
 /// Version of the Rust configuration document written by this build.
-pub const FORMAT_VERSION: u64 = 3;
+pub const FORMAT_VERSION: u64 = 4;
 /// The oldest Rust configuration version this build migrates.
 pub const OLDEST_VERSION: u64 = 1;
 
@@ -116,6 +116,12 @@ pub fn parse_versioned(text: &str, path: &Path) -> Result<(Settings, Option<u64>
     }
     let mut settings = serde_json::from_value(document).map_err(parse_error)?;
     migrate(&mut settings, version);
+    for profile in settings.scenarios.customized() {
+        let mut candidate = Settings::default();
+        profile.apply(&mut candidate);
+        validate(&candidate, path)?;
+    }
+    settings.restore_scenario();
     validate(&settings, path)?;
     Ok((settings, version))
 }
@@ -287,7 +293,9 @@ pub fn read_versioned(path: &Path) -> Result<(Settings, Option<u64>), ConfigErro
 
 /// Encodes settings as a Rust configuration document.
 pub fn encode(settings: &Settings) -> String {
-    let mut document = serde_json::to_value(settings).unwrap_or(Value::Null);
+    let mut snapshot = settings.clone();
+    snapshot.remember_scenario_edits();
+    let mut document = serde_json::to_value(&snapshot).unwrap_or(Value::Null);
     if let Some(object) = document.as_object_mut() {
         object.insert("format_version".to_owned(), Value::from(FORMAT_VERSION));
     }
@@ -630,6 +638,81 @@ mod tests {
                 "shape": "Legacy", "zone_axis": "Vertical", "zone_count": 18,
                 "zone_reverse": true, "pixel_height": 1.0}]}
 }"##;
+
+    #[test]
+    fn migrates_version_3_without_guessing_an_active_preset() {
+        let root = temporary_root("migrate-presets");
+        let paths = ConfigPaths::under(&root);
+        let mut old = serde_json::from_str::<Value>(VERSION_1).expect("fixture");
+        old["format_version"] = Value::from(3);
+        old["brightness"] = Value::from(0.37);
+        old["color_vibrance"] = Value::from(0.21);
+        old["room"]["screens"][0]["id"] = Value::from("display");
+        let original = old.to_string();
+        fs::create_dir_all(paths.config.parent().expect("parent")).expect("mkdir");
+        fs::write(&paths.config, &original).expect("write");
+
+        let (settings, origin, error) = load(&paths);
+        assert!(error.is_none(), "{error:?}");
+        let LoadOrigin::Migrated { from: 3, backup } = origin else {
+            panic!("expected migration, got {origin:?}");
+        };
+        assert_eq!(settings.scenarios.active(), None);
+        assert_eq!((settings.brightness, settings.color_vibrance), (0.37, 0.21));
+        assert_eq!(settings.room.screens[0].id, "display");
+        assert_eq!(settings.room.lights[0].zone_count, 18);
+        assert!(!settings.controls_expanded);
+        save(&settings, &paths.config).expect("save migration");
+        assert_eq!(read(&paths.config).expect("reload"), settings);
+        assert_eq!(fs::read_to_string(backup).expect("backup"), original);
+        fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn presets_and_control_visibility_survive_an_atomic_save_and_restart() {
+        use crate::scenario::Scenario;
+        let root = temporary_root("preset-restart");
+        let paths = ConfigPaths::under(&root);
+        let mut settings = Settings {
+            controls_expanded: true,
+            ..Settings::default()
+        };
+        settings.select_scenario(Scenario::Cinema);
+        settings.brightness = 0.33;
+        settings.select_scenario(Scenario::Gaming);
+        settings.color_vibrance = 0.46;
+        save(&settings, &paths.config).expect("save before debounce");
+
+        let mut reloaded = read(&paths.config).expect("restart");
+        assert!(reloaded.controls_expanded);
+        assert_eq!(reloaded.scenarios.active(), Some(Scenario::Gaming));
+        assert_eq!(reloaded.color_vibrance, 0.46);
+        reloaded.select_scenario(Scenario::Cinema);
+        assert_eq!(reloaded.brightness, 0.33);
+        reloaded.controls_expanded = false;
+        save(&reloaded, &paths.config).expect("collapse and save");
+        assert!(!read(&paths.config).expect("restart collapsed").controls_expanded);
+        fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn unknown_preset_ids_are_ignored_and_partial_profiles_use_their_own_defaults() {
+        let path = Path::new("config.json");
+        let settings = parse(
+            r#"{"format_version":4,"brightness":0.41,"scenarios":{
+            "active":"unknown","customized":{"unknown":false,"gaming":{"brightness":0.32}}
+        }}"#,
+            path,
+        )
+        .expect("unknown ID is ignored");
+        assert_eq!(settings.brightness, 0.41);
+        assert_eq!(settings.scenarios.active(), None);
+        let mut settings = settings;
+        settings.select_scenario(crate::scenario::Scenario::Gaming);
+        assert_eq!(settings.brightness, 0.32);
+        assert_eq!(settings.capture_rate, 60);
+        assert!(settings.audio_effects);
+    }
 
     #[test]
     fn migrates_version_1_and_keeps_the_original() {

@@ -1034,6 +1034,12 @@ pub struct Settings {
     pub audio_routes: BTreeMap<String, String>,
     /// Draw live light colors in the room editor.
     pub room_preview: bool,
+    /// Whether the main control panel is expanded.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub controls_expanded: bool,
+    /// Independently editable lighting presets.
+    #[serde(skip_serializing_if = "crate::scenario::ScenarioProfiles::is_empty")]
+    pub scenarios: crate::scenario::ScenarioProfiles,
     /// Whether the desktop inspector is open.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub inspector_visible: bool,
@@ -1104,6 +1110,8 @@ impl Default for Settings {
             room_preview: true,
             blend_room_displays: false,
             inspector_visible: false,
+            controls_expanded: false,
+            scenarios: crate::scenario::ScenarioProfiles::default(),
             minimize_to_tray: true,
             close_to_tray: false,
             startup: StartupSettings::default(),

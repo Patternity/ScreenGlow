@@ -159,9 +159,49 @@ pub(crate) fn power_button(ui: &mut Ui) -> Response {
     // Two spaces give the same size as the neighboring glyph buttons.
     let response = ui.add(egui::Button::new("  ").small());
     let color = ui.style().interact(&response).fg_stroke.color;
-    let center = response.rect.center();
-    let radius = 0.3 * response.rect.height().min(response.rect.width());
-    let stroke = Stroke::new(1.6, color);
+    paint_power_symbol(ui, response.rect, color, 1.6);
+    response
+}
+
+pub(crate) fn lighting_power_button(ui: &mut Ui, running: bool) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(52.0), Sense::click());
+    let label = if running {
+        "Lighting is on. Stop lighting"
+    } else {
+        "Lighting is off. Start lighting"
+    };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    let visuals = ui.style().interact(&response);
+    let fill = if running {
+        theme::ACCENT.gamma_multiply(if response.hovered() { 0.65 } else { 0.45 })
+    } else {
+        visuals.bg_fill
+    };
+    let radius = rect.width()
+        * if response.is_pointer_button_down_on() {
+            0.44
+        } else {
+            0.48
+        };
+    ui.painter()
+        .circle(rect.center(), radius, fill, visuals.bg_stroke);
+    paint_power_symbol(
+        ui,
+        rect.shrink(5.0),
+        if running {
+            theme::ACCENT
+        } else {
+            visuals.fg_stroke.color
+        },
+        2.5,
+    );
+    response.on_hover_text(label)
+}
+
+fn paint_power_symbol(ui: &Ui, rect: egui::Rect, color: Color32, width: f32) {
+    let center = rect.center();
+    let radius = 0.3 * rect.height().min(rect.width());
+    let stroke = Stroke::new(width, color);
     let gap = 40_f32.to_radians();
     let start = -std::f32::consts::FRAC_PI_2 + gap;
     let sweep = std::f32::consts::TAU - 2.0 * gap;
@@ -180,7 +220,6 @@ pub(crate) fn power_button(ui: &mut Ui) -> Response {
         ],
         stroke,
     );
-    response
 }
 
 /// A muted secondary line.
