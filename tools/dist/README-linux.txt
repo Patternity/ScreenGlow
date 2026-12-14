@@ -1,0 +1,21 @@
+ScreenGlow @VERSION@ for Linux x86_64
+
+No installation: unpack this folder anywhere you like (home directory, another
+disk, an external drive, a path with spaces or a read-only location) and run
+./screenglow in an X11 session. ./screenglow-cli is the console entry point
+for diagnostics and headless runs. Nothing is written next to the program.
+
+Settings:  ${XDG_CONFIG_HOME:-~/.config}/screenglow/config.json
+State:     ${XDG_STATE_HOME:-~/.local/state}/screenglow/ (logs/, credentials/, updates/)
+
+Settings -> Software Updates checks the official GitHub releases, verifies the
+signed release manifest and SHA-256 of every file, and replaces only the files
+listed here when you choose Update & Restart. Settings -> Startup & Behavior
+turns login autostart on or off.
+
+To remove ScreenGlow: turn off login autostart, quit from the tray, delete
+this folder, and optionally delete the settings and state folders above.
+
+Requires BlueZ for real BLE devices, PipeWire tools for playback audio and an
+XComposite-capable server for individual windows. See LICENSE.txt and
+THIRD_PARTY_NOTICES.txt; BUILD_INFO.txt names the source commit and toolchain.
