@@ -219,11 +219,13 @@ impl SampleLayout {
 }
 
 /// The section (0 left, 1 center, 2 right) of kept sample column `x` of `columns`.
+#[inline]
 pub fn section(x: usize, columns: usize) -> usize {
     (x * 3 / columns).min(2)
 }
 
 /// The band of kept sample row `y` of `rows` split into `bands` bands.
+#[inline]
 pub fn band(y: usize, bands: usize, rows: usize) -> usize {
     y * bands / rows
 }
@@ -232,6 +234,12 @@ pub fn band(y: usize, bands: usize, rows: usize) -> usize {
 pub fn sample_weight(rgb: [u8; 3]) -> f64 {
     let high = f64::from(rgb[0].max(rgb[1]).max(rgb[2]));
     let low = f64::from(rgb[0].min(rgb[1]).min(rgb[2]));
+    range_weight(high, low)
+}
+
+/// [`sample_weight`] from a pixel's highest and lowest channel.
+#[inline]
+fn range_weight(high: f64, low: f64) -> f64 {
     0.25 + 0.75 * high / 255.0 + 1.5 * (high - low) / 255.0
 }
 
@@ -348,7 +356,7 @@ impl Sampler {
                 let [r, g, b] = pixel(row, column);
                 let high = f64::from(r.max(g).max(b));
                 let low = f64::from(r.min(g).min(b));
-                let weight = sample_weight([r, g, b]);
+                let weight = range_weight(high, low);
                 let section = section(x, columns);
                 let total = &mut band[section];
                 total[0] += f64::from(r) * weight;
