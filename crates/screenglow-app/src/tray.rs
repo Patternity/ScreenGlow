@@ -138,38 +138,6 @@ impl Tray {
     }
 }
 
-/// The application icon: a soft teal glow with a bright core, `size × size` RGBA.
-pub(crate) fn icon_rgba(size: u32) -> Vec<u8> {
-    let mut rgba = Vec::with_capacity((size * size * 4) as usize);
-    let center = (f64::from(size) - 1.0) / 2.0;
-    let radius = f64::from(size) / 2.0;
-    for y in 0..size {
-        for x in 0..size {
-            let distance = (f64::from(x) - center).hypot(f64::from(y) - center) / radius;
-            // Core disc, a magenta-to-teal ring and a fading halo.
-            let (color, alpha): ([f64; 3], f64) = if distance <= 0.42 {
-                ([235.0, 252.0, 250.0], 1.0)
-            } else if distance <= 0.72 {
-                let t = (distance - 0.42) / 0.30;
-                ([46.0 + t * 209.0, 230.0 - t * 169.0, 214.0 - t * 11.0], 1.0)
-            } else if distance <= 1.0 {
-                let t = (distance - 0.72) / 0.28;
-                ([255.0, 61.0, 203.0], (1.0 - t).powi(2) * 0.9)
-            } else {
-                ([0.0; 3], 0.0)
-            };
-            let byte = |value: f64| screenglow_core::numeric::channel_u8(value);
-            rgba.extend([
-                byte(color[0]),
-                byte(color[1]),
-                byte(color[2]),
-                byte(alpha * 255.0),
-            ]);
-        }
-    }
-    rgba
-}
-
 #[cfg(target_os = "linux")]
 mod platform {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -179,7 +147,30 @@ mod platform {
     use ksni::blocking::{Handle, TrayMethods as _};
     use ksni::menu::{MenuItem, StandardItem};
 
-    use super::{TrayAction, TrayState, Wake, icon_rgba};
+    use super::{TrayAction, TrayState, Wake};
+    use crate::icon;
+
+    /// The supplied tray renditions as ARGB32 in network byte order, as ksni expects.
+    pub(super) fn pixmaps() -> Vec<ksni::Icon> {
+        icon::TRAY
+            .into_iter()
+            .filter_map(|image| match icon::decode(image) {
+                Ok(data) => Some(ksni::Icon {
+                    width: data.width.cast_signed(),
+                    height: data.height.cast_signed(),
+                    data: data
+                        .rgba
+                        .chunks_exact(4)
+                        .flat_map(|pixel| [pixel[3], pixel[0], pixel[1], pixel[2]])
+                        .collect(),
+                }),
+                Err(error) => {
+                    tracing::warn!(%error, "a tray icon size could not be decoded");
+                    None
+                }
+            })
+            .collect()
+    }
 
     struct GlowTray {
         sender: Sender<TrayAction>,
@@ -297,23 +288,13 @@ mod platform {
             state: &TrayState,
             wait_for_host: bool,
         ) -> Result<Self, ksni::Error> {
-            const SIZE: u32 = 32;
-            // ksni wants ARGB32 in network byte order.
-            let data = icon_rgba(SIZE)
-                .chunks_exact(4)
-                .flat_map(|pixel| [pixel[3], pixel[0], pixel[1], pixel[2]])
-                .collect();
             let pending = Arc::new(Mutex::new(state.clone()));
             let tray = GlowTray {
                 sender,
                 wake,
                 available,
                 state: state.clone(),
-                icon: vec![ksni::Icon {
-                    width: SIZE.cast_signed(),
-                    height: SIZE.cast_signed(),
-                    data,
-                }],
+                icon: pixmaps(),
             };
             // Without `wait_for_host`, fails when no StatusNotifierWatcher exists, so the window
             // is never hidden then. With it, ksni reports the missing host through
@@ -359,7 +340,18 @@ mod platform {
     use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
     use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-    use super::{TrayAction, TrayState, Wake, icon_rgba};
+    use super::{TrayAction, TrayState, Wake};
+    use crate::icon;
+
+    /// The executable's icon resource at the notification area size of the current DPI; the
+    /// embedded PNG where the executable has none (the console executable).
+    fn tray_icon() -> Result<Icon, Box<dyn std::error::Error>> {
+        Icon::from_resource(icon::RESOURCE_ID, None).or_else(|error| {
+            tracing::info!(%error, "no icon resource in this executable; using the embedded tray icon");
+            let data = icon::decode(icon::TRAY_FALLBACK)?;
+            Ok(Icon::from_rgba(data.rgba, data.width, data.height)?)
+        })
+    }
 
     pub(super) struct PlatformTray {
         icon: TrayIcon,
@@ -379,7 +371,6 @@ mod platform {
             state: &TrayState,
             _wait_for_host: bool,
         ) -> Result<Self, Box<dyn std::error::Error>> {
-            const SIZE: u32 = 32;
             let window_item = MenuItem::with_id("window", state.window_label(), true, None);
             let lighting_item = MenuItem::with_id("lighting", state.lighting_label(), true, None);
             let power_on_item =
@@ -408,7 +399,7 @@ mod platform {
             let icon = TrayIconBuilder::new()
                 .with_id("screenglow")
                 .with_tooltip(state.tooltip())
-                .with_icon(Icon::from_rgba(icon_rgba(SIZE), SIZE, SIZE)?)
+                .with_icon(tray_icon()?)
                 .with_menu(Box::new(menu))
                 .with_menu_on_left_click(false)
                 .build()?;
@@ -494,13 +485,21 @@ mod platform {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
     #[test]
-    fn icon_is_square_rgba_with_a_transparent_corner() {
-        let icon = icon_rgba(32);
-        assert_eq!(icon.len(), 32 * 32 * 4);
-        assert_eq!(icon[3], 0, "corner is transparent");
+    fn tray_pixmaps_are_argb_in_network_order() {
+        let pixmaps = platform::pixmaps();
+        let sizes: Vec<i32> = pixmaps.iter().map(|pixmap| pixmap.width).collect();
+        assert_eq!(sizes, [16, 22, 24, 32, 48, 64]);
+        let rgba = crate::icon::decode(crate::icon::TRAY[3]).expect("decodes").rgba;
+        let argb = &pixmaps[3].data;
+        assert_eq!(argb.len(), rgba.len());
         let center = (16 * 32 + 16) * 4;
-        assert_eq!(icon[center + 3], 255, "core is opaque");
+        assert_eq!(
+            argb[center..center + 4],
+            [rgba[center + 3], rgba[center], rgba[center + 1], rgba[center + 2]]
+        );
+        assert_eq!(argb[0], 0, "the corner stays transparent");
     }
 
     #[test]

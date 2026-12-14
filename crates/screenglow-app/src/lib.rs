@@ -14,6 +14,7 @@ mod calibration_ui;
 mod cli;
 mod elevation;
 mod events_ui;
+mod icon;
 mod inspector;
 mod instance;
 mod integration_ui;
@@ -487,15 +488,11 @@ fn listen_for_activation(
 }
 
 fn window_options(options: &Options) -> eframe::NativeOptions {
-    let icon = egui::IconData {
-        rgba: tray::icon_rgba(64),
-        width: 64,
-        height: 64,
-    };
     eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("ScreenGlow")
-            .with_icon(Arc::new(icon))
+            .with_app_id(icon::APP_ID)
+            .with_icon(Arc::new(icon::window_icon()))
             .with_inner_size([1320.0, 820.0])
             .with_min_inner_size([760.0, 520.0])
             // A login launch never takes focus from what the user is already doing.
