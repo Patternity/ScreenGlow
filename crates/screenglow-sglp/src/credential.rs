@@ -5,7 +5,9 @@
 //! On Windows inherited permissions are not trusted: the directory receives a protected
 //! access control list that grants access to the current user only, files created in it
 //! inherit that entry, and the file's list is verified after every write and before every
-//! read. Writes go through a unique temporary file and an atomic rename.
+//! read. The verification accepts only the current user, LocalSystem and the built-in
+//! Administrators (who can take any file regardless), the rule Win32-OpenSSH applies to
+//! private keys. Writes go through a unique temporary file and an atomic rename.
 //!
 //! The file format is unchanged (64 hex digits and a newline), so SGLP clients keep reading
 //! it with `sglp_discovery::read_token_file`.
@@ -124,7 +126,8 @@ fn protect_file(path: &Path) -> io::Result<()> {
         if !acl::is_private(path)? {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "the credential file could not be restricted to the current user",
+                "the pairing token could not be restricted to the current user; this file system or \
+                 environment (for example Wine) does not apply Windows access control lists",
             ));
         }
     }
@@ -147,10 +150,11 @@ mod acl {
         SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_USER, TRUSTEE_W,
     };
     use windows::Win32::Security::{
-        ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, ACL_SIZE_INFORMATION, AclSizeInformation,
+        ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, ACL_SIZE_INFORMATION, AclSizeInformation, CreateWellKnownSid,
         DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetAclInformation, GetTokenInformation, NO_INHERITANCE,
-        PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SUB_CONTAINERS_AND_OBJECTS_INHERIT,
-        TOKEN_QUERY, TOKEN_USER, TokenUser,
+        PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_MAX_SID_SIZE,
+        SUB_CONTAINERS_AND_OBJECTS_INHERIT, TOKEN_QUERY, TOKEN_USER, TokenUser, WELL_KNOWN_SID_TYPE,
+        WinBuiltinAdministratorsSid, WinLocalSystemSid,
     };
     use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
     use windows::core::{HSTRING, PWSTR};
@@ -227,6 +231,24 @@ mod acl {
         }
     }
 
+    /// A well-known SID in an aligned buffer.
+    struct WellKnown(Vec<u64>);
+
+    impl WellKnown {
+        fn create(kind: WELL_KNOWN_SID_TYPE) -> io::Result<Self> {
+            let mut buffer = vec![0_u64; (SECURITY_MAX_SID_SIZE as usize).div_ceil(8)];
+            let mut size = SECURITY_MAX_SID_SIZE;
+            // SAFETY: the buffer holds SECURITY_MAX_SID_SIZE bytes, enough for any SID.
+            unsafe { CreateWellKnownSid(kind, None, Some(PSID(buffer.as_mut_ptr().cast())), &raw mut size) }
+                .map_err(io::Error::other)?;
+            Ok(Self(buffer))
+        }
+
+        fn sid(&self) -> PSID {
+            PSID(self.0.as_ptr().cast_mut().cast())
+        }
+    }
+
     /// Replaces the object's list with one protected entry granting the current user full
     /// control; inherited entries from the parent no longer apply.
     pub(super) fn restrict(path: &Path, scope: Scope) -> io::Result<()> {
@@ -266,9 +288,14 @@ mod acl {
         })
     }
 
-    /// Whether every allowing entry of the object's list belongs to the current user.
+    /// Whether every allowing entry of the object's list belongs to the current user,
+    /// LocalSystem or the built-in Administrators.
     pub(super) fn is_private(path: &Path) -> io::Result<bool> {
         let user = CurrentUser::query()?;
+        let trusted = [
+            WellKnown::create(WinLocalSystemSid)?,
+            WellKnown::create(WinBuiltinAdministratorsSid)?,
+        ];
         let name = HSTRING::from(path.as_os_str());
         let mut dacl: *mut ACL = ptr::null_mut();
         let mut descriptor = PSECURITY_DESCRIPTOR::default();
@@ -313,8 +340,12 @@ mod acl {
                     let allowed = entry.cast::<ACCESS_ALLOWED_ACE>();
                     // SAFETY: an ACCESS_ALLOWED_ACE stores its SID starting at SidStart.
                     let sid = PSID(unsafe { (&raw mut (*allowed).SidStart).cast() });
-                    // SAFETY: both SIDs are valid for the duration of the comparison.
-                    if unsafe { EqualSid(sid, user.sid()) }.is_err() {
+                    // SAFETY: all SIDs are valid for the duration of the comparisons.
+                    let allowed_principal = unsafe { EqualSid(sid, user.sid()) }.is_ok()
+                        || trusted
+                            .iter()
+                            .any(|known| unsafe { EqualSid(sid, known.sid()) }.is_ok());
+                    if !allowed_principal {
                         return Ok(false);
                     }
                 }
