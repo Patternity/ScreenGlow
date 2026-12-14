@@ -3,11 +3,16 @@
 This document covers how ScreenGlow releases are built, verified, signed and published, and how the
 signing key is managed. The formats are specified in [UPDATE_PROTOCOL.md](UPDATE_PROTOCOL.md).
 
-**Current state.** No official repository and no production key are configured.
-`crates/screenglow-update/release-trust.json` holds `"repository": null` and `"keys": []`, so every
-build reports "no official update channel" and refuses all updates (fail closed). The proposed
-official repository is **`Patternity/screenglow`**. It is a documented deployment target only: it is
-not created, configured or pushed to until the project owner authorizes it.
+**Current state.** The official update repository is **`Patternity/ScreenGlow`**.
+`crates/screenglow-update/release-trust.json` names it and one production release key:
+
+| Key ID | Ed25519 public key | SHA-256 of the public key | Created |
+| --- | --- | --- | --- |
+| `a21451c3c500a9b5` | `8cb75307feb877b92f320ad81c62f776f08ff3f74dff6e56e4227eb05058f8cb` | `a21451c3c500a9b5b5fdc198c185df49554a7ea48d62fdfda96422ef5f8bf468` | 2026-12-15 |
+
+The private key was generated with `screenglow-release keygen`, is held offline by the maintainer
+and is never stored in the repository, in GitHub Actions or in release archives. Builds made before
+v0.1.0 have no official channel and never update automatically.
 
 ## Trust model
 
@@ -60,7 +65,7 @@ target/release/screenglow-release keygen --private-key /secure/media/screenglow-
 This must be a reviewed commit authorized by the project owner:
 
 ```json
-{ "repository": "Patternity/screenglow", "keys": ["<64-hex public key>"] }
+{ "repository": "Patternity/ScreenGlow", "keys": ["<64-hex public key>"] }
 ```
 
 in `crates/screenglow-update/release-trust.json`. Every build compiled from that commit onward trusts
@@ -108,14 +113,14 @@ After a key compromise:
 
 ## Preparing and publishing the first official release
 
-Prerequisite: the owner authorizes creating `Patternity/screenglow` and publishing.
+Prerequisite: the owner authorizes creating `Patternity/ScreenGlow` and publishing.
 
-1. **Repository.** Create `Patternity/screenglow` with the history of `main`.
+1. **Repository.** Create `Patternity/ScreenGlow` with the history of `main`.
    - Protect `main` and tags `v*` (no force pushes; tags only from maintainers).
    - Require 2FA.
    - Add the secret `SGLP_DEPLOY_KEY`: a read-only deploy key for `Patternity/sglp`.
 2. **Key and trust.** Generate the production key offline as described above. Commit `release-trust.json`
-   with `"repository": "Patternity/screenglow"` and the public key, after review.
+   with `"repository": "Patternity/ScreenGlow"` and the public key, after review.
 3. **Version and notes.** Set `version` in the root `Cargo.toml` (`[workspace.package]`) and add
    `release/notes/<version>.md`. Commit and run the local checks:
    `cargo fmt --check`, strict Clippy for both targets, `cargo test --workspace`,
@@ -125,14 +130,14 @@ Prerequisite: the owner authorizes creating `Patternity/screenglow` and publishi
 5. **Offline signing.** On the signing machine:
 
    ```sh
-   gh release download v<version> -R Patternity/screenglow -D release-<version>
+   gh release download v<version> -R Patternity/ScreenGlow -D release-<version>
    cd release-<version> && sha256sum -c SHA256SUMS && cd ..
    screenglow-release inspect --manifest release-<version>/ScreenGlow-<version>-manifest.json --artifacts release-<version>
    screenglow-release sign --private-key /secure/media/screenglow-release.key \
        --manifest release-<version>/ScreenGlow-<version>-manifest.json
    screenglow-release verify --public-key <public key> \
        --manifest release-<version>/ScreenGlow-<version>-manifest.json --artifacts release-<version>
-   gh release upload v<version> -R Patternity/screenglow release-<version>/ScreenGlow-<version>-manifest.json.sig
+   gh release upload v<version> -R Patternity/ScreenGlow release-<version>/ScreenGlow-<version>-manifest.json.sig
    ```
 
    Use a `screenglow-release` built from the reviewed tag on the signing machine, not one downloaded

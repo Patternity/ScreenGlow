@@ -2,9 +2,9 @@
 //!
 //! `release-trust.json` next to this crate's manifest is the single, reviewed place that
 //! names the official GitHub repository (`"owner/name"`) and the hex Ed25519 public keys
-//! accepted for release manifests. Until the project owner sets them, both are empty and
-//! the application reports that no official update channel is configured: it never guesses a
-//! repository and never accepts a manifest it cannot verify.
+//! accepted for release manifests. Without them the application reports that no official
+//! update channel is configured: it never guesses a repository and never accepts a manifest it
+//! cannot verify.
 
 use serde::Deserialize;
 
@@ -96,10 +96,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_compiled_configuration_names_no_repository_yet() {
+    fn the_compiled_configuration_names_the_official_channel() {
         let official = UpdateTrust::official();
         assert_eq!(official, UpdateTrust::parse(OFFICIAL).expect("valid document"));
-        assert!(!official.is_configured());
+        assert!(official.is_configured());
+        assert_eq!(
+            official.repository.expect("repository").to_string(),
+            "Patternity/ScreenGlow"
+        );
+        // The production release key (key ID a21451c3c500a9b5).
+        assert_eq!(
+            official
+                .keys
+                .iter()
+                .map(|key| key.id.as_str())
+                .collect::<Vec<_>>(),
+            ["a21451c3c500a9b5"]
+        );
     }
 
     #[test]
