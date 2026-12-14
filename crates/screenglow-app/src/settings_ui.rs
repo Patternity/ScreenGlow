@@ -625,12 +625,13 @@ impl ScreenGlowApp {
                 ui.end_row();
                 ui.label("Black bars");
                 let ambilight = self.settings.sampling == SamplingModel::Ambilight;
-                ui.add_enabled_ui(ambilight, |ui| {
-                    changed |= ui
-                        .checkbox(&mut self.settings.black_bars, "Detect and ignore automatically")
-                        .on_disabled_hover_text("Physical sampling always uses the complete display.")
-                        .changed();
-                });
+                changed |= ui
+                    .add_enabled(
+                        ambilight,
+                        egui::Checkbox::new(&mut self.settings.black_bars, "Detect and ignore automatically"),
+                    )
+                    .on_disabled_hover_text("Physical sampling always uses the complete display.")
+                    .changed();
                 ui.end_row();
                 ui.label("Projection model");
                 egui::ComboBox::from_id_salt("projection")
