@@ -56,8 +56,10 @@ tools/check-reference-vectors.sh
 
 ## Safe testing without touching the user's setup
 
-- Always pass `--config-root <scratch dir>` when experimenting: the default path imports the
-  real Python `room.json`, which can reference a real lamp.
+- Always pass `--config-root <scratch dir>` when experimenting: the standard profile is the
+  user's real room (`~/.config/screenglow/config.json`, migrated once from `screenglow-rs`), which
+  references a real lamp. Only one instance runs per profile, and override profiles never touch
+  login autostart. See [INSTALLATION_FREE_USAGE.md](INSTALLATION_FREE_USAGE.md).
 - Use `--no-bluetooth` and emulated devices (`"device": {"transport": "sim", "value": "sim-1"}`
   or **Devices → Add Emulated Device**).
 - `--headless --start --seconds N --metrics` runs the engine without a window.

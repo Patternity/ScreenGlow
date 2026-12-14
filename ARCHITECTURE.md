@@ -56,6 +56,53 @@ See [COLOR_ENHANCEMENT_REPORT.md](COLOR_ENHANCEMENT_REPORT.md).
   the tray, signals and engine view work while hidden. `--tray` starts hidden.
 - `X11Display::open_with_size` (experiment only; `open()` stays 128×72).
 
+## Stage 2026-12-14: storage, startup and single instance
+
+See [STARTUP_AND_STORAGE_REPORT.md](STARTUP_AND_STORAGE_REPORT.md) and
+[INSTALLATION_FREE_USAGE.md](INSTALLATION_FREE_USAGE.md).
+
+- `core::config::paths`: the one source of storage locations. `BaseDirectories` (XDG
+  variables validated as absolute, `HOME` with the password database as fallback, Local
+  AppData) feeds `ConfigPaths::standard(Platform, …)` for Linux (XDG), Windows (one
+  `%LOCALAPPDATA%\ScreenGlow` root) and macOS (layout only). `ConfigPaths::under` gives an
+  isolated `--config-root` profile. Fields: `config`, `backups`, `state`, `logs`,
+  `credentials`, `data`, `cache`, `runtime`, `python` (import only), `legacy` and `profile`.
+  `create_private_dir` creates on demand with 0700 on Unix. Nothing derives from the
+  executable or the working directory. The app resolves Local AppData with the Known Folder
+  API (`storage::resolve`) before logging starts.
+- `core::config::migration::migrate_legacy` copies `screenglow-rs/config.json` and its
+  backups once (temporary file + rename, permissions and mtime kept, `config.json` last). It
+  reports `NotNeeded`, `Copied`, `Kept` (canonical exists, nothing merged) or `Failed` (the app
+  keeps using the legacy file for the session). Version and invalid-file backups now go to
+  `backups/`.
+- `screenglow-sglp::credential`: the token lives in `credentials/` (0700 directory, 0600 file;
+  on Windows a protected user-only DACL on the directory, inherited by files). Every write and
+  read verifies the file's DACL: allow entries may name only the user, LocalSystem or
+  Administrators. `adopt_legacy` copies a private legacy token. Wire format and client
+  discovery (`read_token_file`) are unchanged.
+- `core::state::AppState` (`state/state.json`, versioned, atomic, recoverable): the lighting
+  state the user last chose and the devices explicitly switched off. A newer file is never
+  overwritten.
+- `DeviceOutput::latch_power` with `Engine::restore_power_off`: a restored off-latch holds
+  frames without any power command (driver revision 0) until the next explicit request.
+  Explicit requests of the session win.
+- `StartupSettings { launch_at_login, start_minimized, lighting }` in the configuration (the
+  intent; registration is read back from the OS).
+- `screenglow-app::autostart`: a `Backend` trait (`read`/`write`/`remove`) with an XDG
+  `screenglow.desktop` (Desktop Entry Exec quoting and escaping, `X-ScreenGlow-Autostart`
+  ownership mark, `Hidden`/`X-GNOME-Autostart-enabled` respected) and the HKCU Run value
+  (`StartupApproved` respected). `Status` compares the registered executable with
+  `gui_executable()` to detect stale paths. A same-named foreign entry is never modified.
+- `screenglow-app::instance`: `File::try_lock` on `instance-<profile key>.lock` in the runtime
+  directory (or state directory). The key is the FNV-1a of the configuration path, lower-cased
+  on Windows. Activation uses a Unix socket next to the lock, or a session-local named event
+  with `AllowSetForegroundWindow` on Windows. `lib::hand_over` activates on a manual launch
+  and exits quietly on login, tray and headless launches. The claim precedes logging, migration
+  and device access.
+- `lib::starts_lighting` applies the startup policy (`--start` wins; headless uses `--start`
+  only). A login launch uses `with_active(false)`, starts minimized while waiting for a late
+  tray host (`ksni` `assume_sni_available`) and then hides to the tray.
+
 ## Workspace
 
 ```text
@@ -219,7 +266,7 @@ same trait.
 The engine, baking, composition, events, protocol, scheduler and configuration are portable.
 A Windows port adds: a `DisplayBackend` (DXGI desktop duplication or Windows.Graphics.Capture
 with GPU downscale), an `AudioMonitor` (WASAPI loopback of the default render endpoint), a
-`Gatt` variant over WinRT GATT, and a `%APPDATA%` path (already selected by `ConfigPaths`).
+`Gatt` variant over WinRT GATT, and the `%LOCALAPPDATA%\ScreenGlow` root (selected by `ConfigPaths`).
 eframe already runs on Windows. Nothing in `screenglow-core` needs to change.
 
 ## Room displays and window sources

@@ -10,7 +10,7 @@ Extract the ZIP and open `screenglow.exe`: it is a GUI-subsystem program, so no 
 window opens. `screenglow-cli.exe` is the same program as a console application for
 PowerShell and cmd: the shell waits for it, diagnostics print to the console, it returns exit
 codes (0 success, 1 failure, 2 invalid options) and stops cleanly on Ctrl+C. Logs are also
-written to `%LOCALAPPDATA%\screenglow-rs\logs\screenglow.log` (2 MiB, two old files kept).
+written to `%LOCALAPPDATA%\ScreenGlow\logs\screenglow.log` (2 MiB, two old files kept).
 
 ```powershell
 .\screenglow-cli.exe --no-bluetooth --metrics
@@ -18,7 +18,7 @@ written to `%LOCALAPPDATA%\screenglow-rs\logs\screenglow.log` (2 MiB, two old fi
 .\screenglow-cli.exe --import-config 'D:\transfer\room.json'
 ```
 
-Minimizing hides the window to the notification area (**Settings → Window**; on by
+Minimizing hides the window to the notification area (**Settings → Startup & Behavior**; on by
 default); the tray icon shows or hides it and its menu starts or stops lighting and quits.
 `.\screenglow.exe --tray` starts hidden. **Settings → Lighting** has **Color vibrance** and
 **Shadow depth** (0 % keeps the natural colors). See
@@ -28,7 +28,7 @@ A format 1 configuration from the previous build is upgraded on first save and t
 is kept as `config.v1.json`. The clipboard now uses the native Windows clipboard (eframe
 `clipboard` feature); the interface is always dark.
 
-Local settings are stored at `%LOCALAPPDATA%\screenglow-rs\config.json` by default. Import reads either Python `room.json` or the versioned Rust file. In Room, select each unavailable display already on the plan and use **Bind to Windows display** to preserve its geometry. On the Audio tab, configure a route for the current Windows default render endpoint (or the wildcard route when none is known). For imported BLE devices, use Devices > Search, then select the existing room light and use **Enable Discovered Device**. Matching time-varying private BLE addresses across machines is outside this import workflow.
+Local settings are stored at `%LOCALAPPDATA%\ScreenGlow\config.json` by default (an earlier `%LOCALAPPDATA%\screenglow-rs\config.json` is copied there once; see [INSTALLATION_FREE_USAGE.md](INSTALLATION_FREE_USAGE.md)). Import reads either Python `room.json` or the versioned Rust file. In Room, select each unavailable display already on the plan and use **Bind to Windows display** to preserve its geometry. On the Audio tab, configure a route for the current Windows default render endpoint (or the wildcard route when none is known). For imported BLE devices, use Devices > Search, then select the existing room light and use **Enable Discovered Device**. Matching time-varying private BLE addresses across machines is outside this import workflow.
 
 ## Build and test
 

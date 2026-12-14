@@ -1,0 +1,13 @@
+== first start (standard profile, Known Folder)
+wineserver: using server-side synchronization.
+2026-12-14T12:31:59.309071Z  INFO legacy configuration migrated from=C:\users\steamuser\AppData\Local\screenglow-rs to=C:\users\steamuser\AppData\Local\ScreenGlow\config.json files=2
+2026-12-14T12:31:59.738454Z  INFO Configuration moved to C:\users\steamuser\AppData\Local\ScreenGlow (the previous folder C:\users\steamuser\AppData\Local\screenglow-rs was kept)
+2026-12-14T12:31:59.738579Z  INFO logging to file log=C:\users\steamuser\AppData\Local\ScreenGlow\logs\screenglow.log
+== second headless launch while the first runs
+screenglow: ScreenGlow is already running with this configuration
+second exit 1
+[1]+  Завершён        timeout 120 "$P/files/bin/wine" "$PWD/target/x86_64-pc-windows-msvc/release/screenglow-cli.exe" --headless --no-bluetooth --metrics --seconds 5 2>&1
+first exit 0
+== restart (idempotent)
+2026-12-14T12:32:05.025006Z  INFO a legacy configuration exists and was left unchanged legacy=C:\users\steamuser\AppData\Local\screenglow-rs
+2026-12-14T12:32:05.493389Z  INFO logging to file log=C:\users\steamuser\AppData\Local\ScreenGlow\logs\screenglow.log

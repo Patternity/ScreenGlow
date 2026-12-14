@@ -1,7 +1,9 @@
 # User acceptance checklist
 
 Short visual checks that need a person, a real LunaLight or real Windows. Everything else was
-verified automatically (see [UX_REDESIGN_REPORT.md](UX_REDESIGN_REPORT.md)).
+verified automatically (see [UX_REDESIGN_REPORT.md](UX_REDESIGN_REPORT.md)). Storage, login
+autostart, single-instance and startup checks are in
+[STARTUP_AND_STORAGE_ACCEPTANCE.md](STARTUP_AND_STORAGE_ACCEPTANCE.md).
 
 Before starting: at the end of the session the lamp could not be reached for the power-off
 command (it was not advertising; see FINAL_SESSION_REPORT.md, section 7). If it is on or
@@ -12,7 +14,7 @@ on/off** works while lighting runs.
 ## Linux, real LunaLight
 
 1. Start ScreenGlow. Your room opens as before; your existing configuration was upgraded to
-   format 2 and the original kept as `~/.config/screenglow-rs/config.v1.json`.
+   format 2 and the original kept as `~/.config/screenglow/backups/config.v1.json`.
 2. Select the LunaLight. Check the side view under the plan: lines should be level.
 3. **Calibrate → Horizontal color bands → Start calibration**, tick **Send calibration
    colors to the lights** (lighting must be running). The lamp should show red at the top
@@ -37,7 +39,7 @@ on/off** works while lighting runs.
     compare with the old look. White/gray scenes stay neutral; dark scenes are not lifted.
     *(Done 2026-12-12: approved, kept at 100 % / 100 %.)*
 12. Minimize the window: it disappears into the tray. Click the tray icon: it comes back.
-    The tray menu starts/stops lighting and quits. **Settings → Window → Close button hides
+    The tray menu starts/stops lighting and quits. **Settings → Startup & Behavior → Close button hides
     to the tray** makes the close button hide too. `screenglow --tray` starts hidden.
 
 ## Windows (real machine)
@@ -51,7 +53,7 @@ on/off** works while lighting runs.
 4. In PowerShell: `.\screenglow-cli.exe --headless --no-bluetooth --seconds 5 --metrics`
    prints metrics and returns to the prompt; `echo $LASTEXITCODE` prints `0`. Ctrl+C during
    `.\screenglow-cli.exe --headless --no-bluetooth` stops it cleanly.
-5. The log exists at `%LOCALAPPDATA%\screenglow-rs\logs\screenglow.log`.
+5. The log exists at `%LOCALAPPDATA%\ScreenGlow\logs\screenglow.log`.
 6. Repeat steps 3–9 of the Linux list with the lamp on Windows.
 7. Check that the interface is dark (not light) with the Windows light theme enabled.
 8. Tray: minimizing hides the window and a ScreenGlow icon appears in the notification area

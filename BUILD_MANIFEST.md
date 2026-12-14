@@ -1,15 +1,25 @@
 # ScreenGlow development build manifest
 
-Source commit: `ffd7685b3daf5aa8aefcb1ada35235f59cfc1a93`
-SGLP dependency: `ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c`
+Source commit: `6130547` on branch `startup-and-storage`. Later commits change only tests and
+documentation. Previous build: `ed8ed12` (moved to `dist/development-ed8ed12/`).
+SGLP dependency: `ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c`.
 Profile: `release`. Rust and Cargo: 1.97.1. Declared MSRV: 1.95. Configuration schema: 3.
+Application state schema: 1.
+
+These are installer-free builds. Unpack them anywhere and run them; settings live in the per-user
+locations described in [INSTALLATION_FREE_USAGE.md](INSTALLATION_FREE_USAGE.md).
 
 | Artifact | Target | SHA-256 |
 | --- | --- | --- |
-| `dist/linux-x86_64/screenglow` | x86_64-unknown-linux-gnu | `c4919141fb212db3bb950c60cb41c09468cce9c2ae56c5c1a6a6a01266d9f154` |
-| `dist/linux-x86_64/screenglow-cli` | x86_64-unknown-linux-gnu | `9108031baa2f0a5723ba470078c8ea56b204f02c9a5254c97873d609638cf5a6` |
-| `dist/windows-x86_64/screenglow.exe` | x86_64-pc-windows-msvc GUI | `dedf33ef63ef7a48bbcc2e1a5bc5f81d6df20e5e116e67e85b10f16ff2cb9ad5` |
-| `dist/windows-x86_64/screenglow-cli.exe` | x86_64-pc-windows-msvc console | `9806fe0c9a06e0e88c1eeced48d4fb0c83e5a1a682544006bd2e6d81e21bc490` |
-| `dist/windows-x86_64.zip` | MSVC development package | `5976e8a042eb1517695d88d78e908168184843ab1c2c0f9a4341f653073483d8` |
+| `dist/linux-x86_64/screenglow` | x86_64-unknown-linux-gnu | `f552cca585c0d1a4a9f0f3b0d838b93df788ef3a4d459b94872f69a59fdf4506` |
+| `dist/linux-x86_64/screenglow-cli` | x86_64-unknown-linux-gnu | `9786e8303445827917d41bc30f03ecf6d0f1087137cebbabaa37d5c74ff220c9` |
+| `dist/windows-x86_64/screenglow.exe` | x86_64-pc-windows-msvc, GUI subsystem (2) | `3640dbc25fc67264732a09a1ff5a21d7fba14ab53a9769d0670c520f2b23334a` |
+| `dist/windows-x86_64/screenglow-cli.exe` | x86_64-pc-windows-msvc, console subsystem (3) | `8d86ef3bc823dced4aa0d1344656780875607c2f74bbea5f6e1da80823861353` |
+| `dist/windows-x86_64.zip` | MSVC development package (folder `ScreenGlow/`) | `ce0af06458b0194a20cd15fc64adce78256af72ec9e8c4fe3e9178e695d82a27` |
 
-The Windows ZIP was copied to `/home/lexx/common/ScreenGlow-windows-x86_64.zip` and independently verified. Prior artifacts remain in dated/dist commit-labeled directories. See [the milestone report](DEVELOPMENT_MILESTONE_REPORT.md) for validation scope. These are development builds.
+Each `dist/*/` folder carries a `README.txt` and `SHA256SUMS`.
+
+The Windows ZIP was copied to `/home/lexx/common/ScreenGlow-windows-x86_64.zip` and verified against its
+`.sha256`. Prior artifacts remain in dated or commit-labeled `dist/` directories. See
+[STARTUP_AND_STORAGE_REPORT.md](STARTUP_AND_STORAGE_REPORT.md) for the validation scope. Proton runs are
+software checks, not native Windows acceptance. These are development builds.

@@ -1,0 +1,33 @@
+# Linux standard profile in a sandboxed HOME (copy of the user's real configuration, stale autostart entry)
+2026-12-14T12:24:40.216698Z  INFO legacy configuration migrated from=/home/lexx/.cache/claude-code/tmp/claude-1000/s/005260325450/scratchpad/standard-sandbox/home ✓/.config/screenglow-rs to=/home/lexx/.cache/claude-code/tmp/claude-1000/s/005260325450/scratchpad/standard-sandbox/home ✓/.config/screenglow/config.json files=3
+2026-12-14T12:24:40.218371Z  INFO Configuration moved to /home/lexx/.cache/claude-code/tmp/claude-1000/s/005260325450/scratchpad/standard-sandbox/home ✓/.config/screenglow (the previous folder /home/lexx/.cache/claude-code/tmp/claude-1000/s/005260325450/scratchpad/standard-sandbox/home ✓/.config/screenglow-rs was kept). Login autostart starts /old/place/screenglow, not this copy of ScreenGlow; repair it in Settings → Startup & Behavior
+2026-12-14T12:24:40.218537Z  INFO logging to file log=/home/lexx/.cache/claude-code/tmp/claude-1000/s/005260325450/scratchpad/standard-sandbox/home ✓/.local/state/screenglow/logs/screenglow.log
+2026-12-14T12:24:40.218571Z  WARN another launch cannot show this window error=path must be shorter than SUN_LEN
+2026-12-14T12:24:40.220690Z  WARN error setting XSETTINGS; Xft options won't reload automatically
+2026-12-14T12:24:40.229851Z  WARN XRandR reported that the display's 0mm in size, which is certifiably insane
+2026-12-14T12:24:40.250422Z  INFO Guessed window scale factor: 1
+2026-12-14T12:24:40.287596Z  INFO no system tray available; minimizing works normally error=D-Bus connection error: Failed to connect to address `unix:path=/home/lexx/.cache/claude-code/tmp/claude-1000/s/005260325450/scratchpad/standard-sandbox/run/bus`: No such file or directory (os error 2)
+## files
+drwxrwxr-x .config
+drwxrwxr-x .config/autostart
+-rw-rw-r-- .config/autostart/screenglow.desktop
+drwx------ .config/screenglow
+drwx------ .config/screenglow/backups
+-rw------- .config/screenglow/backups/config.v1.json
+-rw------- .config/screenglow/backups/config.v2.json
+-rw------- .config/screenglow/config.json
+drwxrwxr-x .config/screenglow-rs
+-rw------- .config/screenglow-rs/config.json
+-rw------- .config/screenglow-rs/config.v1.json
+-rw------- .config/screenglow-rs/config.v2.json
+drwx------ .local
+drwx------ .local/state
+drwx------ .local/state/screenglow
+drwx------ .local/state/screenglow/logs
+-rw------- .local/state/screenglow/logs/screenglow.log
+## autostart entry after the run (unchanged)
+[Desktop Entry]
+Type=Application
+Name=ScreenGlow
+Exec=/old/place/screenglow --autostart
+X-ScreenGlow-Autostart=true

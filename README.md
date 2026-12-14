@@ -2,6 +2,13 @@
 
 See [Windows handoff](WINDOWS_HANDOFF.md) and [Windows port report](WINDOWS_PORT_REPORT.md) for the MSVC build, Proton checks and pending native validation.
 
+**Stage 2026-12-14:** installer-free distribution. Per-user XDG and Known Folder storage
+replaces `screenglow-rs` (copied once, never deleted), the SGLP token moves to a private
+credential folder, and **Settings** gains **Startup & Behavior** (login autostart, start
+minimized, lighting at startup) and **Storage**. One instance runs per profile, and lights you
+switched off stay off after a restart. See [INSTALLATION_FREE_USAGE.md](INSTALLATION_FREE_USAGE.md)
+and [STARTUP_AND_STORAGE_REPORT.md](STARTUP_AND_STORAGE_REPORT.md).
+
 **Stage 2026-12-13:** live **Color vibrance** (Selective Accents) and **Shadow depth**
 controls (0 % keeps the previous colors exactly), a capture-size study (128×72 stays) and
 minimize to the system tray. See [COLOR_ENHANCEMENT_REPORT.md](COLOR_ENHANCEMENT_REPORT.md).
@@ -74,17 +81,19 @@ cargo build --release
 `screenglow` and `screenglow-cli` share the code and options. On Windows `screenglow.exe` is a
 GUI-subsystem program (no console window) and `screenglow-cli.exe` a console program for
 terminals, headless runs and exit codes. Logs go to stderr and to a rotating file
-(`$XDG_STATE_HOME/screenglow-rs/logs/screenglow.log`, or `%LOCALAPPDATA%\screenglow-rs\logs`
+(`$XDG_STATE_HOME/screenglow/logs/screenglow.log`, or `%LOCALAPPDATA%\ScreenGlow\logs`
 on Windows; 2 MiB, two old files kept). Prebuilt binaries: `dist/linux-x86_64/` and
-`dist/windows-x86_64.zip` with SHA-256 files.
+`dist/windows-x86_64.zip` with SHA-256 files. They need no installation: unpack them anywhere
+and run them (see [installer-free use](INSTALLATION_FREE_USAGE.md)).
 
 | Option | Meaning |
 | --- | --- |
 | `--start` | Start lighting immediately |
 | `--tray` | Start hidden in the system tray (if the desktop has one) |
+| `--autostart` | Login launch (written by Startup & Behavior): applies Start minimized, never takes focus |
 | `--seconds <S>` | Close after S seconds |
 | `--metrics` | Log metrics every 2 s (stderr) |
-| `--config-root <DIR>` | Use `<DIR>` instead of `$XDG_CONFIG_HOME` |
+| `--config-root <DIR>` | Keep every file in an isolated profile below `<DIR>/screenglow` (overrides the standard locations) |
 | `--import-python-config` | Re-import the Python `room.json` (never modified) |
 | `--no-bluetooth` | Do not touch the system Bluetooth stack |
 | `--headless` | Run the engine and devices without a window |
@@ -94,21 +103,30 @@ SIGINT and SIGTERM close the window cleanly: settings are saved, capture and aud
 and every device link is disconnected before exit. Stop leaves the last color on a lamp; it
 does not power lamps off.
 
-With **Settings → Window → Minimize to the system tray** (on by default) minimizing hides
+Starting ScreenGlow again while it runs shows the existing window (login, `--tray` and
+headless launches never take focus). **Settings → Startup & Behavior** sets login autostart,
+Start minimized and the lighting state at startup (stopped by default).
+
+With **Settings → Startup & Behavior → Minimize to the system tray** (on by default) minimizing hides
 the window to the tray; the icon shows or hides it, and its menu starts or stops lighting and
 quits. **Close button hides to the tray** (off by default) makes the close button hide too.
 Lighting keeps running while the window is hidden.
 
 ## Configuration
 
-The Rust build keeps its own file, `${XDG_CONFIG_HOME:-~/.config}/screenglow-rs/config.json`
-(`%LOCALAPPDATA%\screenglow-rs\config.json` on Windows). On first start, if that file
-does not exist, the Python `${XDG_CONFIG_HOME:-~/.config}/screenglow/room.json` is imported
-read-only: legacy `address`/`transport` fields become typed `device` objects. Both versions can
-be installed side by side without overwriting each other. The Rust document is the reference
-JSON layout plus `"format_version": 2` (format 1 files are migrated explicitly and the original
-is kept as `config.v1.json`; see [SPATIAL_PROJECTION.md](SPATIAL_PROJECTION.md)); saves are atomic (temporary file + rename) and
-debounced by 350 ms. Invalid documents are preserved as `config.json.invalid` or a numbered
+The configuration lives in `${XDG_CONFIG_HOME:-~/.config}/screenglow/config.json`
+(`%LOCALAPPDATA%\ScreenGlow\config.json` on Windows); state, logs and the SGLP token live in
+`${XDG_STATE_HOME:-~/.local/state}/screenglow/` (subfolders of `%LOCALAPPDATA%\ScreenGlow` on
+Windows). See [INSTALLATION_FREE_USAGE.md](INSTALLATION_FREE_USAGE.md) for every location, the
+override priority and removal. A configuration of an earlier build in `screenglow-rs` is copied
+once and the old folder is kept. If neither exists, the Python
+`${XDG_CONFIG_HOME:-~/.config}/screenglow/room.json` is imported read-only: legacy
+`address`/`transport` fields become typed `device` objects. Both versions can be installed side
+by side without overwriting each other. The document is the reference JSON layout plus
+`"format_version": 3` (older files are migrated explicitly and the original is kept in
+`backups/config.vN.json`; see [SPATIAL_PROJECTION.md](SPATIAL_PROJECTION.md)). Saves are atomic
+(temporary file + rename) and debounced by 350 ms. Invalid documents are preserved as
+`backups/config.json.invalid` or a numbered
 backup. Unsupported versions remain in place and block writes. Headless Events and Static can
 run without X11.
 
