@@ -1,5 +1,48 @@
 # ScreenGlow development build manifest
 
+## Physical sampling development build (branch `physical-sampling-correction`)
+
+A side-by-side development build for acceptance of Physical surface sampling
+([PHYSICAL_SAMPLING_CORRECTION_REPORT.md](PHYSICAL_SAMPLING_CORRECTION_REPORT.md)). It does not
+replace the main development build below: `dist/linux-x86_64`, `dist/windows-x86_64` and the
+archives in `dist/` are unchanged.
+
+| Field | Value |
+| --- | --- |
+| Source commit | `a8723e78c91fbad05ba11f0ac347602514645666` on branch `physical-sampling-correction` (later commits change only documentation) |
+| SGLP dependency | `ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c` |
+| Toolchain | rustc 1.97.1 (8bab26f4f 2026-07-14); cargo 1.97.1 (c980f4866 2026-06-30) |
+| Profile / targets | `release`; `x86_64-unknown-linux-gnu`, `x86_64-pc-windows-msvc` (cargo-xwin) |
+| Packaging | `tools/package-release.sh 0.1.0 release/notes/0.1.0.md --prerelease --prebuilt-linux target/release --prebuilt-windows target/x86_64-pc-windows-msvc/release`; source date 2026-12-14T19:33:09Z |
+| Signature | none (unsigned development build) |
+| Configuration format | 3 (adds `sampling` = `Physical`, `black_bars` = `true` when missing) |
+
+| Artifact | Bytes | SHA-256 |
+| --- | --- | --- |
+| `dist/physical-sampling/ScreenGlow-0.1.0-linux-x86_64.zip` | 18388779 | `5a1faff0593f3a9005c3fe387097d7e1d0a4a6261d41ebdb65bdb0643286dc8c` |
+| `dist/physical-sampling/ScreenGlow-0.1.0-windows-x86_64.zip` | 13260721 | `19e0fe79540dbaa74407d1e67314203a1e7b3430b47ae38d6cf34db91f2f6dc6` |
+| `dist/physical-sampling/ScreenGlow-0.1.0-manifest.json` | 3632 | `24af9417f8d1bc7e55d1eb94c5f607f76c7ed435ed03d99303dc7b6149492384` |
+| `dist/physical-sampling-linux-x86_64/screenglow` | | `aa5b55d2f55f5db7d025fba356b6994baafd5dbb90ea7c50f28e9c3aabea5239` |
+| `dist/physical-sampling-linux-x86_64/screenglow-cli` | | `aa857c76a77b742a5cd6d635b1ad120f50358a20b9ca8c75ab97c77e7fb2b8ab` |
+| `dist/physical-sampling-linux-x86_64/BUILD_INFO.txt` | | `fef22ff45ca2ca9392baf551a40714ae26d6c0d4c84c50c55e25dd4ea12d2eb6` |
+| `dist/physical-sampling-windows-x86_64/screenglow.exe` | | `722e46f106a6ca7d114cbb84c96fedfed150532e52c6a3704788dec4c170c9e8` |
+| `dist/physical-sampling-windows-x86_64/screenglow-cli.exe` | | `6e4189b1a31f81ea4980139eaa01dd5384fa15e3d984427ac2fa9613060d3660` |
+| `dist/physical-sampling-windows-x86_64/BUILD_INFO.txt` | | `527a8653063d9234a6c553b6c83d6d97e3d975f36dd4185db0d887d8e43f620b` |
+
+README, LICENSE and THIRD_PARTY_NOTICES files are identical to the main build. Each folder carries
+`SHA256SUMS`, and `dist/physical-sampling/SHA256SUMS` covers the archives and the manifest.
+
+| Check | Result |
+| --- | --- |
+| Archives and manifest against `SHA256SUMS`; archive hashes against the manifest | pass |
+| Unpacked executables equal the built `target/` executables | pass |
+| Headless 5 s engine run (Linux native; Windows under Proton 11) | exit 0 / exit 0 ([smoke](docs/results/physical-sampling-correction/smoke.txt)) |
+| fmt, strict Clippy (Linux, Windows target), 312 workspace tests, 53 reference vectors, Proton test suites | pass |
+| Native Windows, physical lamp | pending |
+
+## Main development build
+
+
 | Field | Value |
 | --- | --- |
 | Version | 0.1.0 (development) |

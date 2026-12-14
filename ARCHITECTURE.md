@@ -137,6 +137,34 @@ See [UPDATE_PROTOCOL.md](UPDATE_PROTOCOL.md), [RELEASE_PROCESS.md](RELEASE_PROCE
 - The GUI and headless restarts confirm a transaction. A launch while `updater.lock` is held waits 10 s
   and then exits.
 
+## Stage 2026-12-14: physical surface sampling
+
+See [PHYSICAL_SAMPLING_CORRECTION_REPORT.md](PHYSICAL_SAMPLING_CORRECTION_REPORT.md).
+
+- `Settings::{sampling, black_bars}`: `SamplingModel::Physical` (default) treats the display as a
+  light-emitting surface; `SamplingModel::Ambilight` is the reference prototype's content-oriented
+  sampler. `black_bars` (default on) applies to Traditional Ambilight only. The projection model
+  stays independent.
+- `surface`: `SurfaceSampler` reduces the unmodified 128×72 frame to 64×36 exact area means (no crop,
+  no content weights) plus row means and region colors over exact thirds and bands.
+  `SurfaceGeometry` lays out the packed palette (regions, rows, cells) and maps indices back
+  (`target`).
+- `projection::bake_surface`: the Physical projection's per-point kernel, a window of `KERNEL_WIDTH`
+  (a third of the width) × one band, centered at `u = 0.5 + p/3` and at the point's image row, with
+  fractional cell coverage, plus `0.65·blur` rows and `0.35·blur` whole frame. The geometry terms are
+  shared with `bake_physical` (`physical_terms`).
+- `sampling::Crop::{Reference, Off, Stable}`: `sample_cropped` runs the traditional sampler with the
+  reference crop (vectors), none, or the steady black-bar crop (more cropping after 15 agreeing
+  analyzed frames, less at once, unlit frames keep the rectangle).
+- Engine `Analysis` per source: the configured policy applied to the held frame. A policy change
+  re-analyzes without capturing and rebakes once (`sampling` is in the plan signature). Content never
+  rebakes. `EngineView::sampling` carries the traditional crop only.
+- `PaletteInput::{physical, physical_enhanced}`; plans unpack surface rows and cells only when a
+  lookup reads them; `ScreenReader` applies Color Vibrance to a physical kernel as a whole with its
+  own accent statistics. `RegionAccent::count` is a weight (`f64`).
+- `SamplingMap::from_surface_taps` gives exact per-pixel weights of physical lookups for the Sampling
+  Visualization and the tests.
+
 ## Workspace
 
 ```text
@@ -224,7 +252,9 @@ gets one color; it is never presented as addressable.
 
 `SpatialPlan::new` precomputes, per physical point:
 
-- a **Direct** palette lookup (`Sample`: up to 7 weighted palette taps plus a distance gain);
+- a **Direct** lookup (`Sample`: weighted palette taps plus a distance gain): up to 7 region taps for
+  Traditional Ambilight and the cone model, or a continuous physical kernel (about 116 cell, row and
+  whole-frame taps) for Physical sampling with the Physical projection;
 - in Virtual mode, a **directional** lookup: up to 4 bilinear taps into a dense list of the
   azimuth/elevation grid cells (16×8 … 128×64) that some receiver actually references; each
   cell itself is a baked Direct lookup of a virtual point at 1.5 display widths;

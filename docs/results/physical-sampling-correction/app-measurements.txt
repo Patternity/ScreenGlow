@@ -1,0 +1,33 @@
+In-app measurements (release build at d74e371 plus the settings-row fix, private Xvfb :97 2560x1440,
+software OpenGL, isolated --config-root profile, simulated 18-point vertical bar connected,
+capture 30 FPS of the whole Xvfb screen, which shows the ScreenGlow window itself).
+Process CPU = (utime + stime delta) / (CLK_TCK x 30 s) from /proc/PID/stat; RSS from /proc/PID/status.
+
+Room tab, lighting running, live light preview on the plan:
+  Physical surface sampling                     1.96 %, 2.06 %   RSS 127.4 MB
+  Traditional Ambilight, black bars on          14.80 %, 14.66 %, 15.13 %   RSS 127.3-127.5 MB
+  Traditional Ambilight, black bars off         3.33 %
+Room tab, lighting running, live preview off:
+  Physical surface sampling                     2.10 %
+  Traditional Ambilight, black bars on          8.36 %
+Settings > Diagnostics open, Physical surface sampling:
+  Sampling visualization closed                 1.80 %
+  Sampling visualization open (heatmap shown)   5.40 %   RSS 130.3 MB; 3 rebuilds in total
+    (one per selection change: all points, point 1, comparison with point 2)
+
+Why traditional sampling costs more here: the captured screen contains the application's own
+window (changing status text, light preview colors). The traditional sampler weights bright,
+saturated pixels up to about 4x and, with black bars on, crops the black 60 % of this Xvfb
+screen, so the window dominates the sampled image. Every visible UI change then changes the
+light and starts the 0.24 s smoothing; composition runs at 12-29 FPS instead of idling. Physical
+sampling averages by area, so the same UI changes barely move the light. Analysis itself costs
+0.011 ms (traditional) and 0.018 ms (physical) per changed frame (performance.csv).
+
+Visualization while open in this environment: the extra ~3.6 % is drawing the panel (texture and
+labels) on every repaint with software OpenGL; the weights are rebuilt only on selection, room or
+crop changes (3 rebuilds over the session).
+
+In-app Physical sampling check: all 18 points of the centered bar: u 0.5000 (+0.00 % of width,
++0 px), left/right 50.0 % / 50.0 %, "Physical surface - complete 128x72 image as 64x36 area means
+- no crop", although most of the Xvfb screen is black. Point 1 (z 0.728 m, below the display):
+v 0.930; compared with point 2 (also below the display): delta-v +0.0002, shared weight 99.9 %.

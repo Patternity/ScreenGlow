@@ -1,0 +1,10 @@
+Linux: dist/physical-sampling-linux-x86_64/screenglow-cli --config-root <scratch> --headless --no-bluetooth --metrics --seconds 5
+exit 0
+2026-12-14T19:38:42.004771Z  INFO logging to file log=/home/lexx/.cache/claude-code/tmp/claude-1000/s/005260325450/scratchpad/linux-profile/screenglow/logs/screenglow.log
+
+Windows under Proton 11.0 wine (prefix with Proton's vkd3d DLLs in system32): screenglow-cli.exe --config-root Z:<scratch> --headless --no-bluetooth --metrics --seconds 5
+exit 0
+2026-12-14T19:38:55.117856Z  INFO logging to file log=Z:\home\lexx\.cache\claude-code\tmp\claude-1000\s\005260325450\scratchpad\win-profile\screenglow\logs\screenglow.log
+
+A prefix without Proton's vkd3d DLLs: exit 53 without output for this build and for the previous dist/windows-x86_64 build alike (environment, not a regression).
+Proton results are not native Windows acceptance.
