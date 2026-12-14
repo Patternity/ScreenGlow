@@ -157,17 +157,82 @@ impl LightingData {
     }
 }
 
+/// Which pixels of a captured frame the sampler reads and how it groups them.
+///
+/// The sampler reads every second pixel of every second row starting at (0, 0). Sample
+/// coordinates (`column`, `row`) are capture pixel coordinates divided by two. After
+/// trimming dark borders the sampled grid spans columns `left..right` and rows
+/// `top..bottom`; rows are split into `bands` horizontal bands and columns into left,
+/// center and right sections by [`section`] and [`band`]. This is the exact grouping
+/// [`Sampler::sample`] uses, exposed for diagnostics.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct SampleLayout {
+    /// Captured frame width in pixels.
+    pub width: usize,
+    /// Captured frame height in pixels.
+    pub height: usize,
+    /// First sampled row kept after trimming (sample units).
+    pub top: usize,
+    /// One past the last sampled row kept (sample units).
+    pub bottom: usize,
+    /// First sampled column kept after trimming (sample units).
+    pub left: usize,
+    /// One past the last sampled column kept (sample units).
+    pub right: usize,
+    /// Number of horizontal bands; zero when nothing is sampled.
+    pub bands: usize,
+}
+
+impl SampleLayout {
+    /// The palette row (1-based band) and section (0 left, 1 center, 2 right) that capture
+    /// pixel (`x`, `y`) contributes to, or `None` when the sampler does not read it.
+    pub fn cell(&self, x: usize, y: usize) -> Option<(usize, usize)> {
+        if !x.is_multiple_of(2) || !y.is_multiple_of(2) || self.bands == 0 {
+            return None;
+        }
+        let (column, row) = (x / 2, y / 2);
+        if !(self.left..self.right).contains(&column) || !(self.top..self.bottom).contains(&row) {
+            return None;
+        }
+        let band = band(row - self.top, self.bands, self.bottom - self.top);
+        Some((band + 1, section(column - self.left, self.right - self.left)))
+    }
+}
+
+/// The section (0 left, 1 center, 2 right) of kept sample column `x` of `columns`.
+pub fn section(x: usize, columns: usize) -> usize {
+    (x * 3 / columns).min(2)
+}
+
+/// The band of kept sample row `y` of `rows` split into `bands` bands.
+pub fn band(y: usize, bands: usize, rows: usize) -> usize {
+    y * bands / rows
+}
+
+/// The sampler's weight of one pixel: brighter and more saturated pixels count more.
+pub fn sample_weight(rgb: [u8; 3]) -> f64 {
+    let high = f64::from(rgb[0].max(rgb[1]).max(rgb[2]));
+    let low = f64::from(rgb[0].min(rgb[1]).min(rgb[2]));
+    0.25 + 0.75 * high / 255.0 + 1.5 * (high - low) / 255.0
+}
+
 /// Reusable scratch state for [`sample_rgb`] so repeated analysis does not reallocate.
 #[derive(Debug, Default)]
 pub struct Sampler {
     row_bright: Vec<u32>,
     column_bright: Vec<u32>,
+    layout: SampleLayout,
 }
 
 impl Sampler {
     /// Creates a sampler with empty scratch buffers.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The grouping used by the latest analysis.
+    pub fn layout(&self) -> SampleLayout {
+        self.layout
     }
 
     /// Analyzes a tightly packed row-major RGB888 frame.
@@ -235,6 +300,15 @@ impl Sampler {
         let rows = bottom - top;
         let columns = right - left;
         let band_count = rows.min(MAX_BANDS);
+        self.layout = SampleLayout {
+            width,
+            height,
+            top,
+            bottom,
+            left,
+            right,
+            bands: band_count,
+        };
         if let Some(accents) = accents.as_deref_mut() {
             *accents = AccentStats {
                 band_count,
@@ -249,14 +323,14 @@ impl Sampler {
         }
         let mut totals = [[[0.0_f64; 4]; 3]; MAX_BANDS];
         for (y, row) in (top..bottom).enumerate() {
-            let band_index = y * band_count / rows;
+            let band_index = band(y, band_count, rows);
             let band = &mut totals[band_index];
             for (x, column) in (left..right).enumerate() {
                 let [r, g, b] = pixel(row, column);
                 let high = f64::from(r.max(g).max(b));
                 let low = f64::from(r.min(g).min(b));
-                let weight = 0.25 + 0.75 * high / 255.0 + 1.5 * (high - low) / 255.0;
-                let section = (x * 3 / columns).min(2);
+                let weight = sample_weight([r, g, b]);
+                let section = section(x, columns);
                 let total = &mut band[section];
                 total[0] += f64::from(r) * weight;
                 total[1] += f64::from(g) * weight;

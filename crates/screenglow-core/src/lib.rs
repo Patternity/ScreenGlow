@@ -24,6 +24,7 @@ pub mod projection;
 pub mod protocol;
 pub mod routing;
 pub mod sampling;
+pub mod sampling_map;
 pub mod scenario;
 pub mod spatial;
 pub mod state;

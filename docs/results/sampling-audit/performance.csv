@@ -1,0 +1,5 @@
+sampler_analyze_ms,0.0127
+bake_18_point_bar_physical_ms,0.0030
+bake_18_point_bar_field64_ms,0.0091
+sampling_map_one_point_ms,0.0357
+sampling_map_18_points_ms,0.6479
