@@ -706,6 +706,23 @@ fn draw_screens(painter: &egui::Painter, geometry: &Geometry, view: &PlanView<'_
     }
 }
 
+/// Brightness of a color between 0 and 1.
+fn peak(color: Color32) -> f32 {
+    f32::from(color.r().max(color.g()).max(color.b())) / 255.0
+}
+
+/// The core of a light that shows `color`: the brighter it is, the closer to white.
+fn hot(color: Color32) -> Color32 {
+    let peak = peak(color);
+    mix(vivid(color), Color32::WHITE, 0.6 * peak * peak)
+}
+
+/// The housing of a light. It disappears in a bright light of its own.
+fn housing(color: Color32, colors: &[Color32], bloom: f32) -> Color32 {
+    let brightness = colors.iter().map(|color| peak(*color)).sum::<f32>() / colors.len().max(1) as f32;
+    color.gamma_multiply(1.0 - 0.92 * bloom * brightness.sqrt())
+}
+
 /// A picture color at full brightness, for lines that stand for light rather than show a value.
 fn vivid(color: Color32) -> Color32 {
     let peak = color.r().max(color.g()).max(color.b());
@@ -769,36 +786,11 @@ fn draw_lights(painter: &egui::Painter, geometry: &Geometry, view: &PlanView<'_>
                 below = center.y + height / 2.0 + 10.0;
                 highest = center.y - height / 2.0;
             } else {
-                if selected {
-                    neon.line(painter, &positions, false, 24.0, |_| glow(accent, 0.40));
-                }
-                painter.add(Shape::line(
-                    positions.clone(),
-                    Stroke::new(6.0, Color32::from_rgb(20, 25, 34)),
-                ));
-                neon.line(painter, &positions, false, 24.0, |index| {
-                    glow(colors[index], 0.85 * bloom)
-                });
-                below = positions
-                    .iter()
-                    .map(|position| position.y)
-                    .fold(center.y, f32::max)
-                    + 13.0;
-                highest = positions
-                    .iter()
-                    .map(|position| position.y)
-                    .fold(center.y, f32::min);
-                // Light between the points, as through a diffuser.
-                neon.line(painter, &positions, false, 3.2, |index| {
-                    glow(colors[index], 0.5 * bloom)
-                });
-                for (position, color) in positions.iter().zip(&colors) {
-                    painter.circle_filled(*position, 3.4, mix(*color, vivid(*color), bloom));
-                    neon.disc(painter, *position, 3.2, glow(vivid(*color), 0.55 * bloom));
-                }
-                if selected {
-                    painter.circle_stroke(center, 7.0, Stroke::new(1.6, accent));
-                }
+                let y = |pick: fn(f32, f32) -> f32| {
+                    positions.iter().map(|position| position.y).fold(center.y, pick)
+                };
+                (highest, below) = (y(f32::min), y(f32::max) + 13.0);
+                draw_strip(painter, view.look, center, &positions, &colors, (bloom, selected));
             }
         } else {
             let color = light_colors(view, light, 1)[0];
@@ -844,6 +836,39 @@ fn draw_lights(painter: &egui::Painter, geometry: &Geometry, view: &PlanView<'_>
     }
 }
 
+/// Points that lie apart on the plan, as a strip of light.
+fn draw_strip(
+    painter: &egui::Painter,
+    look: Look<'_>,
+    center: Pos2,
+    positions: &[Pos2],
+    colors: &[Color32],
+    (bloom, selected): (f32, bool),
+) {
+    let Look { neon, accent, .. } = look;
+    if selected {
+        neon.line(painter, positions, false, 24.0, |_| glow(accent, 0.40));
+    }
+    let body = housing(Color32::from_rgb(20, 25, 34), colors, bloom);
+    painter.add(Shape::line(positions.to_vec(), Stroke::new(6.0, body)));
+    neon.line(painter, positions, false, 24.0, |index| {
+        glow(colors[index], 0.85 * bloom)
+    });
+    // Light between the points, as through a diffuser, and the points themselves.
+    neon.line(painter, positions, false, 5.0, |index| {
+        glow(hot(colors[index]), 0.55 * bloom)
+    });
+    for (position, color) in positions.iter().zip(colors) {
+        let unlit = 1.0 - bloom * peak(*color).sqrt();
+        painter.circle_filled(*position, 3.4, color.gamma_multiply(unlit));
+        let point = mix(hot(*color), Color32::WHITE, 0.35 * peak(*color));
+        neon.disc(painter, *position, 5.0, glow(point, 0.9 * bloom));
+    }
+    if selected {
+        painter.circle_stroke(center, 7.0, Stroke::new(1.6, accent));
+    }
+}
+
 /// A vertical light bar seen from above, drawn upright so that all its points are visible.
 fn draw_tube(
     painter: &egui::Painter,
@@ -855,7 +880,7 @@ fn draw_tube(
 ) {
     const RADIUS: f32 = 6.0;
     /// Half the width of the light inside.
-    const HALF: f32 = 4.0;
+    const HALF: f32 = 4.6;
     const ROWS: usize = 40;
     let top = center.y - height / 2.0 + RADIUS;
     let length = height - 2.0 * RADIUS;
@@ -868,11 +893,16 @@ fn draw_tube(
         look.neon
             .line(painter, &spine, false, 34.0, |_| glow(look.accent, 0.45));
     }
-    look.neon.line(painter, &spine, false, 40.0, |index| {
-        glow(color_at(index), 0.95 * bloom)
-    });
+    // Overlapping round glows: along a line, every change of color would show as a band.
+    let stride = spine.len().div_ceil(8);
+    let share = stride as f32 / spine.len() as f32;
+    for (index, point) in spine.iter().enumerate().skip(stride / 2).step_by(stride) {
+        look.neon
+            .disc(painter, *point, 36.0, glow(color_at(index), 1.8 * share * bloom));
+    }
     let body = Rect::from_center_size(center, Vec2::new(2.0 * RADIUS, height));
-    painter.rect_filled(body.expand(2.0), RADIUS + 2.0, Color32::from_rgb(13, 17, 25));
+    let glass = housing(Color32::from_rgb(13, 17, 25), colors, bloom);
+    painter.rect_filled(body.expand(1.0), RADIUS + 1.0, glass);
     // The light inside: the colors run into each other, and the ends are round.
     let inner = body.shrink2(Vec2::new(RADIUS - HALF, 2.0));
     let mut light = egui::Mesh::default();
@@ -884,7 +914,7 @@ fn draw_tube(
         let place = row * (colors.len() - 1);
         let (from, t) = (place / ROWS, (place % ROWS) as f32 / ROWS as f32);
         let color = mix(color_at(from), color_at(from + 1), t);
-        let shade = mix(color, vivid(color), 0.8 * bloom);
+        let shade = mix(color, hot(color), 0.9 * bloom);
         light.colored_vertex(Pos2::new(center.x - half, y), shade);
         light.colored_vertex(Pos2::new(center.x + half, y), shade);
         if row > 0 {
@@ -894,15 +924,15 @@ fn draw_tube(
         }
     }
     painter.add(Shape::mesh(light));
-    look.neon.line(painter, &spine, false, 3.0, |index| {
-        glow(vivid(color_at(index)), 0.6 * bloom)
+    look.neon.line(painter, &spine, false, 4.6, |index| {
+        glow(hot(color_at(index)), 0.6 * bloom)
     });
     let outline = if selected {
         Stroke::new(1.6, look.accent)
     } else {
-        Stroke::new(1.0, theme::WALL.gamma_multiply(0.7))
+        Stroke::new(1.0, theme::WALL.gamma_multiply(0.7 - 0.5 * bloom))
     };
-    painter.rect_stroke(body.expand(2.0), RADIUS + 2.0, outline, StrokeKind::Outside);
+    painter.rect_stroke(body.expand(1.0), RADIUS + 1.0, outline, StrokeKind::Outside);
 }
 
 fn draw_handle(painter: &egui::Painter, geometry: &Geometry, view: &PlanView<'_>) {
