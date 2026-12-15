@@ -2,12 +2,14 @@
 //!
 //! This is the production reference for hardware drivers. Everything specific to the protocol
 //! stays in this module: the GATT session with its sequence counter and write capacity
-//! ([`link`]), the platform transports (`bluez`, `winrt`), the emulated lamps
+//! ([`link`]), the platform transports (`bluez`, `winrt`, `corebluetooth`), the emulated lamps
 //! ([`SimulatedNetwork`]), payload deduplication and the power behavior of the lamps. The wire
 //! format itself is encoded and decoded by [`screenglow_core::protocol`].
 
 #[cfg(target_os = "linux")]
 mod bluez;
+#[cfg(target_os = "macos")]
+mod corebluetooth;
 mod link;
 mod simulated;
 #[cfg(windows)]
@@ -48,6 +50,8 @@ pub struct SurpLifeDriver {
     bluetooth: bool,
     #[cfg(target_os = "linux")]
     bluez: bluez::Bluez,
+    #[cfg(target_os = "macos")]
+    core: corebluetooth::CoreBluetooth,
 }
 
 impl SurpLifeDriver {
@@ -59,6 +63,8 @@ impl SurpLifeDriver {
             bluetooth,
             #[cfg(target_os = "linux")]
             bluez: bluez::Bluez::new(),
+            #[cfg(target_os = "macos")]
+            core: corebluetooth::CoreBluetooth::new(),
         }
     }
 
@@ -78,6 +84,8 @@ impl SurpLifeDriver {
                 found();
                 Gatt::WinRt(winrt::WinGatt::open(&device.value).await?)
             }
+            #[cfg(target_os = "macos")]
+            Transport::Ble => Gatt::Apple(self.core.open(&device.value, found).await?),
             other => return Err(LinkError::Transport(unsupported_transport(other))),
         };
         found();
@@ -112,12 +120,41 @@ impl SurpLifeDriver {
                 .map(|(_, advertisement)| advertisement)
                 .collect())
         }
-        #[cfg(not(any(target_os = "linux", windows)))]
+        #[cfg(target_os = "macos")]
+        {
+            self.core
+                .scan(duration)
+                .await
+                .map_err(|error| DeviceError::Communication(error.to_string()))
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         {
             let _ = duration;
             Err(DeviceError::Configuration(unsupported_transport(&Transport::Ble)))
         }
     }
+}
+
+/// The hardware behind a stored identity: a Bluetooth address or, for a lamp that does not reveal
+/// its address on macOS, the UUID that one Mac assigned to it. Such a UUID means nothing elsewhere.
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "macos", windows)),
+    expect(dead_code, reason = "there is no Bluetooth transport on this platform")
+)]
+fn ble_endpoint(value: &str) -> Option<Endpoint> {
+    Endpoint::bluetooth(value).or_else(|| {
+        (cfg!(target_os = "macos") && is_uuid(value))
+            .then(|| Endpoint::new("corebluetooth", value.to_ascii_uppercase()))
+    })
+}
+
+/// Whether the text has the form `68753A44-4D6F-1226-9C60-0050E4C00067`.
+fn is_uuid(value: &str) -> bool {
+    let groups: Vec<&str> = value.split('-').collect();
+    groups.len() == 5
+        && groups.iter().zip([8, 4, 4, 4, 12]).all(|(group, length)| {
+            group.len() == length && group.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
 }
 
 fn bluetooth_disabled() -> DeviceError {
@@ -158,10 +195,10 @@ impl DeviceDriver for SurpLifeDriver {
     fn endpoint(&self, device: &DeviceId) -> Result<Endpoint, DeviceError> {
         match &device.transport {
             Transport::Simulated => Ok(Endpoint::private(&device.driver, &device.value)),
-            #[cfg(any(target_os = "linux", windows))]
+            #[cfg(any(target_os = "linux", target_os = "macos", windows))]
             Transport::Ble if !self.bluetooth => Err(bluetooth_disabled()),
-            #[cfg(any(target_os = "linux", windows))]
-            Transport::Ble => Endpoint::bluetooth(&device.value)
+            #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+            Transport::Ble => ble_endpoint(&device.value)
                 .ok_or_else(|| DeviceError::Configuration("Invalid BLE address".to_owned())),
             other => Err(DeviceError::Configuration(unsupported_transport(other))),
         }
@@ -188,6 +225,11 @@ impl DeviceDriver for SurpLifeDriver {
             #[cfg(target_os = "linux")]
             if device.transport == Transport::Ble {
                 self.bluez.release(&device.value).await?;
+            }
+            // CoreBluetooth ends a connection on its own queue, some time after it was asked to.
+            #[cfg(target_os = "macos")]
+            if device.transport == Transport::Ble {
+                self.core.release(&device.value).await?;
             }
             let _ = device;
             Ok(())

@@ -2,7 +2,7 @@
 //!
 //! The session owns the sequence counter, the negotiated write capacity and the native point
 //! count read from state notifications. Transports only move bytes: [`Gatt`] dispatches to
-//! the emulated transport or to BlueZ.
+//! the emulated transport or to the Bluetooth stack of the platform.
 
 use std::time::Duration;
 
@@ -16,6 +16,8 @@ use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 #[cfg(target_os = "linux")]
 use super::bluez::BluezGatt;
+#[cfg(target_os = "macos")]
+use super::corebluetooth::AppleGatt;
 use super::simulated::SimulatedGatt;
 
 /// Time allowed for one write to complete on the host.
@@ -76,6 +78,9 @@ pub(crate) enum Gatt {
     Bluez(BluezGatt),
     #[cfg(windows)]
     WinRt(super::winrt::WinGatt),
+    /// A CoreBluetooth peripheral.
+    #[cfg(target_os = "macos")]
+    Apple(AppleGatt),
 }
 
 impl Gatt {
@@ -86,6 +91,8 @@ impl Gatt {
             Gatt::Bluez(gatt) => gatt.write(frame).await,
             #[cfg(windows)]
             Gatt::WinRt(gatt) => gatt.write(frame).await,
+            #[cfg(target_os = "macos")]
+            Gatt::Apple(gatt) => gatt.write(frame).await,
         }
     }
 
@@ -97,6 +104,8 @@ impl Gatt {
             Gatt::Bluez(gatt) => gatt.max_write(),
             #[cfg(windows)]
             Gatt::WinRt(gatt) => gatt.max_write(),
+            #[cfg(target_os = "macos")]
+            Gatt::Apple(gatt) => gatt.max_write(),
         }
     }
 
@@ -108,6 +117,8 @@ impl Gatt {
             Gatt::Bluez(gatt) => gatt.acquire_mtu().await,
             #[cfg(windows)]
             Gatt::WinRt(gatt) => gatt.acquire_mtu().await,
+            #[cfg(target_os = "macos")]
+            Gatt::Apple(gatt) => gatt.acquire_mtu().await,
         }
     }
 
@@ -119,6 +130,8 @@ impl Gatt {
             Gatt::Bluez(gatt) => gatt.start_notifications().await,
             #[cfg(windows)]
             Gatt::WinRt(gatt) => gatt.start_notifications().await,
+            #[cfg(target_os = "macos")]
+            Gatt::Apple(gatt) => gatt.start_notifications().await,
         }
     }
 
@@ -132,6 +145,8 @@ impl Gatt {
             Gatt::Bluez(gatt) => gatt.close().await,
             #[cfg(windows)]
             Gatt::WinRt(gatt) => gatt.close().await,
+            #[cfg(target_os = "macos")]
+            Gatt::Apple(gatt) => gatt.close().await,
         }
     }
 }

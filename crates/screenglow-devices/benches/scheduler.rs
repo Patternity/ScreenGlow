@@ -15,6 +15,8 @@ use screenglow_devices::surplife::{SimulatedDevice, SimulatedNetwork};
 use screenglow_devices::{DriverOptions, Scheduler, builtin_drivers};
 #[cfg(target_os = "linux")]
 use screenglow_platform::linux::resource_usage;
+#[cfg(target_os = "macos")]
+use screenglow_platform::macos::resource_usage;
 #[cfg(windows)]
 use screenglow_platform::windows::resource_usage;
 

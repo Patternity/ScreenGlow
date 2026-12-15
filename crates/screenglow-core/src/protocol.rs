@@ -252,6 +252,23 @@ pub fn classify_advertisement(
     })
 }
 
+/// The Bluetooth address that a SurpLife controller repeats in its manufacturer data, for systems
+/// that hide the address of a device (macOS).
+///
+/// The bytes are only accepted if the advertised name confirms them: `IOTBT1FA` carries the last
+/// digits of `…:51:FA`. Anything else would risk an identity that is not the lamp's own.
+pub fn advertised_address(name: &str, manufacturer_data: &[u8]) -> Option<String> {
+    let octets = manufacturer_data.get(2..8)?;
+    let name = name.to_uppercase();
+    let suffix = name.strip_prefix("IOTBT")?;
+    let digits = to_hex(octets).to_uppercase();
+    if !(3..=12).contains(&suffix.len()) || !digits.ends_with(suffix) {
+        return None;
+    }
+    let address: Vec<String> = octets.iter().map(|octet| format!("{octet:02X}")).collect();
+    Some(address.join(":"))
+}
+
 /// The display name the room editor gives a newly added device.
 pub fn room_name(advertised: &str) -> String {
     if matches!(advertised.to_uppercase().as_str(), "IOTBT1FA" | "SURPLIFE 51FA") {
@@ -294,6 +311,27 @@ mod tests {
         assert_eq!(payload[6], 18);
         assert_ne!(payload[7..11], payload[11..15]);
         assert_eq!(hex(&payload[payload.len() - 4..]), "a1786464");
+    }
+
+    #[test]
+    fn an_advertised_address_needs_the_confirmation_of_the_name() {
+        let data = [0x56, 5, 0x02, 0, 0, 0, 0x51, 0xFA, 0, 0x1D, 4, 2, 0, 0x12];
+        assert_eq!(
+            advertised_address("IOTBT1FA", &data).as_deref(),
+            Some("02:00:00:00:51:FA")
+        );
+        assert_eq!(
+            advertised_address("iotbt51fa", &data).as_deref(),
+            Some("02:00:00:00:51:FA")
+        );
+        assert_eq!(
+            advertised_address("IOTBT2FA", &data),
+            None,
+            "another lamp or another layout"
+        );
+        assert_eq!(advertised_address("IOTBT", &data), None);
+        assert_eq!(advertised_address("Speaker", &data), None);
+        assert_eq!(advertised_address("IOTBT1FA", &data[..7]), None);
     }
 
     #[test]

@@ -18,6 +18,12 @@ tracing.workspace = true
 zbus.workspace = true
 futures-util.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+dispatch2.workspace = true
+objc2-foundation = { workspace = true, features = ["NSArray", "NSData", "NSDictionary", "NSEnumerator", "NSError", "NSObject", "NSString", "NSUUID", "NSValue"] }
+objc2-core-bluetooth = "0.3"
+
 [dev-dependencies]
 tracing-subscriber.workspace = true
 screenglow-platform.workspace = true
