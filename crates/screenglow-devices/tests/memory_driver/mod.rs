@@ -14,7 +14,7 @@ use screenglow_core::color::Rgb8;
 use screenglow_core::model::{DeviceId, DriverId, Transport};
 use screenglow_devices::{
     BoxFuture, ConnectionHealth, DeviceCandidate, DeviceCapabilities, DeviceConnection, DeviceDriver,
-    DeviceError, DriverInfo, FrameOutcome, HealthSignal,
+    DeviceError, DriverInfo, Endpoint, FrameOutcome, HealthSignal,
 };
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::sleep;
@@ -34,12 +34,47 @@ pub(crate) enum Reach {
     Refusing,
     /// Reachable, but never usable.
     Incompatible,
+    /// Reachable, but lacking a function the driver needs.
+    Lacking,
+}
+
+/// How releasing a connection goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Ending {
+    #[default]
+    Clean,
+    Fails,
+    /// Never finishes.
+    Hangs,
+    /// Keeps a blocking call busy for this long.
+    Blocks(Duration),
+    /// Blocks the shared device thread itself, which no driver may do.
+    BlocksThread(Duration),
+}
+
+impl Ending {
+    async fn run(self) -> Result<(), DeviceError> {
+        match self {
+            Self::Clean => Ok(()),
+            Self::Fails => Err(DeviceError::Communication("the light does not answer".into())),
+            Self::Hangs => std::future::pending().await,
+            Self::Blocks(time) => tokio::task::spawn_blocking(move || std::thread::sleep(time))
+                .await
+                .map_err(|error| DeviceError::Communication(error.to_string())),
+            Self::BlocksThread(time) => {
+                std::thread::sleep(time);
+                Ok(())
+            }
+        }
+    }
 }
 
 /// A simulated light.
 #[derive(Debug, Clone, PartialEq)]
+#[expect(clippy::struct_excessive_bools, reason = "independent properties of a light")]
 pub(crate) struct Light {
-    pub(crate) points: u16,
+    /// Read whenever the connection reports its capabilities, so tests can change it.
+    pub(crate) points: Option<u16>,
     pub(crate) reach: Reach,
     pub(crate) powered: bool,
     pub(crate) power_control: bool,
@@ -48,6 +83,15 @@ pub(crate) struct Light {
     pub(crate) connect_delay: Duration,
     pub(crate) frame_delay: Duration,
     pub(crate) close_delay: Duration,
+    /// Whether something outside the driver keeps a connection until told to end it, as a
+    /// system Bluetooth service does. Dropping a connection then does not free the light.
+    pub(crate) outlives_drop: bool,
+    pub(crate) close: Ending,
+    pub(crate) release: Ending,
+    /// Whether frames are answered with "not ready".
+    pub(crate) busy: bool,
+    /// Whether the next frame makes the driver panic.
+    pub(crate) panics: bool,
     pub(crate) max_rate: Option<u32>,
     pub(crate) refresh_interval: Option<Duration>,
 }
@@ -55,7 +99,7 @@ pub(crate) struct Light {
 impl Default for Light {
     fn default() -> Self {
         Self {
-            points: 4,
+            points: Some(4),
             reach: Reach::Online,
             powered: true,
             power_control: true,
@@ -63,6 +107,11 @@ impl Default for Light {
             connect_delay: Duration::ZERO,
             frame_delay: Duration::ZERO,
             close_delay: Duration::ZERO,
+            outlives_drop: false,
+            close: Ending::Clean,
+            release: Ending::Clean,
+            busy: false,
+            panics: false,
             max_rate: None,
             refresh_interval: None,
         }
@@ -75,10 +124,14 @@ pub(crate) struct History {
     /// Every frame shown, oldest first.
     pub(crate) frames: Vec<Vec<Rgb8>>,
     pub(crate) power_commands: Vec<bool>,
+    /// Frames offered by the scheduler, whatever became of them.
+    pub(crate) offers: u32,
     pub(crate) attempts: u32,
-    pub(crate) abandoned: u32,
+    pub(crate) releases: u32,
     /// Connection attempts and open connections that still hold the light.
     pub(crate) holders: u32,
+    /// Those of them that only `release` can end.
+    pub(crate) left_behind: u32,
     pub(crate) most_holders: u32,
     /// Running controller tasks.
     pub(crate) controllers: u32,
@@ -139,10 +192,11 @@ impl World {
 struct Hold {
     world: World,
     name: String,
+    outlives_drop: bool,
 }
 
 impl Hold {
-    fn new(world: &World, name: &str) -> Self {
+    fn new(world: &World, name: &str, outlives_drop: bool) -> Self {
         world.record(name, |history| {
             history.attempts += 1;
             history.holders += 1;
@@ -151,13 +205,20 @@ impl Hold {
         Self {
             world: world.clone(),
             name: name.to_owned(),
+            outlives_drop,
         }
     }
 }
 
 impl Drop for Hold {
     fn drop(&mut self) {
-        self.world.record(&self.name, |history| history.holders -= 1);
+        self.world.record(&self.name, |history| {
+            if self.outlives_drop {
+                history.left_behind += 1;
+            } else {
+                history.holders -= 1;
+            }
+        });
     }
 }
 
@@ -197,6 +258,16 @@ impl MemoryDriver {
     pub(crate) fn device(&self, name: &str) -> DeviceId {
         DeviceId::for_driver(self.id.clone(), self.transport.clone(), name)
     }
+
+    /// The simulated light behind an identity. Bluetooth addresses ignore case; the names of
+    /// this driver's own transport do not.
+    fn light_name(&self, device: &DeviceId) -> String {
+        if self.transport == Transport::Ble {
+            device.value.to_uppercase()
+        } else {
+            device.value.clone()
+        }
+    }
 }
 
 impl DeviceDriver for MemoryDriver {
@@ -208,14 +279,18 @@ impl DeviceDriver for MemoryDriver {
         }
     }
 
-    fn validate(&self, device: &DeviceId) -> Result<(), DeviceError> {
+    fn endpoint(&self, device: &DeviceId) -> Result<Endpoint, DeviceError> {
         if device.transport != self.transport {
             return Err(DeviceError::Configuration("unexpected transport".into()));
         }
         if device.value.contains(' ') {
             return Err(DeviceError::Configuration("invalid light name".into()));
         }
-        Ok(())
+        if self.transport == Transport::Ble {
+            return Endpoint::bluetooth(&device.value)
+                .ok_or_else(|| DeviceError::Configuration("invalid address".into()));
+        }
+        Ok(Endpoint::new(self.transport.as_str(), &device.value))
     }
 
     fn connect<'a>(
@@ -224,10 +299,11 @@ impl DeviceDriver for MemoryDriver {
         found: &'a (dyn Fn() + Send + Sync),
     ) -> BoxFuture<'a, Result<Box<dyn DeviceConnection>, DeviceError>> {
         Box::pin(async move {
-            let name = device.value.as_str();
-            // Dropping the future anywhere below releases the light through this guard.
-            let hold = Hold::new(&self.world, name);
+            let name = self.light_name(device);
+            let name = name.as_str();
             let light = self.world.light(name).unwrap_or_default();
+            // Dropping the future anywhere below releases the light through this guard.
+            let hold = Hold::new(&self.world, name, light.outlives_drop);
             if light.reach == Reach::Offline {
                 return Err(DeviceError::Unavailable("the light is not there".into()));
             }
@@ -236,6 +312,7 @@ impl DeviceDriver for MemoryDriver {
             match light.reach {
                 Reach::Refusing => return Err(DeviceError::Connect("connection refused".into())),
                 Reach::Incompatible => return Err(DeviceError::Permanent("incompatible light".into())),
+                Reach::Lacking => return Err(DeviceError::Unsupported("no color control".into())),
                 Reach::Online | Reach::Offline => {}
             }
             let (signal, health) = ConnectionHealth::channel();
@@ -257,8 +334,17 @@ impl DeviceDriver for MemoryDriver {
         })
     }
 
-    fn abandon<'a>(&'a self, device: &'a DeviceId) -> BoxFuture<'a, ()> {
-        Box::pin(async move { self.world.record(&device.value, |history| history.abandoned += 1) })
+    fn release<'a>(&'a self, device: &'a DeviceId) -> BoxFuture<'a, Result<(), DeviceError>> {
+        Box::pin(async move {
+            let name = self.light_name(device);
+            self.world.record(&name, |history| history.releases += 1);
+            let light = self.world.light(&name).unwrap_or_default();
+            light.release.run().await?;
+            self.world.record(&name, |history| {
+                history.holders -= std::mem::take(&mut history.left_behind);
+            });
+            Ok(())
+        })
     }
 
     fn discover(
@@ -276,7 +362,7 @@ impl DeviceDriver for MemoryDriver {
                 .map(|name| DeviceCandidate {
                     device: self.device(name),
                     name: name.clone(),
-                    points: self.world.light(name).map(|light| light.points),
+                    points: self.world.light(name).and_then(|light| light.points),
                     signal: None,
                 })
                 .collect())
@@ -328,6 +414,11 @@ struct MemoryConnection {
 }
 
 impl MemoryConnection {
+    /// The light as it is now, rather than when the connection was opened.
+    fn live(&self) -> Light {
+        self.hold.world.light(&self.hold.name).unwrap_or_default()
+    }
+
     async fn ask<T>(&self, request: impl FnOnce(oneshot::Sender<T>) -> Request) -> Result<T, DeviceError> {
         if !self.health.is_connected() {
             return Err(DeviceError::Lost);
@@ -342,9 +433,9 @@ impl MemoryConnection {
 }
 
 impl DeviceConnection for MemoryConnection {
-    fn capabilities(&self) -> DeviceCapabilities {
+    fn capabilities(&mut self) -> DeviceCapabilities {
         DeviceCapabilities {
-            points: Some(self.light.points),
+            points: self.live().points,
             power_control: self.light.power_control,
             max_rate: self.light.max_rate,
             refresh_interval: self.light.refresh_interval,
@@ -368,11 +459,20 @@ impl DeviceConnection for MemoryConnection {
 
     fn send_frame<'a>(&'a mut self, colors: &'a [Rgb8]) -> BoxFuture<'a, Result<FrameOutcome, DeviceError>> {
         Box::pin(async move {
-            if colors.len() != usize::from(self.light.points) {
-                return Ok(FrameOutcome::Rejected(format!(
-                    "this light has {} points",
-                    self.light.points
-                )));
+            self.hold
+                .world
+                .record(&self.hold.name, |history| history.offers += 1);
+            let light = self.live();
+            assert!(!light.panics, "simulated driver fault");
+            if light.busy {
+                return Ok(FrameOutcome::Deferred);
+            }
+            match light.points {
+                Some(points) if colors.len() == usize::from(points) => {}
+                Some(points) => {
+                    return Ok(FrameOutcome::Rejected(format!("this light has {points} points")));
+                }
+                None => return Ok(FrameOutcome::Rejected("point count unknown".into())),
             }
             let started = Instant::now();
             self.ask(|done| Request::Show(colors.to_vec(), done)).await?;
@@ -390,10 +490,11 @@ impl DeviceConnection for MemoryConnection {
         })
     }
 
-    fn close(self: Box<Self>) -> BoxFuture<'static, Result<(), DeviceError>> {
+    fn close(mut self: Box<Self>) -> BoxFuture<'static, Result<(), DeviceError>> {
         Box::pin(async move {
             sleep(self.light.close_delay).await;
-            drop(self);
+            self.live().close.run().await?;
+            self.hold.outlives_drop = false;
             Ok(())
         })
     }

@@ -240,8 +240,8 @@ pub struct LinkStatus {
     pub write_ms: f64,
     /// Power state reported by the device; `None` when unknown or not reportable.
     pub power: Option<bool>,
-    /// Native point count reported by the device (1 until known).
-    pub zones: u16,
+    /// Native point count confirmed by the device; `None` until it is known.
+    pub zones: Option<u16>,
     /// Time the last sent frame waited in the mailbox, in milliseconds.
     pub wait_ms: f64,
     /// Frames replaced before they were sent.
@@ -255,7 +255,6 @@ impl LinkStatus {
     pub fn new(state: LinkState) -> Self {
         Self {
             state,
-            zones: 1,
             ..Self::default()
         }
     }
@@ -272,6 +271,10 @@ pub trait DeviceOutput: Send {
     fn publish(&self, frames: HashMap<DeviceId, OutputFrame>);
 
     /// Requests a power state; the newest request replaces an unsent older one.
+    ///
+    /// The command is carried out soon or not at all: it is never repeated later because a
+    /// device came back or lighting started. What lasts is the wish: a device switched off
+    /// receives no frames until it is switched on.
     fn set_power(&self, device: &DeviceId, on: bool);
 
     /// Restores a power state remembered from an earlier session without sending a command.

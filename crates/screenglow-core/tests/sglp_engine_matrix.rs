@@ -38,7 +38,7 @@ impl DeviceOutput for Receivers {
                 (
                     device.clone(),
                     LinkStatus {
-                        zones: 18,
+                        zones: Some(18),
                         ..LinkStatus::new(LinkState::Connected)
                     },
                 )

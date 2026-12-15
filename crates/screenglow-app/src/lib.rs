@@ -6,6 +6,7 @@
 //! console window opens) and `screenglow-cli` (a console application for `--headless`,
 //! diagnostics, exit codes and Ctrl+C). Both accept the same options.
 
+mod add_light;
 mod alignment;
 mod app;
 mod autostart;
@@ -680,7 +681,9 @@ fn run_headless(startup: Startup, options: &Options, close_requested: &AtomicBoo
     }
     handle.shutdown();
     game_server.shutdown();
-    scheduler.close();
+    if let Err(error) = scheduler.close() {
+        tracing::error!(%error, "stopping the device scheduler");
+    }
     if options.save {
         config::save(&settings, &paths.config).context("saving the configuration")?;
     }

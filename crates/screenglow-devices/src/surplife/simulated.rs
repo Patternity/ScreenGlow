@@ -211,6 +211,12 @@ impl SimulatedGatt {
 
     pub(crate) async fn close(self) {
         pause(self.device.close_delay).await;
+        drop(self);
+    }
+}
+
+impl Drop for SimulatedGatt {
+    fn drop(&mut self) {
         let _changed = self.connected_tx.send(false);
         let mut registry = self.network.registry();
         if let Some(count) = registry.connections.get_mut(&self.address) {

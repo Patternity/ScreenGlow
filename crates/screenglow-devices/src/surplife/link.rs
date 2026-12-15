@@ -209,7 +209,7 @@ impl SurpLifeLink {
     }
 
     /// Applies notifications that arrived while no query was pending.
-    fn drain_notifications(&mut self) {
+    pub(crate) fn drain_notifications(&mut self) {
         let Some(channels) = self.channels.as_mut() else {
             return;
         };

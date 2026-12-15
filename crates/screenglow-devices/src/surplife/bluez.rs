@@ -8,7 +8,7 @@
 //! explicit search or for a configured device BlueZ does not know yet.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::StreamExt;
@@ -32,7 +32,9 @@ const DEVICE: &str = "org.bluez.Device1";
 const SERVICE: &str = "org.bluez.GattService1";
 const CHARACTERISTIC: &str = "org.bluez.GattCharacteristic1";
 const IN_PROGRESS: &str = "org.bluez.Error.InProgress";
+const NOT_CONNECTED: &str = "org.bluez.Error.NotConnected";
 const UNKNOWN_OBJECT: &str = "org.freedesktop.DBus.Error.UnknownObject";
+const SERVICE_UNKNOWN: &str = "org.freedesktop.DBus.Error.ServiceUnknown";
 
 /// Time allowed for the known-device lookup.
 const CACHE_LOOKUP: Duration = Duration::from_secs(2);
@@ -244,10 +246,20 @@ async fn with_discovery<T>(
     result.map(Some)
 }
 
+/// The devices this process asked BlueZ to connect and has not seen disconnected since.
+#[derive(Debug, Clone, Default)]
+struct Held(Arc<Mutex<HashMap<String, OwnedObjectPath>>>);
+
+impl Held {
+    fn table(&self) -> std::sync::MutexGuard<'_, HashMap<String, OwnedObjectPath>> {
+        self.0.lock().expect("BlueZ connection table lock poisoned")
+    }
+}
+
 /// BlueZ access shared by all links.
 #[derive(Debug, Default)]
 pub(crate) struct Bluez {
-    connecting: Mutex<HashMap<String, (Connection, OwnedObjectPath)>>,
+    held: Held,
 }
 
 impl Bluez {
@@ -273,22 +285,13 @@ impl Bluez {
         // A dedicated connection per link, as Bleak uses, so BlueZ does not restore the
         // notification subscriptions of a previous session on reconnect.
         let connection = system_bus().await.map_err(|error| transport(&error))?;
-        self.connecting_set(address, Some((connection.clone(), device.clone())));
-        let connected = timeout(CONNECT_TIMEOUT, connect(&connection, &device)).await;
-        let resolved = match connected {
-            Ok(Ok(())) => resolve(&connection, &device).await,
-            Ok(Err(error)) => Err(error),
-            Err(_) => Err(LinkError::Timeout("connect")),
-        };
-        let (write, notify, max_write) = match resolved {
-            Ok(resolved) => resolved,
-            Err(error) => {
-                if let Err(close) = call(&connection, &device, DEVICE, "Disconnect").await {
-                    tracing::debug!(%close, "cancelling a failed connection");
-                }
-                return Err(error);
-            }
-        };
+        // From here on BlueZ may hold a connection, whatever happens to this future. If this
+        // fails or is dropped, `release` ends the connection and confirms it.
+        self.held.table().insert(address.to_owned(), device.clone());
+        timeout(CONNECT_TIMEOUT, connect(&connection, &device))
+            .await
+            .map_err(|_| LinkError::Timeout("connect"))??;
+        let (write, notify, max_write) = resolve(&connection, &device).await?;
         let (connected_tx, connected_rx) = watch::channel(true);
         let monitor = tokio::spawn(monitor_connection(
             connection.clone(),
@@ -303,37 +306,44 @@ impl Bluez {
             max_write,
             connected: connected_rx,
             tasks: vec![monitor],
+            address: address.to_owned(),
+            held: self.held.clone(),
         })
     }
 
-    fn connecting_set(&self, address: &str, entry: Option<(Connection, OwnedObjectPath)>) {
-        let mut connecting = self
-            .connecting
-            .lock()
-            .expect("BlueZ connection table lock poisoned");
-        match entry {
-            Some(entry) => connecting.insert(address.to_owned(), entry),
-            None => connecting.remove(address),
+    /// Ends a connection or connection attempt this process may have left behind, and returns
+    /// only once BlueZ reports the device disconnected.
+    pub(crate) async fn release(&self, address: &str) -> Result<(), LinkError> {
+        let Some(device) = self.held.table().get(address).cloned() else {
+            return Ok(());
         };
-    }
-
-    /// Clears the attempt after the scheduler has received its outcome.
-    pub(crate) fn complete(&self, address: &str) {
-        self.connecting_set(address, None);
-    }
-
-    /// Cancels a pending connection or GATT initialization for an abandoned attempt.
-    pub(crate) async fn abort(&self, address: &str) {
-        let pending = self
-            .connecting
-            .lock()
-            .expect("BlueZ connection table lock poisoned")
-            .remove(address);
-        if let Some((connection, device)) = pending
-            && let Err(error) = call(&connection, &device, DEVICE, "Disconnect").await
-        {
-            tracing::debug!(%error, "cancelling a pending connection");
-        }
+        // The connection of the failed link may itself be the problem, so use a new one.
+        let bus = system_bus().await.map_err(|error| transport(&error))?;
+        // Without the object, or without BlueZ, there is no connection either.
+        let gone =
+            |error: &zbus::Error| matches!(method_error_name(error), Some(UNKNOWN_OBJECT | SERVICE_UNKNOWN));
+        let confirmed = timeout(DISCONNECT_TIMEOUT, async {
+            // Also cancels an attempt that BlueZ has not finished yet.
+            match call(&bus, &device, DEVICE, "Disconnect").await {
+                Err(error) if gone(&error) => return Ok(()),
+                Err(error) if method_error_name(&error) != Some(NOT_CONNECTED) => return Err(error),
+                _ => {}
+            }
+            loop {
+                match properties(&bus, &device, DEVICE).await {
+                    Ok(current) if flag(&current, "Connected") != Some(true) => return Ok(()),
+                    Err(error) if gone(&error) => return Ok(()),
+                    Err(error) => return Err(error),
+                    Ok(_) => sleep(SCAN_POLL).await,
+                }
+            }
+        });
+        confirmed
+            .await
+            .map_err(|_| LinkError::Timeout("disconnect"))?
+            .map_err(|error| transport(&error))?;
+        self.held.table().remove(address);
+        Ok(())
     }
 
     /// Scans for compatible devices.
@@ -539,6 +549,8 @@ pub(crate) struct BluezGatt {
     max_write: usize,
     connected: watch::Receiver<bool>,
     tasks: Vec<JoinHandle<()>>,
+    address: String,
+    held: Held,
 }
 
 impl BluezGatt {
@@ -607,6 +619,14 @@ impl BluezGatt {
 
     /// Disconnects and waits for BlueZ to confirm it.
     pub(crate) async fn close(mut self) -> Result<(), LinkError> {
+        let closed = self.disconnect().await;
+        if closed.is_ok() {
+            self.held.table().remove(&self.address);
+        }
+        closed
+    }
+
+    async fn disconnect(&mut self) -> Result<(), LinkError> {
         match call(&self.connection, &self.device, DEVICE, "Disconnect").await {
             Ok(()) => {
                 let confirmed = timeout(
@@ -620,7 +640,7 @@ impl BluezGatt {
                     Ok(())
                 }
             }
-            Err(error) if method_error_name(&error) == Some(UNKNOWN_OBJECT) => Ok(()),
+            Err(error) if matches!(method_error_name(&error), Some(UNKNOWN_OBJECT | NOT_CONNECTED)) => Ok(()),
             Err(error) => Err(transport(&error)),
         }
     }

@@ -10,7 +10,7 @@ use screenglow_core::model::{
 use screenglow_core::projection::SPHERE_WIDTHS;
 
 use crate::app::ScreenGlowApp;
-use crate::names::{light_title, output_name_title, shorten};
+use crate::names::{light_title, output_name_title, point_count, shorten};
 use crate::theme;
 use crate::widgets;
 
@@ -779,7 +779,7 @@ impl ScreenGlowApp {
                         "{} [{device}] {} · {} points · {:.0} Hz · write {:.2} ms · wait {:.2} ms · replaced {} · pending {}",
                         shorten(&light_title(light), 24),
                         status.state,
-                        status.zones,
+                        point_count(status.zones),
                         status.hz,
                         status.write_ms,
                         status.wait_ms,

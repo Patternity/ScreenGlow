@@ -6,12 +6,12 @@ use screenglow_core::engine::Command;
 use screenglow_core::engine::backend::{LinkState, LinkStatus};
 use screenglow_core::geometry::device_zones;
 use screenglow_core::model::{
-    DisplayMode, EmitterSource, Light, LightId, Screen, Shape, VerticalFit, ZoneAxis,
+    DisplayMode, EmitterSource, Light, LightId, MAX_LIGHT_POINTS, Screen, Shape, VerticalFit, ZoneAxis,
 };
 
 use crate::alignment;
 use crate::app::{Dialog, ScreenGlowApp};
-use crate::names::{self, display_title, light_kind, light_title, shorten};
+use crate::names::{self, display_title, light_kind, light_title, point_count, shorten};
 use crate::room::Selection;
 use crate::theme;
 use crate::widgets;
@@ -768,8 +768,9 @@ impl ScreenGlowApp {
                             let limit = if edited.is_physical() {
                                 edited.zone_count.max(u32::from(capacity.unwrap_or(1)))
                             } else {
-                                256
-                            };
+                                u32::MAX
+                            }
+                            .min(u32::from(MAX_LIGHT_POINTS));
                             ui.label("Layout points");
                             ui.add(egui::DragValue::new(&mut edited.zone_count).range(1..=limit));
                             ui.end_row();
@@ -820,7 +821,10 @@ impl ScreenGlowApp {
                             ui,
                             &format!(
                                 "{} native points · {:.0} Hz · write {:.1} ms · {} replaced frames",
-                                status.zones, status.hz, status.write_ms, status.coalesced
+                                point_count(status.zones),
+                                status.hz,
+                                status.write_ms,
+                                status.coalesced
                             ),
                         );
                     }

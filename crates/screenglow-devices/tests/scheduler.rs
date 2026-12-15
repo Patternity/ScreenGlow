@@ -103,7 +103,7 @@ fn test_slow_device_coalesces_frames_and_does_not_block_others() {
     );
     assert_eq!(network.connections("slow"), 1, "the slow link is still closing");
     wait(|| network.connections("slow") == 0, "the slow link to close");
-    driver.close();
+    driver.close().expect("everything released");
 }
 
 #[test]
@@ -130,7 +130,7 @@ fn eighteen_point_picture_is_one_87_byte_write() {
             .replace(' ', "")
     );
     assert_eq!(picture[1], 2, "sequence numbers advance per write");
-    driver.close();
+    driver.close().expect("everything released");
 }
 
 #[test]
@@ -167,7 +167,7 @@ fn rate_cap_coalesces_a_faster_producer_and_skips_identical_payloads() {
         color_writes(&network, "lamp").len() <= before + 1,
         "identical frames are not resent"
     );
-    driver.close();
+    driver.close().expect("everything released");
 }
 
 #[test]
@@ -198,7 +198,7 @@ fn power_requests_are_confirmed_and_gate_frames() {
         || color_writes(&network, "lamp").last() == Some(&newest),
         "the latest frame after power on",
     );
-    driver.close();
+    driver.close().expect("everything released");
 }
 
 #[test]
@@ -222,7 +222,7 @@ fn picture_wakes_a_confirmed_off_lamp() {
         Some(true),
         "a multi-point picture powers the lamp on first"
     );
-    driver.close();
+    driver.close().expect("everything released");
 }
 
 #[test]
@@ -271,7 +271,7 @@ fn a_restored_power_off_latch_keeps_the_lamp_off_until_an_explicit_request() {
         || !color_writes(&network, "lamp").is_empty(),
         "frames after power on",
     );
-    driver.close();
+    driver.close().expect("everything released");
 }
 
 #[test]
@@ -308,7 +308,7 @@ fn reconnects_with_a_fresh_session_and_the_latest_frame() {
         color_payload([77.0, 0.0, 0.0]),
         "only the latest frame is sent"
     );
-    driver.close();
+    driver.close().expect("everything released");
 }
 
 #[test]
@@ -343,7 +343,7 @@ fn unaddressable_device_rejects_multi_point_frames() {
     );
     assert_eq!(handle.statuses()[&device("away")].state, LinkState::Waiting);
     assert!(color_writes(&network, "single").is_empty());
-    driver.close();
+    driver.close().expect("everything released");
 }
 
 #[test]
@@ -372,7 +372,7 @@ fn removing_every_frame_releases_links() {
         },
         "disconnected statuses",
     );
-    driver.close();
+    driver.close().expect("everything released");
 }
 
 #[test]
@@ -429,5 +429,5 @@ fn explicit_power_without_lighting_frames_is_independent_and_releases_links() {
         color_writes(&network, "fast").is_empty(),
         "a power request does not need frames"
     );
-    driver.close();
+    driver.close().expect("everything released");
 }

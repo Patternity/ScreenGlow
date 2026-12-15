@@ -721,6 +721,13 @@ struct Counters {
     compose_ms: f64,
 }
 
+/// A device's point count and whether the hardware itself reported it.
+#[derive(Debug, Clone, Copy)]
+struct Capacity {
+    points: u16,
+    confirmed: bool,
+}
+
 /// The portable lighting engine.
 pub struct Engine {
     settings: Arc<Settings>,
@@ -765,7 +772,7 @@ pub struct Engine {
     published: Option<HashMap<DeviceId, OutputFrame>>,
     scratch: Vec<Rgb8>,
     physical_power: HashMap<DeviceId, bool>,
-    capacities: HashMap<DeviceId, u16>,
+    capacities: HashMap<DeviceId, Capacity>,
     emitter_pulses_active: bool,
     last_dynamic: bool,
     last_baked_at: f64,
@@ -1192,14 +1199,30 @@ impl Engine {
                     self.set_device_power(&device, on);
                 }
             }
-            Command::ProvisionalCapacity(device, zones) => {
-                self.capacities.insert(device, zones);
-                self.view.capacities = Arc::new(self.capacities.clone());
-                self.dirty.layout = true;
-                self.dirty.compose = true;
-                self.dirty.view = true;
+            Command::ProvisionalCapacity(device, points) => {
+                if self.capacities.get(&device).is_none_or(|known| !known.confirmed) {
+                    let capacity = Capacity {
+                        points,
+                        confirmed: false,
+                    };
+                    self.capacities.insert(device, capacity);
+                    self.capacities_changed();
+                }
             }
         }
+    }
+
+    /// Publishes the point counts and lays the affected lights out again. The stored layouts
+    /// are never changed: they describe the room, and the same hardware may come back.
+    fn capacities_changed(&mut self) {
+        let points = self
+            .capacities
+            .iter()
+            .map(|(device, capacity)| (device.clone(), capacity.points));
+        self.view.capacities = Arc::new(points.collect());
+        self.dirty.layout = true;
+        self.dirty.compose = true;
+        self.dirty.view = true;
     }
 
     /// Restores devices the user switched off in an earlier session: they stay dark and
@@ -1600,16 +1623,19 @@ impl Engine {
             if self.running && status.is_connected() {
                 connected.insert(device.clone());
             }
-            if status.zones > self.capacities.get(device).copied().unwrap_or(1) {
-                self.capacities.insert(device.clone(), status.zones);
-                capacity_changed = true;
+            // What the hardware reports replaces any guess and any earlier report, up or down.
+            // An unknown count changes nothing.
+            if let Some(points) = status.zones {
+                let reported = Capacity {
+                    points,
+                    confirmed: true,
+                };
+                let known = self.capacities.insert(device.clone(), reported);
+                capacity_changed |= known.map(|known| known.points) != Some(points);
             }
         }
         if capacity_changed {
-            self.dirty.layout = true;
-            self.dirty.compose = true;
-            self.view.capacities = Arc::new(self.capacities.clone());
-            self.dirty.view = true;
+            self.capacities_changed();
         }
         if *self.view.statuses != statuses {
             self.view.statuses = Arc::new(statuses);
@@ -1751,7 +1777,7 @@ impl Engine {
                     emission.disconnected += 1;
                     continue;
                 }
-                if event.mask != "All" && status.zones < 2 {
+                if event.mask != "All" && status.zones.is_none_or(|points| points < 2) {
                     emission.pointless += 1;
                     continue;
                 }
@@ -1760,7 +1786,7 @@ impl Engine {
                     Some(baked) => pixel_indices(Some(&baked.masks), &mask, baked.zones.len())
                         .to_vec()
                         .len(),
-                    None => pixel_indices(None, &mask, usize::from(status.zones))
+                    None => pixel_indices(None, &mask, usize::from(status.zones.unwrap_or(1)))
                         .to_vec()
                         .len(),
                 };
@@ -2206,7 +2232,7 @@ impl Engine {
                 let device = light.device.as_ref()?;
                 let count = self.capacities.get(device).map_or_else(
                     || usize::try_from(light.zone_count).unwrap_or(0),
-                    |zones| usize::from(*zones),
+                    |capacity| usize::from(capacity.points),
                 );
                 Some((light.id.clone(), count))
             })

@@ -138,7 +138,7 @@ impl DeviceOutput for FakeDevices {
 impl FakeDevices {
     fn connect(&self, device: &DeviceId, zones: u16) {
         let status = LinkStatus {
-            zones,
+            zones: Some(zones),
             ..LinkStatus::new(LinkState::Connected)
         };
         self.0

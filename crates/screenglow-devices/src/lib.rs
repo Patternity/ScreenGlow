@@ -17,10 +17,12 @@ pub mod surplife;
 
 pub use api::{
     BoxFuture, ConnectionHealth, DeviceCandidate, DeviceCapabilities, DeviceConnection, DeviceDriver,
-    DeviceError, DriverInfo, FrameOutcome, HealthSignal,
+    DeviceError, DriverInfo, Endpoint, FrameOutcome, HealthSignal,
 };
 pub use registry::{DriverOptions, DriverRegistry, RegisterError, builtin_drivers};
-pub use scheduler::{PowerProgress, ScanResults, Scheduler, SchedulerHandle};
+pub use scheduler::{
+    IncompleteShutdown, PowerProgress, ScanResults, Scheduler, SchedulerHandle, SchedulerLimits,
+};
 
 // Compiles and runs the examples of the driver guide with the documentation tests.
 #[cfg(doctest)]

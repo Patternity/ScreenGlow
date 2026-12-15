@@ -92,7 +92,7 @@ fn run(devices: usize, producer_fps: u32, seconds: f64, write_delay: Duration) {
         (writes_after - writes_before) as f64 / devices as f64 / elapsed,
         cpu * 100.0 / elapsed,
     );
-    driver.close();
+    driver.close().expect("everything released");
 }
 
 fn main() {

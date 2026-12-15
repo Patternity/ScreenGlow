@@ -18,7 +18,7 @@ use screenglow_core::state::AppState;
 use screenglow_devices::surplife::{EMULATED_POINTS, emulated_light};
 use screenglow_devices::{Scheduler, SchedulerHandle};
 
-use crate::alignment;
+use crate::add_light::{self, AddError};
 use crate::bootstrap::{default_screen, new_id};
 use crate::calibration_ui::CalibrationPanel;
 use crate::events_ui::{EditorContext, EventEditor};
@@ -389,7 +389,9 @@ impl ScreenGlowApp {
                 engine.shutdown();
                 game_server.shutdown();
                 // Lamps are released before the updater can start the next version.
-                scheduler.close();
+                if let Err(error) = scheduler.close() {
+                    tracing::error!(%error, "stopping the device scheduler");
+                }
                 if let Some(pending) = pending {
                     pending.launch();
                 }
@@ -790,25 +792,16 @@ impl ScreenGlowApp {
 
     // ----- room editing ---------------------------------------------------------------
 
-    fn add_light(&mut self, name: String, device: Option<DeviceId>, zone_count: u32) {
-        let screen = self.active_screen().cloned();
-        let mut light = Light::new(
-            new_id(),
-            name,
-            self.settings.room.width / 2.0,
-            self.settings.room.height / 2.0,
-        );
-        let physical = device.is_some();
-        light.device = device;
-        if physical {
-            alignment::place_new_fixture(&mut light, zone_count, screen.as_ref(), &self.settings.room);
-        } else {
-            alignment::place_new_virtual(&mut light, screen.as_ref(), &self.settings.room);
+    /// Selects a light that was just added, or tells the user why it was not.
+    fn added(&mut self, result: Result<LightId, AddError>) {
+        match result {
+            Ok(id) => {
+                self.selection = Some(Selection::Light(id));
+                self.tab = Tab::Room;
+                self.changed();
+            }
+            Err(error) => self.notify(error.to_string()),
         }
-        self.selection = Some(Selection::Light(light.id.clone()));
-        self.tab = Tab::Room;
-        self.settings.room.lights.push(light);
-        self.changed();
     }
 
     pub(crate) fn add_virtual(&mut self) {
@@ -822,7 +815,10 @@ impl ScreenGlowApp {
         {
             number += 1;
         }
-        self.add_light(format!("Virtual {number}"), None, 1);
+        let screen = self.active_screen().cloned();
+        let name = format!("Virtual {number}");
+        let result = add_light::add_virtual(&mut self.settings, name, screen.as_ref());
+        self.added(result);
     }
 
     pub(crate) fn add_emulated(&mut self) {
@@ -834,26 +830,30 @@ impl ScreenGlowApp {
             number += 1;
             device = emulated_light(number);
         }
-        self.send(Command::ProvisionalCapacity(device.clone(), EMULATED_POINTS));
-        self.add_light(
-            format!("Emulated {number}"),
-            Some(device),
-            u32::from(EMULATED_POINTS),
-        );
+        self.add_device(format!("Emulated {number}"), device, Some(EMULATED_POINTS));
+    }
+
+    fn add_device(&mut self, name: String, device: DeviceId, points: Option<u16>) {
+        let screen = self.active_screen().cloned();
+        let result = add_light::add_device(&mut self.settings, name, device.clone(), points, screen.as_ref());
+        if let (Ok(_), Some(points)) = (&result, points) {
+            self.send(Command::ProvisionalCapacity(device, points));
+        }
+        self.added(result);
     }
 
     pub(crate) fn add_scanned(&mut self) {
         let Some(device) = self.scan_choice.clone() else {
             return;
         };
-        if let Some(existing) = self
-            .settings
-            .room
-            .lights
-            .iter()
-            .find(|light| light.device.as_ref() == Some(&device))
-        {
+        if let Some(existing) = self.settings.room.lights.iter().find(|light| {
+            light
+                .device
+                .as_ref()
+                .is_some_and(|known| self.devices.same_hardware(known, &device))
+        }) {
             self.selection = Some(Selection::Light(existing.id.clone()));
+            self.notify("This light is already in the room");
             return;
         }
         let results = self.devices.scan_results();
@@ -862,9 +862,7 @@ impl ScreenGlowApp {
             .iter()
             .find(|candidate| candidate.device == device)
         {
-            let points = found.points.unwrap_or(1);
-            self.send(Command::ProvisionalCapacity(device.clone(), points));
-            self.add_light(found.name.clone(), Some(device), u32::from(points));
+            self.add_device(found.name.clone(), device, found.points);
         }
     }
 
@@ -1691,7 +1689,9 @@ impl ScreenGlowApp {
                     ui.radio_value(
                         &mut self.scan_choice,
                         Some(found.device.clone()),
-                        names::candidate_label(found, &results.devices),
+                        names::candidate_label(found, &results.devices, |a, b| {
+                            self.devices.same_hardware(a, b)
+                        }),
                     )
                     .on_hover_text(&found.device.value);
                 }

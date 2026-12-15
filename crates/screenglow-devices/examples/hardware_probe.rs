@@ -112,7 +112,9 @@ fn main() -> io::Result<()> {
         }
     }
     let started = Instant::now();
-    driver.close();
+    if let Err(error) = driver.close() {
+        eprintln!("{error}");
+    }
     println!("release_ms={:.1}", started.elapsed().as_secs_f64() * 1000.0);
     Ok(())
 }

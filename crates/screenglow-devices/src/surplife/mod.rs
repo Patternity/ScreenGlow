@@ -24,7 +24,7 @@ use self::link::{Gatt, LinkError, SurpLifeLink};
 pub use self::simulated::{SimulatedDevice, SimulatedNetwork, state_notification};
 use crate::api::{
     BoxFuture, ConnectionHealth, DeviceCandidate, DeviceCapabilities, DeviceConnection, DeviceDriver,
-    DeviceError, DriverInfo, FrameOutcome,
+    DeviceError, DriverInfo, Endpoint, FrameOutcome,
 };
 
 /// The driver's stable identifier.
@@ -134,7 +134,8 @@ fn unsupported_transport(transport: &Transport) -> String {
 fn candidate(advertisement: Advertisement) -> DeviceCandidate {
     DeviceCandidate {
         name: room_name(&advertisement.name),
-        points: Some(advertisement.zones),
+        // A count of one only means that the advertisement did not reveal it.
+        points: (advertisement.zones > 1).then_some(advertisement.zones),
         signal: Some(advertisement.rssi),
         device: DeviceId::for_driver(DriverId::new(DRIVER_ID), Transport::Ble, advertisement.address),
     }
@@ -149,16 +150,13 @@ impl DeviceDriver for SurpLifeDriver {
         }
     }
 
-    fn validate(&self, device: &DeviceId) -> Result<(), DeviceError> {
+    fn endpoint(&self, device: &DeviceId) -> Result<Endpoint, DeviceError> {
         match &device.transport {
-            Transport::Simulated => Ok(()),
+            Transport::Simulated => Ok(Endpoint::private(&device.driver, &device.value)),
             #[cfg(any(target_os = "linux", windows))]
             Transport::Ble if !self.bluetooth => Err(bluetooth_disabled()),
-            #[cfg(target_os = "linux")]
-            Transport::Ble => Ok(()),
-            #[cfg(windows)]
-            Transport::Ble => winrt::parse_address(&device.value)
-                .map(|_| ())
+            #[cfg(any(target_os = "linux", windows))]
+            Transport::Ble => Endpoint::bluetooth(&device.value)
                 .ok_or_else(|| DeviceError::Configuration("Invalid BLE address".to_owned())),
             other => Err(DeviceError::Configuration(unsupported_transport(other))),
         }
@@ -170,12 +168,7 @@ impl DeviceDriver for SurpLifeDriver {
         found: &'a (dyn Fn() + Send + Sync),
     ) -> BoxFuture<'a, Result<Box<dyn DeviceConnection>, DeviceError>> {
         Box::pin(async move {
-            let opened = self.open(device, found).await;
-            // From here on the result owns the connection, so `abandon` must not touch it. There
-            // is no await in between: the scheduler receives the result or drops it before this.
-            #[cfg(target_os = "linux")]
-            self.bluez.complete(&device.value);
-            let link = opened.map_err(|error| match error {
+            let link = self.open(device, found).await.map_err(|error| match error {
                 LinkError::NotAdvertising | LinkError::Lost => DeviceError::from(error),
                 other => DeviceError::Connect(other.to_string()),
             })?;
@@ -183,12 +176,16 @@ impl DeviceDriver for SurpLifeDriver {
         })
     }
 
-    #[cfg(target_os = "linux")]
-    fn abandon<'a>(&'a self, device: &'a DeviceId) -> BoxFuture<'a, ()> {
+    fn release<'a>(&'a self, device: &'a DeviceId) -> BoxFuture<'a, Result<(), DeviceError>> {
         Box::pin(async move {
+            // BlueZ is a separate service that keeps a connection after we forget it. WinRT
+            // objects and emulated links are closed when they are dropped, which has happened.
+            #[cfg(target_os = "linux")]
             if device.transport == Transport::Ble {
-                self.bluez.abort(&device.value).await;
+                self.bluez.release(&device.value).await?;
             }
+            let _ = device;
+            Ok(())
         })
     }
 
@@ -287,7 +284,9 @@ impl SurpLifeConnection {
 }
 
 impl DeviceConnection for SurpLifeConnection {
-    fn capabilities(&self) -> DeviceCapabilities {
+    fn capabilities(&mut self) -> DeviceCapabilities {
+        // A state report can arrive after the query that asked for it gave up.
+        self.link.drain_notifications();
         DeviceCapabilities {
             points: self.link.points(),
             power_control: true,

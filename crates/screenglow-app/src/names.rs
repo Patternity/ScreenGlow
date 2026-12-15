@@ -1,7 +1,7 @@
 //! Friendly names for displays and devices; system identifiers stay in the configuration.
 
 use screenglow_core::engine::backend::Output;
-use screenglow_core::model::{Light, Screen, Transport};
+use screenglow_core::model::{DeviceId, Light, Screen, Transport};
 use screenglow_devices::DeviceCandidate;
 
 /// Longest label drawn on the room plan before it is shortened with an ellipsis.
@@ -103,13 +103,15 @@ pub(crate) fn light_kind(light: &Light) -> &'static str {
 
 /// A discovered device for the list of nearby lights. Lights that several drivers claim also
 /// name the driver, so the user chooses between them.
-pub(crate) fn candidate_label(found: &DeviceCandidate, all: &[DeviceCandidate]) -> String {
+pub(crate) fn candidate_label(
+    found: &DeviceCandidate,
+    all: &[DeviceCandidate],
+    same_hardware: impl Fn(&DeviceId, &DeviceId) -> bool,
+) -> String {
     let points = found.points.map(|points| format!("{points} points"));
     let signal = found.signal.map(|signal| format!("{signal} dBm"));
     let claimed_twice = all.iter().any(|other| {
-        other.device.driver != found.device.driver
-            && other.device.transport == found.device.transport
-            && other.device.value == found.device.value
+        other.device.driver != found.device.driver && same_hardware(&other.device, &found.device)
     });
     let driver = claimed_twice.then(|| found.device.driver.to_string());
     [Some(shorten(&found.name, 24)), points, signal, driver]
@@ -117,6 +119,11 @@ pub(crate) fn candidate_label(found: &DeviceCandidate, all: &[DeviceCandidate]) 
         .flatten()
         .collect::<Vec<_>>()
         .join(" · ")
+}
+
+/// A hardware point count, which is unknown until the device reports it.
+pub(crate) fn point_count(points: Option<u16>) -> String {
+    points.map_or_else(|| "unknown".to_owned(), |points| points.to_string())
 }
 
 /// The light's name, or its kind when the name is blank.
@@ -145,7 +152,8 @@ mod tests {
 
     #[test]
     fn candidates_show_what_is_known_and_name_the_driver_only_when_ambiguous() {
-        use screenglow_core::model::{DeviceId, DriverId};
+        use screenglow_core::model::DriverId;
+        let same = |a: &DeviceId, b: &DeviceId| a.value == b.value;
         let candidate = |driver: &str, address: &str, points, signal| DeviceCandidate {
             device: DeviceId::for_driver(DriverId::new(driver), Transport::Ble, address),
             name: "Desk lamp".into(),
@@ -154,16 +162,16 @@ mod tests {
         };
         let first = candidate("surplife", "a", Some(18), Some(-60));
         assert_eq!(
-            candidate_label(&first, std::slice::from_ref(&first)),
+            candidate_label(&first, std::slice::from_ref(&first), same),
             "Desk lamp · 18 points · -60 dBm"
         );
         let second = candidate("other", "a", None, None);
         let all = [first, second];
         assert_eq!(
-            candidate_label(&all[0], &all),
+            candidate_label(&all[0], &all, same),
             "Desk lamp · 18 points · -60 dBm · surplife"
         );
-        assert_eq!(candidate_label(&all[1], &all), "Desk lamp · other");
+        assert_eq!(candidate_label(&all[1], &all, same), "Desk lamp · other");
     }
 
     fn output(name: &str, label: Option<&str>) -> Output {

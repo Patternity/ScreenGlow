@@ -118,8 +118,8 @@ fn main() -> std::process::ExitCode {
         }
     }
     handle.publish(HashMap::new());
-    driver.close();
-    println!("connections released");
+    let released = driver.close().map(|()| "connections released".to_owned());
+    println!("{}", released.unwrap_or_else(|error| error.to_string()));
     if confirmed.values().all(|done| *done) {
         std::process::ExitCode::SUCCESS
     } else {

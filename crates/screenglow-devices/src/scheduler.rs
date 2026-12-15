@@ -5,44 +5,81 @@
 //! never accumulates a backlog and never blocks another one. Power requests travel in a
 //! separate revisioned slot. All device tasks share one Tokio runtime on one worker thread.
 //!
+//! A device task owns its [`Endpoint`] for its whole life, and the task only ends once the
+//! driver confirmed that the hardware is free. Nothing else may connect to that endpoint until
+//! then, however the connection ended. Ownership therefore needs no separate bookkeeping.
+//!
 //! The scheduler works only through the driver contract. Hardware protocols, transports and
 //! their quirks belong to drivers; nothing here may depend on a particular one.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::convert::Infallible;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use screenglow_core::color::Rgb8;
 use screenglow_core::engine::backend::{DeviceOutput, LinkState, LinkStatus, OutputFrame};
-use screenglow_core::model::DeviceId;
+use screenglow_core::model::{DeviceId, MAX_LIGHT_POINTS};
+use thiserror::Error;
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle as TaskHandle;
-use tokio::time::{Instant, sleep, sleep_until, timeout};
+use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 
-use crate::api::{DeviceCandidate, DeviceConnection, DeviceDriver, DeviceError, FrameOutcome};
+use crate::api::{
+    ConnectionHealth, DeviceCandidate, DeviceCapabilities, DeviceConnection, DeviceDriver, DeviceError,
+    Endpoint, FrameOutcome,
+};
 use crate::registry::DriverRegistry;
 
 /// First retry delay after a failed connection.
 const RETRY_INITIAL: Duration = Duration::from_millis(600);
 /// Longest retry delay.
 const RETRY_MAX: Duration = Duration::from_secs(5);
-/// Maximum time a power request may hold a connection without any lighting frames.
-const POWER_REQUEST_WINDOW: Duration = Duration::from_secs(8);
+/// First pause before asking a driver again whether it released a device.
+const RECOVERY_INITIAL: Duration = Duration::from_secs(1);
+/// Longest such pause; the questions never stop while the device is not confirmed free.
+const RECOVERY_MAX: Duration = Duration::from_mins(1);
 /// Default update rate when a frame carries none.
 const DEFAULT_RATE: u32 = 20;
 /// How often an idle link refreshes its status (the writes-per-second counter decays).
 const IDLE_REFRESH: Duration = Duration::from_millis(250);
 /// Shortest pause between scheduler passes while work is pending.
 const MIN_PAUSE: Duration = Duration::from_millis(2);
-/// Pause after a frame the device cannot show.
-const REJECT_PAUSE: Duration = Duration::from_millis(200);
+/// Longest pause before a deferred frame is offered again.
+const DEFER_MAX: Duration = Duration::from_millis(250);
 /// Length of an explicit discovery scan.
 const SCAN_DURATION: Duration = Duration::from_secs(6);
-/// Longest wait for a driver to release a connection. Drivers bound their own I/O; this only
-/// keeps a faulty one from blocking shutdown.
-const RELEASE_LIMIT: Duration = Duration::from_secs(30);
+/// Time limits of a [`Scheduler`]. The defaults suit real hardware.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SchedulerLimits {
+    /// Waiting for one release step: closing a connection, or confirming that it is gone.
+    pub release: Duration,
+    /// Waiting for all devices together when the scheduler stops.
+    pub shutdown: Duration,
+    /// Waiting for blocking calls of drivers after that, and then for the thread itself.
+    pub blocking: Duration,
+    /// How long a power request may wait for its device before it is dropped.
+    pub power_request: Duration,
+}
+
+impl Default for SchedulerLimits {
+    fn default() -> Self {
+        Self {
+            release: Duration::from_secs(30),
+            shutdown: Duration::from_secs(30),
+            blocking: Duration::from_secs(5),
+            power_request: Duration::from_secs(8),
+        }
+    }
+}
+
+/// What was still in use when the scheduler had to stop. The operating system reclaims
+/// threads and handles when the process exits.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("not released: {}", .0.join("; "))]
+pub struct IncompleteShutdown(pub Vec<String>);
 
 /// Discovery state shown by the editor.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,12 +97,32 @@ struct Target {
     coalesced: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-struct PowerRequest {
-    revision: u64,
+/// The power wish of one device and the command that carries it out.
+///
+/// The wish lasts: a device the user switched off gets no frames until it is switched on. The
+/// command does not: it is sent within [`SchedulerLimits::power_request`] or never, and it is
+/// not repeated on a later connection. The one exception keeps the wish true: a device that had
+/// confirmed "off" and reports "on" after reconnecting is switched off again.
+#[derive(Debug, Clone, Copy)]
+struct Power {
     on: bool,
+    revision: u64,
+    requested: Instant,
+    /// `None` for a wish restored from an earlier session, which has no command.
     deadline: Option<Instant>,
     progress: PowerProgress,
+}
+
+impl Power {
+    /// The command, if it is still to be carried out.
+    fn command(&self, now: Instant) -> Option<u64> {
+        (self.progress == PowerProgress::Pending && self.deadline.is_some_and(|deadline| now < deadline))
+            .then_some(self.revision)
+    }
+
+    fn confirmed_off(&self) -> bool {
+        !self.on && self.progress == PowerProgress::Confirmed
+    }
 }
 
 /// Outcome of an explicit power request, independent of the current link state.
@@ -86,7 +143,7 @@ pub enum PowerProgress {
 #[derive(Debug)]
 struct State {
     targets: HashMap<DeviceId, Target>,
-    power: HashMap<DeviceId, PowerRequest>,
+    power: HashMap<DeviceId, Power>,
     wakers: HashMap<DeviceId, Arc<Notify>>,
     statuses: HashMap<DeviceId, LinkStatus>,
     scan: ScanResults,
@@ -102,10 +159,7 @@ impl State {
             .chain(
                 self.power
                     .iter()
-                    .filter(|(_, request)| {
-                        request.progress == PowerProgress::Pending
-                            && request.deadline.is_some_and(|deadline| now < deadline)
-                    })
+                    .filter(|(_, power)| power.command(now).is_some())
                     .map(|(device, _)| device),
             )
             .cloned()
@@ -117,6 +171,8 @@ impl State {
 struct Shared {
     state: Mutex<State>,
     manager: Notify,
+    registry: DriverRegistry,
+    limits: SchedulerLimits,
 }
 
 impl Shared {
@@ -136,23 +192,15 @@ impl Shared {
         self.report(device, LinkStatus::new(state));
     }
 
-    /// Whether the device was given up, so its task no longer touches any hardware.
-    fn has_failed(&self, device: &DeviceId) -> bool {
-        self.state()
-            .statuses
-            .get(device)
-            .is_some_and(|status| matches!(status.state, LinkState::Failed(_)))
-    }
-
-    /// Records the outcome of the power request with this revision (of any pending request
+    /// Records the outcome of the power command with this revision (of any waiting command
     /// without one) and lets the manager release a connection opened only for it.
     fn finish_power(&self, device: &DeviceId, revision: Option<u64>, progress: PowerProgress) {
-        if let Some(request) = self.state().power.get_mut(device)
-            && revision.map_or(request.progress == PowerProgress::Pending, |revision| {
-                request.revision == revision
+        if let Some(power) = self.state().power.get_mut(device)
+            && revision.map_or(power.command(Instant::now()).is_some(), |revision| {
+                power.revision == revision
             })
         {
-            request.progress = progress;
+            power.progress = progress;
             self.manager.notify_one();
         }
     }
@@ -174,10 +222,7 @@ impl SchedulerHandle {
     ) -> Option<PowerProgress> {
         let state = self.shared.state();
         let request = state.power.get(device).filter(|request| {
-            request.on == on
-                && request
-                    .deadline
-                    .is_some_and(|deadline| (deadline - POWER_REQUEST_WINDOW).into_std() >= since)
+            request.on == on && request.deadline.is_some() && request.requested.into_std() >= since
         })?;
         let expired = request.deadline.is_none_or(|deadline| Instant::now() >= deadline);
         Some(if expired && request.progress == PowerProgress::Pending {
@@ -191,6 +236,12 @@ impl SchedulerHandle {
     pub fn search(&self) {
         self.shared.state().scan_requested = true;
         self.shared.manager.notify_one();
+    }
+
+    /// Whether two identities name the same hardware, whatever their spelling or driver.
+    pub fn same_hardware(&self, a: &DeviceId, b: &DeviceId) -> bool {
+        let endpoint = |device: &DeviceId| self.shared.registry.get(&device.driver)?.endpoint(device).ok();
+        a == b || endpoint(a).is_some_and(|known| endpoint(b) == Some(known))
     }
 
     /// The latest discovery results.
@@ -239,11 +290,16 @@ impl DeviceOutput for SchedulerHandle {
 
     fn set_power(&self, device: &DeviceId, on: bool) {
         let mut state = self.shared.state();
-        let request = state.power.entry(device.clone()).or_default();
-        request.revision += 1;
-        request.on = on;
-        request.deadline = Some(Instant::now() + POWER_REQUEST_WINDOW);
-        request.progress = PowerProgress::Pending;
+        let now = Instant::now();
+        let revision = state.power.get(device).map_or(0, |power| power.revision) + 1;
+        let power = Power {
+            on,
+            revision,
+            requested: now,
+            deadline: Some(now + self.shared.limits.power_request),
+            progress: PowerProgress::Pending,
+        };
+        state.power.insert(device.clone(), power);
         let waker = Arc::clone(state.wakers.entry(device.clone()).or_default());
         drop(state);
         waker.notify_one();
@@ -252,11 +308,11 @@ impl DeviceOutput for SchedulerHandle {
 
     fn latch_power(&self, device: &DeviceId, on: bool) {
         let mut state = self.shared.state();
-        // Revision 0 is what every link starts from, so the latch never sends a command; it
-        // only decides whether frames may be delivered.
-        state.power.entry(device.clone()).or_insert(PowerRequest {
-            revision: 0,
+        // Without a deadline there is no command; only frames are held back.
+        state.power.entry(device.clone()).or_insert(Power {
             on,
+            revision: 0,
+            requested: Instant::now(),
             deadline: None,
             progress: PowerProgress::default(),
         });
@@ -272,17 +328,22 @@ impl DeviceOutput for SchedulerHandle {
 
 /// The device scheduler: a worker thread hosting one task per device.
 ///
-/// Prefer [`Scheduler::close`]. Dropping the scheduler also cancels every link and waits for
-/// the disconnects to finish (bounded by the drivers' timeouts), so links are never leaked.
+/// Prefer [`Scheduler::close`], which reports what could not be released. Dropping the
+/// scheduler stops it in the same way.
 #[derive(Debug)]
 pub struct Scheduler {
     handle: SchedulerHandle,
-    worker: Option<JoinHandle<()>>,
+    worker: Option<(JoinHandle<()>, Receiver<Vec<String>>)>,
 }
 
 impl Scheduler {
     /// Starts the worker thread, which operates devices through the registered drivers.
     pub fn start(registry: DriverRegistry) -> std::io::Result<Self> {
+        Self::start_with(registry, SchedulerLimits::default())
+    }
+
+    /// [`Self::start`] with other time limits.
+    pub fn start_with(registry: DriverRegistry, limits: SchedulerLimits) -> std::io::Result<Self> {
         let hints: Vec<String> = registry
             .drivers()
             .filter_map(|driver| driver.discovery_hint())
@@ -305,27 +366,36 @@ impl Scheduler {
                 closed: false,
             }),
             manager: Notify::new(),
+            registry,
+            limits,
         });
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
         let worker_shared = Arc::clone(&shared);
-        let registry = Arc::new(registry);
+        let (report, finished) = channel();
         let worker = std::thread::Builder::new()
             .name("screenglow-devices".to_owned())
             .spawn(move || {
+                let registry = &worker_shared.registry;
                 let guards: Vec<_> = registry
                     .drivers()
                     .filter_map(|driver| driver.enter_thread())
                     .collect();
-                runtime.block_on(manage(worker_shared, registry));
-                // Tasks a driver left behind end with the runtime, before its thread guard.
-                drop(runtime);
+                let mut unreleased = runtime.block_on(manage(Arc::clone(&worker_shared)));
+                // Dropping the runtime would wait for blocking calls without any limit. Nothing
+                // can stop such a call; after the limit its thread is left to the process exit.
+                let waiting = Instant::now();
+                runtime.shutdown_timeout(limits.blocking);
+                if waiting.elapsed() >= limits.blocking {
+                    unreleased.push("a blocking call of a driver is still running".to_owned());
+                }
                 drop(guards);
+                let _ = report.send(unreleased);
             })?;
         Ok(Self {
             handle: SchedulerHandle { shared },
-            worker: Some(worker),
+            worker: Some((worker, finished)),
         })
     }
 
@@ -334,26 +404,44 @@ impl Scheduler {
         self.handle.clone()
     }
 
-    /// Cancels every link, waits for their disconnects and joins the worker.
-    pub fn close(mut self) {
-        self.stop();
+    /// Closes every connection and stops the worker, in bounded time even if a driver hangs:
+    /// [`SchedulerLimits::shutdown`] plus twice [`SchedulerLimits::blocking`]. An error names
+    /// what had to be left to the end of the process.
+    pub fn close(mut self) -> Result<(), IncompleteShutdown> {
+        self.stop()
     }
 
-    fn stop(&mut self) {
-        self.handle.shared.state().closed = true;
-        self.handle.shared.manager.notify_one();
-        if let Some(worker) = self.worker.take()
-            && worker.join().is_err()
-        {
-            tracing::error!("device worker panicked");
+    fn stop(&mut self) -> Result<(), IncompleteShutdown> {
+        let Some((worker, finished)) = self.worker.take() else {
+            return Ok(());
+        };
+        let shared = &self.handle.shared;
+        shared.state().closed = true;
+        shared.manager.notify_one();
+        let patience = shared.limits.shutdown + shared.limits.blocking * 2;
+        let unreleased = match finished.recv_timeout(patience) {
+            Ok(unreleased) => {
+                // The report is the worker's last action, so this does not wait.
+                let _ = worker.join();
+                unreleased
+            }
+            Err(RecvTimeoutError::Disconnected) => vec!["the device worker panicked".to_owned()],
+            // A driver blocks the shared thread itself. A thread cannot be stopped safely, so
+            // it is left behind instead of keeping the application from exiting.
+            Err(RecvTimeoutError::Timeout) => vec!["a driver blocks the device thread".to_owned()],
+        };
+        if unreleased.is_empty() {
+            Ok(())
+        } else {
+            Err(IncompleteShutdown(unreleased))
         }
     }
 }
 
 impl Drop for Scheduler {
     fn drop(&mut self) {
-        if self.worker.is_some() {
-            self.stop();
+        if let Err(error) = self.stop() {
+            tracing::error!(%error, "stopping the device scheduler");
         }
     }
 }
@@ -371,11 +459,11 @@ async fn discover(registry: &DriverRegistry) -> ScanResults {
         let info = driver.info();
         match search.await {
             Ok(found) => devices.extend(found.into_iter().filter(|candidate| {
-                let own = candidate.device.driver == info.id;
-                if !own {
-                    tracing::warn!(driver = %info.id, device = %candidate.device, "ignoring a candidate of another driver");
+                let usable = candidate.device.driver == info.id && driver.endpoint(&candidate.device).is_ok();
+                if !usable {
+                    tracing::warn!(driver = %info.id, device = %candidate.device, "ignoring a candidate its driver cannot use");
                 }
-                own
+                usable
             })),
             Err(error) => errors.push((info.name, error.to_string())),
         }
@@ -392,16 +480,61 @@ async fn discover(registry: &DriverRegistry) -> ScanResults {
     ScanResults { message, devices }
 }
 
-#[derive(Debug)]
-struct DeviceTask {
-    handle: TaskHandle<Result<(), String>>,
-    cancel: watch::Sender<bool>,
+/// What the manager wants from a device task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Order {
+    /// Keep the device connected and fed.
+    Run,
+    /// Release the device and end, however long the release takes.
+    Release,
+    /// Release the device now; end even if that cannot be confirmed.
+    Quit,
 }
 
-/// Reconciles one task per published device and serves discovery requests.
-async fn manage(shared: Arc<Shared>, registry: Arc<DriverRegistry>) {
+/// How a device task ended.
+#[derive(Debug)]
+enum TaskEnd {
+    /// The device is free.
+    Released,
+    /// The device is free, and connecting again cannot help.
+    GaveUp(DeviceError),
+    /// The device may still be in use; only after [`Order::Quit`].
+    Unreleased(String),
+}
+
+/// A running device task, which owns `endpoint` until it ends.
+#[derive(Debug)]
+struct DeviceTask {
+    handle: TaskHandle<TaskEnd>,
+    order: watch::Sender<Order>,
+    endpoint: Endpoint,
+}
+
+impl DeviceTask {
+    /// `recover` starts with a device whose previous task broke down while owning it.
+    fn start(
+        shared: &Arc<Shared>,
+        device: &DeviceId,
+        endpoint: Endpoint,
+        order: Order,
+        recover: bool,
+    ) -> Self {
+        let (order, orders) = watch::channel(order);
+        let handle = tokio::spawn(operate(Arc::clone(shared), device.clone(), orders, recover));
+        Self {
+            handle,
+            order,
+            endpoint,
+        }
+    }
+}
+
+/// Reconciles one task per published device and serves discovery requests. Returns what could
+/// not be released when the scheduler stopped.
+async fn manage(shared: Arc<Shared>) -> Vec<String> {
     let mut tasks: HashMap<DeviceId, DeviceTask> = HashMap::new();
-    let mut closing: HashMap<DeviceId, TaskHandle<Result<(), String>>> = HashMap::new();
+    // Devices that cannot work until the user changes the configuration.
+    let mut given_up: HashSet<DeviceId> = HashSet::new();
     let mut discovery: Option<TaskHandle<()>> = None;
     loop {
         let (active, search) = {
@@ -415,204 +548,239 @@ async fn manage(shared: Arc<Shared>, registry: Arc<DriverRegistry>) {
                 state.scan_requested = false;
                 "Scanning…".clone_into(&mut state.scan.message);
             }
-            let active = state.active_devices();
-            (active, search)
+            (state.active_devices(), search)
         };
         if search {
             let shared = Arc::clone(&shared);
-            let registry = Arc::clone(&registry);
             discovery = Some(tokio::spawn(async move {
-                let scan = discover(&registry).await;
+                let scan = discover(&shared.registry).await;
                 shared.state().scan = scan;
             }));
         }
-        for device in tasks.keys().cloned().collect::<Vec<_>>() {
-            if !active.contains(&device) {
-                if let Some(task) = tasks.remove(&device) {
-                    shared.report_state(&device, LinkState::Disconnecting);
-                    let _cancelled = task.cancel.send(true);
-                    closing.insert(device, task.handle);
-                }
-            } else if tasks.get(&device).is_some_and(|task| task.handle.is_finished())
-                && let Some(task) = tasks.remove(&device)
-                && let Err(error) = task.handle.await
-            {
-                tracing::error!(%device, %error, "device task ended unexpectedly");
+        given_up.retain(|device| {
+            let keep = active.contains(device);
+            if !keep {
+                shared.report_state(device, LinkState::Disconnected);
+            }
+            keep
+        });
+        for (device, task) in &tasks {
+            if !active.contains(device) && *task.order.borrow() == Order::Run {
+                shared.report_state(device, LinkState::Disconnecting);
+                task.order.send_replace(Order::Release);
             }
         }
-        for device in closing.keys().cloned().collect::<Vec<_>>() {
-            if closing.get(&device).is_some_and(TaskHandle::is_finished)
-                && let Some(handle) = closing.remove(&device)
-            {
-                let state = match handle.await {
-                    Ok(Ok(())) => LinkState::Disconnected,
-                    Ok(Err(error)) => LinkState::DisconnectError(error),
-                    Err(error) => LinkState::DisconnectError(error.to_string()),
-                };
-                shared.report_state(&device, state);
-            }
-        }
-        let mut starting: Vec<DeviceId> = active
-            .into_iter()
-            .filter(|device| !tasks.contains_key(device) && !closing.contains_key(device))
-            .collect();
-        starting.sort();
-        for device in starting {
-            if held_by_another_driver(&shared, &device, tasks.keys(), closing.keys()) {
-                continue;
-            }
-            let (cancel, cancelled) = watch::channel(false);
-            let handle = tokio::spawn(stream(
-                Arc::clone(&shared),
-                Arc::clone(&registry),
-                device.clone(),
-                cancelled,
-            ));
-            tasks.insert(device, DeviceTask { handle, cancel });
-        }
+        collect_finished(&shared, &mut tasks, &mut given_up).await;
+        start_missing(&shared, active, &mut tasks, &mut given_up);
         tokio::select! {
             () = shared.manager.notified() => {}
             () = sleep(Duration::from_secs(1)) => {}
         }
     }
-    for task in tasks.values() {
-        let _cancelled = task.cancel.send(true);
-    }
     if let Some(discovery) = discovery {
         discovery.abort();
         let _ = discovery.await;
     }
-    for (device, handle) in tasks
-        .into_iter()
-        .map(|(device, task)| (device, task.handle))
-        .chain(closing)
-    {
-        match handle.await {
-            Ok(Ok(())) => shared.report_state(&device, LinkState::Disconnected),
-            Ok(Err(error)) => shared.report_state(&device, LinkState::DisconnectError(error)),
-            Err(error) => tracing::error!(%device, %error, "device task failed during shutdown"),
-        }
-    }
+    release_all(&shared, tasks).await
 }
 
-/// Resolves once cancellation is requested (or the canceller is gone).
-async fn cancelled(cancel: &mut watch::Receiver<bool>) {
-    let _done = cancel.wait_for(|cancelled| *cancelled).await;
-}
-
-/// Whether two identities of different drivers name the same hardware. Emulated devices exist
-/// only inside their own driver.
-fn same_endpoint(a: &DeviceId, b: &DeviceId) -> bool {
-    a.driver != b.driver && a.transport == b.transport && a.value == b.value && a.is_physical()
-}
-
-/// Whether another driver still operates the hardware `device` names, because the configuration
-/// names both or has just replaced one by the other. Two drivers must never talk to one device.
-fn held_by_another_driver<'a>(
-    shared: &Shared,
-    device: &DeviceId,
-    mut running: impl Iterator<Item = &'a DeviceId>,
-    mut closing: impl Iterator<Item = &'a DeviceId>,
-) -> bool {
-    if closing.any(|other| same_endpoint(other, device)) {
-        return true;
-    }
-    let Some(other) = running.find(|other| same_endpoint(other, device) && !shared.has_failed(other)) else {
-        return false;
-    };
-    let reason = format!("Driver {:?} already controls this light", other.driver.as_str());
-    shared.report_state(device, LinkState::Failed(reason));
-    true
-}
-
-/// Waits for `release`, but not forever.
-async fn released<T>(release: impl Future<Output = T>) -> Result<T, String> {
-    timeout(RELEASE_LIMIT, release)
-        .await
-        .map_err(|_| "the driver did not release the connection in time".to_owned())
-}
-
-/// Keeps one device connected and fed until cancelled; returns the final disconnect result.
-async fn stream(
-    shared: Arc<Shared>,
-    registry: Arc<DriverRegistry>,
-    device: DeviceId,
-    mut cancel: watch::Receiver<bool>,
-) -> Result<(), String> {
-    let waker = shared.waker(&device);
-    let usable = match registry.get(&device.driver) {
-        Some(driver) => driver.validate(&device).map(|()| driver),
-        None => Err(DeviceError::Configuration(format!(
-            "This version has no driver {:?} for this light",
-            device.driver.as_str()
-        ))),
-    };
-    let result = match usable {
-        Ok(driver) => operate(&shared, driver.as_ref(), &device, &waker, &mut cancel).await,
-        Err(error) => Ok(Some(error)),
-    };
-    let result = match result {
-        Ok(Some(error)) => {
-            tracing::warn!(%device, %error, "the light cannot be used as configured");
-            shared.report_state(&device, LinkState::Failed(error.to_string()));
-            // Nothing can succeed before the configuration changes, which ends this task.
-            loop {
-                shared.finish_power(&device, None, PowerProgress::Unconfirmed);
-                tokio::select! {
-                    () = waker.notified() => {}
-                    () = cancelled(&mut cancel) => break Ok(()),
-                }
+/// Takes the results of ended tasks, which frees their endpoints.
+async fn collect_finished(
+    shared: &Arc<Shared>,
+    tasks: &mut HashMap<DeviceId, DeviceTask>,
+    given_up: &mut HashSet<DeviceId>,
+) {
+    let finished: Vec<DeviceId> = tasks
+        .iter()
+        .filter(|(_, task)| task.handle.is_finished())
+        .map(|(device, _)| device.clone())
+        .collect();
+    for device in finished {
+        let Some(task) = tasks.remove(&device) else {
+            continue;
+        };
+        let order = *task.order.borrow();
+        match task.handle.await {
+            Ok(TaskEnd::GaveUp(error)) if order == Order::Run => {
+                give_up(shared, &device, &error);
+                given_up.insert(device);
+            }
+            Ok(TaskEnd::Released | TaskEnd::GaveUp(_)) => {
+                shared.report_state(&device, LinkState::Disconnected);
+            }
+            // The driver panicked, or ended without confirming the release: the endpoint stays
+            // owned by a new task that first makes sure the device is free.
+            result => {
+                tracing::error!(%device, ?result, "device task ended unexpectedly");
+                let task = DeviceTask::start(shared, &device, task.endpoint, order, true);
+                tasks.insert(device, task);
             }
         }
-        Ok(None) => Ok(()),
-        Err(error) => Err(error),
-    };
-    shared.manager.notify_one();
-    result
+    }
 }
 
-/// Connects, feeds and reconnects a device until cancelled. Returns an error that retrying
-/// cannot fix, or `Err` with the reason why the final disconnect failed.
+fn give_up(shared: &Shared, device: &DeviceId, error: &DeviceError) {
+    tracing::warn!(%device, %error, "the light cannot be used as configured");
+    shared.report_state(device, LinkState::Failed(error.to_string()));
+    shared.finish_power(device, None, PowerProgress::Unconfirmed);
+}
+
+/// Starts a task for every active device without one, unless its hardware is in use.
+fn start_missing(
+    shared: &Arc<Shared>,
+    active: HashSet<DeviceId>,
+    tasks: &mut HashMap<DeviceId, DeviceTask>,
+    given_up: &mut HashSet<DeviceId>,
+) {
+    let mut starting: Vec<DeviceId> = active
+        .into_iter()
+        .filter(|device| !tasks.contains_key(device))
+        .collect();
+    starting.sort();
+    for device in starting {
+        if given_up.contains(&device) {
+            // A power request made since then cannot succeed either.
+            shared.finish_power(&device, None, PowerProgress::Unconfirmed);
+            continue;
+        }
+        let endpoint = match shared.registry.get(&device.driver) {
+            Some(driver) => driver.endpoint(&device),
+            None => Err(DeviceError::Configuration(format!(
+                "This version has no driver {:?} for this light",
+                device.driver.as_str()
+            ))),
+        };
+        let endpoint = match endpoint {
+            Ok(endpoint) => endpoint,
+            Err(error) => {
+                give_up(shared, &device, &error);
+                given_up.insert(device);
+                continue;
+            }
+        };
+        let owner = tasks.iter().find(|(_, task)| task.endpoint == endpoint);
+        match owner.map(|(other, task)| (other, *task.order.borrow())) {
+            None => {
+                let task = DeviceTask::start(shared, &device, endpoint, Order::Run, false);
+                tasks.insert(device, task);
+            }
+            // Not final: the other entry may disappear.
+            Some((other, Order::Run)) => {
+                let reason = format!("Already controlled as {other}");
+                shared.report_state(&device, LinkState::Failed(reason));
+                shared.finish_power(&device, None, PowerProgress::Unconfirmed);
+            }
+            Some(_) => shared.report_state(&device, LinkState::Waiting),
+        }
+    }
+}
+
+/// Ends every task within the shutdown limit and describes what could not be released.
+async fn release_all(shared: &Shared, tasks: HashMap<DeviceId, DeviceTask>) -> Vec<String> {
+    for task in tasks.values() {
+        task.order.send_replace(Order::Quit);
+    }
+    let deadline = Instant::now() + shared.limits.shutdown;
+    let mut unreleased = Vec::new();
+    for (device, mut task) in tasks {
+        let problem = match timeout_at(deadline, &mut task.handle).await {
+            Ok(Ok(TaskEnd::Released | TaskEnd::GaveUp(_))) => {
+                shared.report_state(&device, LinkState::Disconnected);
+                continue;
+            }
+            Ok(Ok(TaskEnd::Unreleased(reason))) => reason,
+            Ok(Err(error)) => error.to_string(),
+            Err(_) => {
+                task.handle.abort();
+                "the driver did not finish in time".to_owned()
+            }
+        };
+        tracing::error!(%device, %problem, "the light was not released");
+        unreleased.push(format!("{device}: {problem}"));
+        shared.report_state(&device, LinkState::DisconnectError(problem));
+    }
+    unreleased
+}
+
+/// Resolves once the manager gives an order of at least this urgency (or is gone).
+async fn ordered(orders: &mut watch::Receiver<Order>, matches: fn(Order) -> bool) {
+    let _done = orders.wait_for(|order| matches(*order)).await;
+}
+
+/// Resolves once the device is no longer wanted.
+async fn stopped(orders: &mut watch::Receiver<Order>) {
+    ordered(orders, |order| order != Order::Run).await;
+}
+
+/// Owns one device: connects it, feeds it and reconnects it until told to stop, and ends only
+/// when the hardware is free again. `recover` assumes a connection may already exist.
 async fn operate(
+    shared: Arc<Shared>,
+    device: DeviceId,
+    mut orders: watch::Receiver<Order>,
+    recover: bool,
+) -> TaskEnd {
+    let end = match shared.registry.get(&device.driver) {
+        Some(driver) => operate_with(&shared, driver.as_ref(), &device, &mut orders, recover).await,
+        None => TaskEnd::Released,
+    };
+    shared.manager.notify_one();
+    end
+}
+
+async fn operate_with(
     shared: &Shared,
     driver: &dyn DeviceDriver,
     device: &DeviceId,
-    waker: &Notify,
-    cancel: &mut watch::Receiver<bool>,
-) -> Result<Option<DeviceError>, String> {
+    orders: &mut watch::Receiver<Order>,
+    recover: bool,
+) -> TaskEnd {
+    let waker = shared.waker(device);
     let found = || shared.report_state(device, LinkState::Connecting);
     let mut retry = RETRY_INITIAL;
+    if recover && let Err(problem) = release(shared, driver, device, orders, None).await {
+        return TaskEnd::Unreleased(problem);
+    }
     loop {
+        if *orders.borrow() != Order::Run {
+            return TaskEnd::Released;
+        }
         shared.report_state(device, LinkState::Waiting);
         let opened = tokio::select! {
-            opened = driver.connect(device, &found) => opened,
-            () = cancelled(cancel) => {
-                released(driver.abandon(device)).await?;
-                return Ok(None);
-            }
+            opened = driver.connect(device, &found) => Some(opened),
+            () = stopped(orders) => None,
         };
-        let failure = match opened {
-            Ok(mut connection) => {
+        // Whatever ended the attempt or the session, the device is released before anything
+        // else can happen to it.
+        let (failure, released) = match opened {
+            Some(Ok(mut connection)) => {
                 retry = RETRY_INITIAL;
-                let outcome = tokio::select! {
-                    outcome = send_latest(shared, device, connection.as_mut(), waker) => Some(outcome),
-                    () = cancelled(cancel) => None,
+                let failure = tokio::select! {
+                    Err(failure) = send_latest(shared, device, connection.as_mut(), &waker) => Some(failure),
+                    () = stopped(orders) => None,
                 };
-                // The disconnect always completes before this task ends, so a replacement
-                // task for the same device never overlaps it.
-                let closed = released(connection.close())
-                    .await
-                    .and_then(|closed| closed.map_err(|error| error.to_string()));
-                match outcome {
-                    None => return closed.map(|()| None),
-                    Some(Err(error)) => error,
-                    Some(Ok(never)) => match never {},
-                }
+                let closed = match timeout(shared.limits.release, connection.close()).await {
+                    Ok(Ok(())) => Ok(()),
+                    Ok(Err(error)) => Err(error.to_string()),
+                    Err(_) => Err("closing the connection took too long".to_owned()),
+                };
+                let released = match closed {
+                    Ok(()) => Ok(()),
+                    Err(problem) => release(shared, driver, device, orders, Some(problem)).await,
+                };
+                (failure, released)
             }
-            Err(error) => error,
+            Some(Err(failure)) => (Some(failure), release(shared, driver, device, orders, None).await),
+            None => (None, release(shared, driver, device, orders, None).await),
+        };
+        if let Err(problem) = released {
+            return TaskEnd::Unreleased(problem);
+        }
+        let Some(failure) = failure else {
+            return TaskEnd::Released;
         };
         if !failure.is_retryable() {
-            return Ok(Some(failure));
+            return TaskEnd::GaveUp(failure);
         }
         shared.report_state(
             device,
@@ -623,9 +791,42 @@ async fn operate(
         );
         tokio::select! {
             () = sleep(retry) => {}
-            () = cancelled(cancel) => return Ok(None),
+            () = stopped(orders) => {}
         }
         retry = (retry * 2).min(RETRY_MAX);
+    }
+}
+
+/// Waits until the driver confirms that nothing uses the device any more, asking again after
+/// growing pauses. Only [`Order::Quit`] ends this without a confirmation, after one last try.
+async fn release(
+    shared: &Shared,
+    driver: &dyn DeviceDriver,
+    device: &DeviceId,
+    orders: &mut watch::Receiver<Order>,
+    mut problem: Option<String>,
+) -> Result<(), String> {
+    let mut pause = RECOVERY_INITIAL;
+    loop {
+        if let Some(problem) = &problem {
+            tracing::warn!(%device, %problem, "the light is kept reserved until it is released");
+            shared.report_state(device, LinkState::DisconnectError(problem.clone()));
+        }
+        let quitting = *orders.borrow() == Order::Quit;
+        let failed = match timeout(shared.limits.release, driver.release(device)).await {
+            Ok(Ok(())) => return Ok(()),
+            Ok(Err(error)) => error.to_string(),
+            Err(_) => "the driver did not confirm the release in time".to_owned(),
+        };
+        if quitting {
+            return Err(failed);
+        }
+        problem = Some(failed);
+        tokio::select! {
+            () = sleep(pause) => {}
+            () = ordered(orders, |order| order == Order::Quit) => {}
+        }
+        pause = (pause * 2).min(RECOVERY_MAX);
     }
 }
 
@@ -633,7 +834,8 @@ async fn operate(
 struct Mailbox {
     frame: Option<OutputFrame>,
     queued: Option<Instant>,
-    power: PowerRequest,
+    /// `None` if nobody ever asked for a power state: frames are welcome.
+    power: Option<Power>,
 }
 
 fn mailbox(shared: &Shared, device: &DeviceId) -> Mailbox {
@@ -642,15 +844,12 @@ fn mailbox(shared: &Shared, device: &DeviceId) -> Mailbox {
     Mailbox {
         frame: target.map(|target| target.frame.clone()),
         queued: target.and_then(|target| target.pending_since),
-        power: state.power.get(device).copied().unwrap_or(PowerRequest {
-            on: true,
-            ..PowerRequest::default()
-        }),
+        power: state.power.get(device).copied(),
     }
 }
 
-/// Carries out a power request; an error ends the connection and the request is repeated on
-/// the next one.
+/// Carries out a power command. After an error the next connection tries again, if the request
+/// has not expired by then.
 async fn switch_power(connection: &mut dyn DeviceConnection, on: bool) -> Result<PowerProgress, DeviceError> {
     if !connection.capabilities().power_control {
         return Ok(PowerProgress::Unsupported);
@@ -661,6 +860,46 @@ async fn switch_power(connection: &mut dyn DeviceConnection, on: bool) -> Result
         Err(DeviceError::Unsupported(_)) => Ok(PowerProgress::Unsupported),
         Err(error) => Err(error),
     }
+}
+
+/// The confirmed point count, if the device can be operated as one light.
+fn usable_points(capabilities: DeviceCapabilities) -> Result<Option<u16>, DeviceError> {
+    match capabilities.points {
+        Some(points) if points > MAX_LIGHT_POINTS => Err(DeviceError::Permanent(format!(
+            "This device has {points} points; one light can have {MAX_LIGHT_POINTS}"
+        ))),
+        Some(0) => Err(DeviceError::Permanent(
+            "This device reports no controllable points".to_owned(),
+        )),
+        points => Ok(points),
+    }
+}
+
+/// Prepares a new session, without changing what the device shows.
+async fn initialize(
+    shared: &Shared,
+    device: &DeviceId,
+    connection: &mut dyn DeviceConnection,
+) -> Result<(), DeviceError> {
+    match connection.initialize().await {
+        Ok(()) | Err(DeviceError::Unsupported(_)) => {}
+        Err(error) => return Err(error),
+    }
+    let keep_off = mailbox(shared, device)
+        .power
+        .is_some_and(|power| power.confirmed_off());
+    if keep_off && connection.power() == Some(true) {
+        tracing::info!(%device, "the light came back on; switching it off again");
+        switch_power(connection, false).await?;
+    }
+    Ok(())
+}
+
+/// A frame the device refused, and what it was capable of then.
+struct Refusal {
+    colors: Arc<[Rgb8]>,
+    capabilities: DeviceCapabilities,
+    reason: String,
 }
 
 /// Offers the newest frame whenever the device's rate gate allows it; ends only with an error.
@@ -674,38 +913,37 @@ async fn send_latest(
     connection: &mut dyn DeviceConnection,
     waker: &Notify,
 ) -> Result<Infallible, DeviceError> {
-    match connection.initialize().await {
-        Ok(()) | Err(DeviceError::Unsupported(_)) => {}
-        Err(error) => return Err(error),
-    }
+    initialize(shared, device, connection).await?;
     let mut health = connection.health();
-    let mut revision = 0_u64;
     // The colors the device last accepted.
     let mut shown: Option<Arc<[Rgb8]>> = None;
+    let mut refusal: Option<Refusal> = None;
     let mut last_ms = 0.0;
     let mut wait_ms = 0.0;
-    let mut next_send = Instant::now();
-    let mut offered = Instant::now();
+    // No frame is offered before this time: rate limit, or pause after a deferral.
+    let mut next_offer = Instant::now();
+    let mut deferrals = 0_u32;
+    let mut accepted = Instant::now();
     let mut recent: VecDeque<Instant> = VecDeque::new();
     loop {
         if !health.is_connected() {
             return Err(DeviceError::Lost);
         }
-        let Mailbox {
-            frame,
-            queued,
-            power: request,
-        } = mailbox(shared, device);
-        if request.revision != revision {
+        let Mailbox { frame, queued, power } = mailbox(shared, device);
+        if let Some((power, revision)) = power.and_then(|power| Some((power, power.command(Instant::now())?)))
+        {
             let started = Instant::now();
-            let progress = switch_power(connection, request.on).await?;
-            revision = request.revision;
+            let progress = switch_power(connection, power.on).await?;
+            // The device may have lost its picture, or be ready for one it refused before.
             shown = None;
-            tracing::info!(%device, on = request.on, confirmed = progress == PowerProgress::Confirmed,
+            refusal = None;
+            tracing::info!(%device, on = power.on, confirmed = progress == PowerProgress::Confirmed,
                 elapsed_ms = started.elapsed().as_secs_f64() * 1000.0, "power request finished");
             shared.finish_power(device, Some(revision), progress);
             continue;
         }
+        let capabilities = connection.capabilities();
+        usable_points(capabilities)?;
         let Some(frame) = frame else {
             tokio::select! {
                 () = waker.notified() => {}
@@ -714,38 +952,46 @@ async fn send_latest(
             }
             continue;
         };
-        let on = request.on;
-        let limits = connection.capabilities();
-        let refresh_at = limits.refresh_interval.map(|interval| offered + interval);
+        let on = power.is_none_or(|power| power.on);
+        let refuses =
+            |refusal: &Refusal| refusal.colors == frame.colors && refusal.capabilities == capabilities;
+        let refused = refusal.as_ref().is_some_and(refuses);
+        let refresh_at = capabilities.refresh_interval.map(|interval| accepted + interval);
         let now = Instant::now();
         let due = shown.as_deref() != Some(&*frame.colors) || refresh_at.is_some_and(|at| now >= at);
-        if on && due && now >= next_send {
-            match connection.send_frame(&frame.colors).await {
+        if on && due && !refused && now >= next_offer {
+            let rate = if frame.rate == 0 { DEFAULT_RATE } else { frame.rate };
+            let rate = capabilities.max_rate.map_or(rate, |limit| rate.min(limit.max(1)));
+            let period = Duration::from_secs_f64(1.0 / f64::from(rate));
+            let outcome = connection.send_frame(&frame.colors).await;
+            deferrals = match &outcome {
+                Ok(FrameOutcome::Deferred) => deferrals + 1,
+                _ => 0,
+            };
+            match outcome {
                 Ok(FrameOutcome::Sent { transfer }) => {
                     let finished = Instant::now();
                     wait_ms = queued.map_or(0.0, |queued| now.duration_since(queued).as_secs_f64() * 1000.0);
                     last_ms = transfer.as_secs_f64() * 1000.0;
                     tracing::trace!(%device, write_ms = last_ms, mailbox_ms = wait_ms, "frame written");
-                    let rate = if frame.rate == 0 { DEFAULT_RATE } else { frame.rate };
-                    let rate = limits.max_rate.map_or(rate, |limit| rate.min(limit.max(1)));
-                    next_send = (now + Duration::from_secs_f64(1.0 / f64::from(rate))).max(finished);
+                    next_offer = (now + period).max(finished);
                     recent.push_back(finished);
                 }
                 Ok(FrameOutcome::Unchanged) => {}
                 Ok(FrameOutcome::Deferred) => {
-                    sleep(MIN_PAUSE).await;
+                    let pause = MIN_PAUSE * 2_u32.saturating_pow(deferrals - 1);
+                    next_offer = Instant::now() + pause.min(DEFER_MAX);
+                    continue_after(waker, next_offer, &mut health).await;
                     continue;
                 }
                 Ok(FrameOutcome::Rejected(reason)) | Err(DeviceError::Unsupported(reason)) => {
-                    shared.report(
-                        device,
-                        LinkStatus {
-                            power: connection.power(),
-                            zones: limits.points.unwrap_or(1),
-                            ..LinkStatus::new(LinkState::Rejected(reason))
-                        },
-                    );
-                    sleep(REJECT_PAUSE).await;
+                    next_offer = now + period;
+                    refusal = Some(Refusal {
+                        colors: Arc::clone(&frame.colors),
+                        capabilities,
+                        reason,
+                    });
+                    // Let the status show the refusal before anything else.
                     continue;
                 }
                 Err(error) => {
@@ -754,7 +1000,8 @@ async fn send_latest(
                 }
             }
             shown = Some(Arc::clone(&frame.colors));
-            offered = Instant::now();
+            refusal = None;
+            accepted = Instant::now();
         }
         let horizon = Instant::now();
         while recent
@@ -763,7 +1010,8 @@ async fn send_latest(
         {
             recent.pop_front();
         }
-        let delivered = shown.as_deref() == Some(&*frame.colors);
+        let visible = shown.as_deref() == Some(&*frame.colors);
+        let delivered = visible || refused;
         let (coalesced, pending) = {
             let mut state = shared.state();
             if let Some(target) = state.targets.get_mut(device) {
@@ -778,11 +1026,15 @@ async fn send_latest(
         shared.report(
             device,
             LinkStatus {
-                state: LinkState::Connected,
+                state: match &refusal {
+                    // Shown until a frame is accepted, also while the next one waits its turn.
+                    Some(refusal) if on && !visible => LinkState::Rejected(refusal.reason.clone()),
+                    _ => LinkState::Connected,
+                },
                 hz: recent.len() as f64,
                 write_ms: last_ms,
                 power: connection.power(),
-                zones: connection.capabilities().points.unwrap_or(1),
+                zones: usable_points(connection.capabilities())?,
                 wait_ms,
                 coalesced,
                 pending,
@@ -790,16 +1042,24 @@ async fn send_latest(
         );
         let idle = horizon + IDLE_REFRESH;
         let wake_at = if on && !delivered {
-            next_send
-        } else if on && let Some(interval) = limits.refresh_interval {
-            idle.min((offered + interval).max(next_send))
+            next_offer
+        } else if on
+            && !refused
+            && let Some(interval) = capabilities.refresh_interval
+        {
+            idle.min((accepted + interval).max(next_offer))
         } else {
             idle
         };
-        tokio::select! {
-            () = waker.notified() => {}
-            () = sleep_until(wake_at.max(horizon + MIN_PAUSE)) => {}
-            () = health.lost() => {}
-        }
+        continue_after(waker, wake_at.max(horizon + MIN_PAUSE), &mut health).await;
+    }
+}
+
+/// Waits for a time, but wakes early for a new frame, a power request or a lost connection.
+async fn continue_after(waker: &Notify, time: Instant, health: &mut ConnectionHealth) {
+    tokio::select! {
+        () = waker.notified() => {}
+        () = sleep_until(time) => {}
+        () = health.lost() => {}
     }
 }

@@ -86,7 +86,7 @@ fn status(result: GattCommunicationStatus) -> Result<(), LinkError> {
     Err(LinkError::Transport(format!("WinRT GATT status {}", result.0)))
 }
 
-pub(crate) fn parse_address(address: &str) -> Option<u64> {
+fn parse_address(address: &str) -> Option<u64> {
     let mut value = 0;
     let mut count = 0;
     for octet in address.split(':') {
