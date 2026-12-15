@@ -19,6 +19,10 @@ tools/package-macos.sh dist/macos
 open dist/macos/ScreenGlow.app
 ```
 
+GitHub Actions does the same for every push, on a Mac with Apple silicon: it runs the tests, starts the
+application for a few seconds and keeps `ScreenGlow.app` with the run. That Mac has no lamps and nobody to grant
+permissions, so it cannot replace the checklist below.
+
 On Linux, `ZIG=… tools/macos-from-linux.sh check` runs Clippy for macOS and `… build` links a test build without an
 Apple SDK; its comments say how and what that cannot find out. `RCODESIGN=… tools/package-macos.sh OUTPUT --prebuilt
 target/aarch64-apple-darwin/release` packs it.

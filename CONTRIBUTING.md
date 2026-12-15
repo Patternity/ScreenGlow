@@ -28,6 +28,9 @@ in [SECURITY.md](SECURITY.md).
   cargo test --locked --workspace
   ```
 
+  GitHub Actions runs the same checks on Linux, Windows and macOS for every push and pull request
+  ([ci.yml](.github/workflows/ci.yml)). It keeps test builds for two weeks and never releases anything.
+
 - New lights are added as hardware drivers; follow
   [docs/HARDWARE_DRIVER_DEVELOPMENT.md](docs/HARDWARE_DRIVER_DEVELOPMENT.md).
 - Tests must not require real hardware. Use the emulated lights and isolated profiles

@@ -1,0 +1,121 @@
+# Checks every pushed branch and every pull request from a fork, and keeps test builds for two weeks.
+#
+# Nothing here releases anything: the jobs may only read the repository, use no secret and create
+# neither tags nor releases. Releases start from a version tag (release.yml). The builds attached to
+# a run are unsigned test builds without an update manifest.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_TOOLCHAIN: "1.97.1"
+
+jobs:
+  check:
+    # A branch of this repository has already been checked by its push.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - name: Windows
+            os: windows-2022
+            target: x86_64-pc-windows-msvc
+          - name: macOS
+            os: macos-26
+            target: aarch64-apple-darwin
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Rust ${{ env.RUST_TOOLCHAIN }}
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt,clippy
+          rustup default "$RUST_TOOLCHAIN"
+          rustc --version --verbose
+      - name: Fetch dependencies
+        # For all targets: the license list is collected offline later.
+        run: cargo fetch --locked
+      - name: Formatting
+        run: cargo fmt --all --check
+      - name: Strict Clippy
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Tests
+        run: cargo test --locked --workspace --no-fail-fast
+
+      - name: Release build
+        if: runner.os != 'macOS'
+        run: |
+          cargo build --locked --release -p screenglow-app
+          mkdir -p dist-ci/ScreenGlow
+          suffix=""
+          [[ "$RUNNER_OS" == Windows ]] && suffix=.exe
+          cp "target/release/screenglow$suffix" "target/release/screenglow-cli$suffix" dist-ci/ScreenGlow/
+          cp LICENSE dist-ci/ScreenGlow/LICENSE.txt
+          python3 -I tools/third-party-notices.py "${{ matrix.target }}" dist-ci/ScreenGlow/THIRD_PARTY_NOTICES.txt
+          "dist-ci/ScreenGlow/screenglow-cli$suffix" --update-self-test --config-root "$RUNNER_TEMP/profile"
+          # An archive keeps the executable bits, which the upload would drop.
+          tar -C dist-ci -czf "dist-ci/ScreenGlow-test-${{ matrix.target }}.tar.gz" ScreenGlow
+
+      - name: Build ScreenGlow.app
+        if: runner.os == 'macOS'
+        run: |
+          tools/package-macos.sh dist-ci
+          cat dist-ci/ScreenGlow.app/Contents/Resources/BUILD_INFO.txt
+          plutil -lint dist-ci/ScreenGlow.app/Contents/Info.plist
+          iconutil --convert iconset --output "$RUNNER_TEMP/ScreenGlow.iconset" \
+            dist-ci/ScreenGlow.app/Contents/Resources/ScreenGlow.icns
+          dist-ci/ScreenGlow.app/Contents/MacOS/screenglow-cli --update-self-test --config-root "$RUNNER_TEMP/profile"
+      - name: Start ScreenGlow.app and end it
+        if: runner.os == 'macOS'
+        timeout-minutes: 3
+        run: |
+          log="$RUNNER_TEMP/screenglow.log"
+          dist-ci/ScreenGlow.app/Contents/MacOS/screenglow --config-root "$RUNNER_TEMP/window-profile" > "$log" 2>&1 &
+          program=$!
+          trap 'cat "$log"' EXIT
+          sleep 20
+          kill -0 "$program" || { echo "ScreenGlow ended by itself" >&2; wait "$program"; exit 1; }
+          screencapture -x "$RUNNER_TEMP/window.png" || true
+          kill -TERM "$program"
+          wait "$program"
+      - name: Picture of the started window
+        if: runner.os == 'macOS' && always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-window
+          path: ${{ runner.temp }}/window.png
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Keep the test build
+        uses: actions/upload-artifact@v7
+        with:
+          name: ScreenGlow-test-${{ matrix.target }}
+          path: |
+            dist-ci/*.tar.gz
+            dist-ci/*.zip
+          if-no-files-found: error
+          retention-days: 14
