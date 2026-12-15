@@ -535,6 +535,8 @@ async fn manage(shared: Arc<Shared>) -> Vec<String> {
     let mut tasks: HashMap<DeviceId, DeviceTask> = HashMap::new();
     // Devices that cannot work until the user changes the configuration.
     let mut given_up: HashSet<DeviceId> = HashSet::new();
+    // Devices refused for as long as another entry uses their hardware.
+    let mut refused: HashSet<DeviceId> = HashSet::new();
     let mut discovery: Option<TaskHandle<()>> = None;
     loop {
         let (active, search) = {
@@ -571,7 +573,13 @@ async fn manage(shared: Arc<Shared>) -> Vec<String> {
             }
         }
         collect_finished(&shared, &mut tasks, &mut given_up).await;
-        start_missing(&shared, active, &mut tasks, &mut given_up);
+        let still_refused = start_missing(&shared, &active, &mut tasks, &mut given_up);
+        for device in refused.difference(&still_refused) {
+            if !active.contains(device) {
+                shared.report_state(device, LinkState::Disconnected);
+            }
+        }
+        refused = still_refused;
         tokio::select! {
             () = shared.manager.notified() => {}
             () = sleep(Duration::from_secs(1)) => {}
@@ -625,16 +633,19 @@ fn give_up(shared: &Shared, device: &DeviceId, error: &DeviceError) {
     shared.finish_power(device, None, PowerProgress::Unconfirmed);
 }
 
-/// Starts a task for every active device without one, unless its hardware is in use.
+/// Starts a task for every active device without one. Returns those that have to stay without
+/// because another entry uses their hardware.
 fn start_missing(
     shared: &Arc<Shared>,
-    active: HashSet<DeviceId>,
+    active: &HashSet<DeviceId>,
     tasks: &mut HashMap<DeviceId, DeviceTask>,
     given_up: &mut HashSet<DeviceId>,
-) {
+) -> HashSet<DeviceId> {
+    let mut refused = HashSet::new();
     let mut starting: Vec<DeviceId> = active
-        .into_iter()
+        .iter()
         .filter(|device| !tasks.contains_key(device))
+        .cloned()
         .collect();
     starting.sort();
     for device in starting {
@@ -669,10 +680,12 @@ fn start_missing(
                 let reason = format!("Already controlled as {other}");
                 shared.report_state(&device, LinkState::Failed(reason));
                 shared.finish_power(&device, None, PowerProgress::Unconfirmed);
+                refused.insert(device);
             }
             Some(_) => shared.report_state(&device, LinkState::Waiting),
         }
     }
+    refused
 }
 
 /// Ends every task within the shutdown limit and describes what could not be released.

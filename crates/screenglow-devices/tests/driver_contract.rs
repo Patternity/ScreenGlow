@@ -975,6 +975,14 @@ fn spellings_of_one_address_name_one_light_even_within_one_driver() {
         "the second spelling to be refused",
     );
     wait(|| status(&handle, &upper).is_connected(), "the first spelling");
+    // Without lighting nothing is refused any more.
+    handle.publish(HashMap::new());
+    for device in [&upper, &lower] {
+        wait(
+            || status(&handle, device).state == LinkState::Disconnected,
+            "the end of the conflict",
+        );
+    }
     // Once the first entry is gone, the other one works.
     show(&handle, &lower, &ramp(4, 2));
     wait(|| status(&handle, &lower).is_connected(), "the second spelling");
