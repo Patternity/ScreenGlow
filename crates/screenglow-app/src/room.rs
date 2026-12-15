@@ -722,6 +722,11 @@ fn peak(color: Color32) -> f32 {
     f32::from(color.r().max(color.g()).max(color.b())) / 255.0
 }
 
+/// How much a point that shows `color` shines, from 0 for unlit glass to 1 for anything clearly lit.
+fn shine(color: Color32) -> f32 {
+    ((peak(color) - 0.13) / 0.12).clamp(0.0, 1.0)
+}
+
 /// The core of a light that shows `color`: the brighter it is, the closer to white.
 fn hot(color: Color32) -> Color32 {
     let peak = peak(color);
@@ -730,36 +735,47 @@ fn hot(color: Color32) -> Color32 {
 
 /// The housing of a light. It disappears in a bright light of its own.
 fn housing(color: Color32, colors: &[Color32], bloom: f32) -> Color32 {
-    let brightness = colors.iter().map(|color| peak(*color)).sum::<f32>() / colors.len().max(1) as f32;
+    let brightness = colors
+        .iter()
+        .map(|color| peak(*color) * shine(*color))
+        .sum::<f32>()
+        / colors.len().max(1) as f32;
     color.gamma_multiply(1.0 - 0.92 * bloom * brightness.sqrt())
 }
 
-/// A picture color at full brightness, for lines that stand for light rather than show a value.
+/// A picture color close to full brightness, for lines that stand for light rather than show a value.
+/// Darkness stays dark: a point without light must not look lit.
 fn vivid(color: Color32) -> Color32 {
-    let peak = color.r().max(color.g()).max(color.b());
-    if peak < 24 {
+    let amount = 0.6 * shine(color);
+    if amount == 0.0 {
         return color;
     }
+    let peak = color.r().max(color.g()).max(color.b());
     let scale = |channel: u8| u16::from(channel) * 255 / u16::from(peak);
     let [red, green, blue] = [color.r(), color.g(), color.b()].map(|channel| scale(channel) as u8);
-    mix(color, Color32::from_rgb(red, green, blue), 0.6)
+    mix(color, Color32::from_rgb(red, green, blue), amount)
 }
+
+/// Unlit glass: the darkest a point of a light looks is half of this.
+const GLASS: Color32 = Color32::from_rgb(44, 52, 66);
 
 /// Colors of a light in hardware order. A point that is dark looks like unlit glass, and so does the
 /// whole light, almost, while it does not shine.
 fn light_colors(view: &PlanView<'_>, light: &Light, count: usize) -> Vec<Color32> {
-    const GLASS: Color32 = Color32::from_rgb(44, 52, 66);
     let preview = view.preview.get(&light.id);
     let lit = if view.shines(light) { view.look.lit } else { 0.0 };
     (0..count.max(1))
         .map(|index| {
             preview
                 .and_then(|colors| colors.get(index))
-                .map_or(GLASS, |[red, green, blue]| {
+                .map_or(GLASS, |color| {
+                    // The glass shows through where there is no light to cover it.
+                    let color = rgb(*color);
+                    let glass = mix(GLASS, Color32::BLACK, 0.5 + 0.5 * shine(color));
                     let shown = Color32::from_rgb(
-                        (*red).max(GLASS.r() / 2),
-                        (*green).max(GLASS.g() / 2),
-                        (*blue).max(GLASS.b() / 2),
+                        color.r().max(glass.r()),
+                        color.g().max(glass.g()),
+                        color.b().max(glass.b()),
                     );
                     mix(GLASS, shown, 0.25 + 0.75 * lit)
                 })
@@ -864,17 +880,17 @@ fn draw_strip(
     let body = housing(Color32::from_rgb(20, 25, 34), colors, bloom);
     painter.add(Shape::line(positions.to_vec(), Stroke::new(6.0, body)));
     neon.line(painter, positions, false, 24.0, |index| {
-        glow(colors[index], 0.85 * bloom)
+        glow(colors[index], 0.85 * bloom * shine(colors[index]))
     });
     // Light between the points, as through a diffuser, and the points themselves.
     neon.line(painter, positions, false, 5.0, |index| {
-        glow(hot(colors[index]), 0.55 * bloom)
+        glow(hot(colors[index]), 0.55 * bloom * shine(colors[index]))
     });
     for (position, color) in positions.iter().zip(colors) {
-        let unlit = 1.0 - bloom * peak(*color).sqrt();
+        let unlit = 1.0 - bloom * peak(*color).sqrt() * shine(*color);
         painter.circle_filled(*position, 3.4, color.gamma_multiply(unlit));
         let point = mix(hot(*color), Color32::WHITE, 0.35 * peak(*color));
-        neon.disc(painter, *position, 5.0, glow(point, 0.9 * bloom));
+        neon.disc(painter, *position, 5.0, glow(point, 0.9 * bloom * shine(*color)));
     }
     if selected {
         painter.circle_stroke(center, 7.0, Stroke::new(1.6, accent));
@@ -909,8 +925,12 @@ fn draw_tube(
     let stride = spine.len().div_ceil(8);
     let share = stride as f32 / spine.len() as f32;
     for (index, point) in spine.iter().enumerate().skip(stride / 2).step_by(stride) {
-        look.neon
-            .disc(painter, *point, 36.0, glow(color_at(index), 1.8 * share * bloom));
+        look.neon.disc(
+            painter,
+            *point,
+            36.0,
+            glow(color_at(index), 1.8 * share * bloom * shine(color_at(index))),
+        );
     }
     let body = Rect::from_center_size(center, Vec2::new(2.0 * RADIUS, height));
     let glass = housing(Color32::from_rgb(13, 17, 25), colors, bloom);
@@ -937,7 +957,7 @@ fn draw_tube(
     }
     painter.add(Shape::mesh(light));
     look.neon.line(painter, &spine, false, 4.6, |index| {
-        glow(hot(color_at(index)), 0.6 * bloom)
+        glow(hot(color_at(index)), 0.6 * bloom * shine(color_at(index)))
     });
     let outline = if selected {
         Stroke::new(1.6, look.accent)
@@ -1246,6 +1266,16 @@ fn pick(geometry: &Geometry, view: &PlanView<'_>, pointer: Pos2) -> Option<Selec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_light_looks_hot() {
+        let dark = mix(Color32::BLACK, GLASS, 0.5);
+        assert_eq!(shine(dark), 0.0);
+        assert!(peak(hot(dark)) < 0.16, "a dark point stays dark: {:?}", hot(dark));
+        let red = Color32::from_rgb(160, 20, 10);
+        assert!(peak(hot(red)) > peak(red));
+        assert!(hot(red).r() > hot(red).g());
+    }
 
     #[test]
     fn object_actions_are_clamped_to_the_plan() {
