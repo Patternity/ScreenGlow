@@ -25,6 +25,8 @@ use zbus::{Connection, MatchRule, MessageStream, OwnedObjectPath, OwnedVariant, 
 use super::link::{GattChannels, LinkError};
 
 const BLUEZ: &str = "org.bluez";
+const BUS: &str = "org.freedesktop.DBus";
+const BUS_PATH: &str = "/org/freedesktop/DBus";
 const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const ADAPTER: &str = "org.bluez.Adapter1";
@@ -44,8 +46,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(9);
 const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Time BlueZ has to answer an ordinary request.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
-/// Time BlueZ has to answer `Connect`. Much longer than we wait for a connection, because an
-/// abandoned request is watched until BlueZ has finished with it.
+/// Time BlueZ has to answer a request on the connection of a link, including `Connect`. It limits
+/// how long we wait, not how long BlueZ works: see [`Attempt`].
 const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(45);
 /// Polling interval while waiting for a scanned device.
 const SCAN_POLL: Duration = Duration::from_millis(250);
@@ -100,6 +102,14 @@ fn is_object_missing(error: &zbus::Error) -> bool {
     use zbus::fdo::Error::{UnknownInterface, UnknownMethod, UnknownObject};
     matches!(error, zbus::Error::FDO(error)
         if matches!(**error, UnknownObject(_) | UnknownMethod(_) | UnknownInterface(_)))
+}
+
+/// Whether the error only says that no answer came. The bus sends it in the place of a service
+/// that did not answer, so it says nothing about what the service did or still does.
+fn is_missing_answer(error: &zbus::Error) -> bool {
+    use zbus::fdo::Error::{Disconnected, NoReply, TimedOut, Timeout};
+    matches!(error, zbus::Error::FDO(error)
+        if matches!(**error, NoReply(_) | Timeout(_) | TimedOut(_) | Disconnected(_)))
 }
 
 /// The name of an error BlueZ defines, such as `org.bluez.Error.NotConnected`.
@@ -286,35 +296,160 @@ async fn with_discovery<T>(
     result.map(Some)
 }
 
+/// One run of BlueZ. A request it received ends with it. A bus never gives a unique name to a
+/// second client, and a restarted bus has another identifier.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Service {
+    bus: String,
+    name: String,
+}
+
+/// The BlueZ that runs now, if any.
+async fn current_service(connection: &Connection) -> zbus::Result<Option<Service>> {
+    let owner = connection
+        .call_method(Some(BUS), BUS_PATH, Some(BUS), "GetNameOwner", &(BLUEZ,))
+        .await;
+    let name = match owner {
+        Ok(reply) => reply.body().deserialize()?,
+        Err(error) if is_service_gone(&error) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let bus = connection
+        .call_method(Some(BUS), BUS_PATH, Some(BUS), "GetId", &())
+        .await?
+        .body()
+        .deserialize()?;
+    Ok(Some(Service { bus, name }))
+}
+
+/// What is known about the answer to a `Connect` request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Answer {
+    /// None yet.
+    Awaited,
+    /// None within the time limit of a D-Bus call. It can still come.
+    Late,
+    /// BlueZ answered, or the bus refused to deliver the request. Either way the request cannot
+    /// connect the device any more.
+    Given(Result<(), String>),
+    /// None can be received any more, for the given reason.
+    Unknown(String),
+}
+
 /// A `Connect` request that outlives the attempt that sent it. BlueZ goes on working on it when
 /// we stop waiting, and can still connect the device afterwards.
+///
+/// Only [`Answer::Given`] proves that BlueZ has finished. A time limit on our side, a lost D-Bus
+/// connection or the end of the observer proves nothing.
 #[derive(Debug, Clone)]
-struct Attempt(watch::Receiver<Option<Result<(), String>>>);
+struct Attempt {
+    /// The BlueZ that got the request.
+    service: Service,
+    answer: watch::Receiver<Answer>,
+    _observer: Arc<Observer>,
+}
+
+/// The task that waits for the answer, for as long as anyone needs to know it.
+#[derive(Debug)]
+struct Observer(JoinHandle<()>);
+
+impl Drop for Observer {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
 
 impl Attempt {
-    fn start(connection: &Connection, device: &OwnedObjectPath) -> Self {
-        let (answered, answer) = watch::channel(None);
-        let (connection, device) = (connection.clone(), device.clone());
-        // Not tied to the caller: this task ends with BlueZ's answer, or after its time limit.
-        tokio::spawn(async move {
-            let result = call(&connection, &device, DEVICE, "Connect").await;
-            answered.send_replace(Some(result.map_err(|error| error.to_string())));
+    fn start(connection: &Connection, service: Service, device: &OwnedObjectPath) -> Self {
+        let (answers, answer) = watch::channel(Answer::Awaited);
+        let (connection, name, device) = (connection.clone(), service.name.clone(), device.clone());
+        let observer = tokio::spawn(async move {
+            let late = || drop(answers.send_replace(Answer::Late));
+            let answer = request_connect(&connection, &name, &device, late).await;
+            tracing::debug!(device = device.as_str(), ?answer, "a connection request ended");
+            answers.send_replace(answer);
         });
-        Self(answer)
-    }
-
-    /// BlueZ's answer.
-    async fn answer(&mut self) -> Result<(), LinkError> {
-        let answer = self.0.wait_for(Option::is_some).await;
-        match answer.as_deref() {
-            Ok(Some(Ok(()))) => Ok(()),
-            Ok(Some(Err(error))) => Err(LinkError::Transport(error.clone())),
-            Ok(None) | Err(_) => Err(LinkError::Lost),
+        Self {
+            service,
+            answer,
+            _observer: Arc::new(Observer(observer)),
         }
     }
 
-    fn is_answered(&self) -> bool {
-        self.0.borrow().is_some() || self.0.has_changed().is_err()
+    /// Waits for the answer, but not beyond the time limit of a D-Bus call.
+    async fn result(&mut self) -> Result<(), LinkError> {
+        let answer = self.answer.wait_for(|answer| *answer != Answer::Awaited).await;
+        match answer.as_deref() {
+            Ok(Answer::Given(Ok(()))) => Ok(()),
+            Ok(Answer::Given(Err(error)) | Answer::Unknown(error)) => {
+                Err(LinkError::Transport(error.clone()))
+            }
+            Ok(Answer::Late) => Err(LinkError::Timeout("connect")),
+            Ok(Answer::Awaited) | Err(_) => Err(LinkError::Lost),
+        }
+    }
+
+    /// Whether BlueZ has finished with the request.
+    fn is_settled(&self) -> bool {
+        matches!(*self.answer.borrow(), Answer::Given(_))
+    }
+}
+
+/// Asks the given BlueZ to connect a device and waits for its answer as long as the D-Bus
+/// connection lives. `late` runs when the time limit of an ordinary call has passed.
+///
+/// An ordinary call forgets the request after its time limit, and the answer is lost.
+async fn request_connect(
+    connection: &Connection,
+    service: &str,
+    device: &OwnedObjectPath,
+    late: impl FnOnce(),
+) -> Answer {
+    let request = zbus::Message::method_call(device.as_str(), "Connect")
+        .destination(service)
+        .interface(DEVICE)
+        .build(&());
+    let request = match request {
+        Ok(request) => request,
+        Err(error) => return Answer::Given(Err(error.to_string())),
+    };
+    let serial = request.primary_header().serial_num();
+    // Opened first, so no answer is missed.
+    let mut messages = MessageStream::from(connection);
+    if let Err(error) = connection.send(&request).await {
+        // It may have left before the connection broke.
+        return Answer::Unknown(error.to_string());
+    }
+    let answer = async {
+        while let Some(message) = messages.next().await {
+            match message {
+                Ok(message) if message.header().reply_serial() == Some(serial) => return verdict(&message),
+                Ok(_) => {}
+                Err(error) => return Answer::Unknown(error.to_string()),
+            }
+        }
+        Answer::Unknown("the D-Bus connection ended".to_owned())
+    };
+    tokio::pin!(answer);
+    if let Some(limit) = connection.method_timeout() {
+        match timeout(limit, &mut answer).await {
+            Ok(answer) => return answer,
+            Err(_) => late(),
+        }
+    }
+    answer.await
+}
+
+/// What a reply to `Connect` says about the request.
+fn verdict(reply: &zbus::Message) -> Answer {
+    if reply.message_type() == MessageType::MethodReturn {
+        return Answer::Given(Ok(()));
+    }
+    let error = zbus::Error::from(reply.clone());
+    if is_missing_answer(&error) {
+        Answer::Unknown(error.to_string())
+    } else {
+        Answer::Given(Err(error.to_string()))
     }
 }
 
@@ -322,7 +457,15 @@ impl Attempt {
 #[derive(Debug, Clone)]
 struct HeldDevice {
     path: OwnedObjectPath,
+    /// The request to connect, until BlueZ is known to have finished with it.
     attempt: Option<Attempt>,
+}
+
+impl HeldDevice {
+    /// The request with which BlueZ can still connect the device, whatever its state is now.
+    fn open_request(&self) -> Option<&Attempt> {
+        self.attempt.as_ref().filter(|attempt| !attempt.is_settled())
+    }
 }
 
 /// The devices this process asked BlueZ to connect and has not seen disconnected since.
@@ -342,6 +485,8 @@ pub(crate) struct Bluez {
     held: Held,
     /// Time allowed for a disconnect to be confirmed.
     patience: Duration,
+    /// Time BlueZ has to answer a request on the connection of a link.
+    answer: Duration,
 }
 
 impl Bluez {
@@ -350,6 +495,7 @@ impl Bluez {
             bus: Bus::System,
             held: Held::default(),
             patience: DISCONNECT_TIMEOUT,
+            answer: ATTEMPT_TIMEOUT,
         }
     }
 
@@ -370,7 +516,7 @@ impl Bluez {
         found();
         // A dedicated connection per link, as Bleak uses, so BlueZ does not restore the
         // notification subscriptions of a previous session on reconnect.
-        let connection = self.bus.connect(ATTEMPT_TIMEOUT).await?;
+        let connection = self.bus.connect(self.answer).await?;
         // From here on BlueZ may hold a connection, whatever happens to this future. If this
         // fails or is dropped, `release` ends the connection and confirms it.
         let requested = |attempt| {
@@ -502,9 +648,13 @@ async fn connect(
         .await
         .map_err(|error| transport(&error))?;
     if flag(&current, "Connected") != Some(true) {
-        let mut attempt = Attempt::start(connection, device);
+        let service = current_service(connection)
+            .await
+            .map_err(|error| transport(&error))?
+            .ok_or_else(|| LinkError::Transport("BlueZ is not running".to_owned()))?;
+        let mut attempt = Attempt::start(connection, service, device);
         requested(attempt.clone());
-        attempt.answer().await?;
+        attempt.result().await?;
     }
     let current = properties(connection, device, DEVICE)
         .await
@@ -567,46 +717,69 @@ async fn device_state(bus: &Connection, device: &OwnedObjectPath) -> zbus::Resul
     }
 }
 
+/// Waits until an earlier `Connect` request cannot connect the device any more: BlueZ answered it,
+/// or forgot it together with the device, or the BlueZ that got it has ended. "Not connected" does
+/// not count, because BlueZ says so until the very moment it connects.
+async fn settle(bus: &Connection, path: &OwnedObjectPath, attempt: &Attempt) -> zbus::Result<()> {
+    while !attempt.is_settled()
+        && device_state(bus, path).await? != DeviceState::Gone
+        && current_service(bus).await?.as_ref() == Some(&attempt.service)
+    {
+        sleep(STATE_POLL).await;
+    }
+    Ok(())
+}
+
 /// Disconnects a held device and waits until BlueZ confirms it. Only then is it no longer held.
 ///
 /// The answer to `Disconnect` decides nothing: it can fail for a device that is disconnected and
-/// succeed while a connection is still being made. Neither does the end of our own monitoring.
-/// What counts is an explicit "not connected", or a device or service that no longer exists.
+/// succeed while a connection is still being made. Neither does the end of our own monitoring or
+/// waiting. What counts is that no request of ours is open any more, and then an explicit "not
+/// connected", or a device or service that no longer exists.
 async fn end_connection(
     bus: &Connection,
     held: &Held,
     address: &str,
     patience: Duration,
 ) -> Result<(), LinkError> {
-    let Some(HeldDevice { path, attempt }) = held.table().get(address).cloned() else {
+    let Some(device) = held.table().get(address).cloned() else {
         return Ok(());
     };
-    let disconnect = async || match call(bus, &path, DEVICE, "Disconnect").await {
+    let path = &device.path;
+    let disconnect = async || match call(bus, path, DEVICE, "Disconnect").await {
         Err(error) if method_error_name(&error) != Some(NOT_CONNECTED) => {
             tracing::debug!(%error, device = path.as_str(), "BlueZ refused to disconnect");
         }
         _ => {}
     };
     let confirmed = timeout(patience, async {
-        // This also cancels a request BlueZ is still working on.
+        let open = device.open_request();
+        // This also asks BlueZ to cancel a request it is still working on.
         disconnect().await;
-        if let Some(mut attempt) = attempt.filter(|attempt| !attempt.is_answered()) {
-            // Until BlueZ has answered the request, the device can connect at any moment, so a
-            // "not connected" would prove nothing. If it did connect, disconnect it again.
-            if attempt.answer().await.is_ok() {
-                tracing::debug!(device = path.as_str(), "a cancelled connection was still made");
+        if let Some(attempt) = open {
+            settle(bus, path, attempt).await?;
+            if let Some(device) = held.table().get_mut(address) {
+                device.attempt = None;
             }
+            // The request may have connected the device in the meantime.
             disconnect().await;
         }
         loop {
-            match device_state(bus, &path).await {
-                Ok(DeviceState::Disconnected | DeviceState::Gone) => return Ok(()),
-                Ok(DeviceState::Connected | DeviceState::Unknown) => sleep(STATE_POLL).await,
-                Err(error) => return Err(transport(&error)),
+            match device_state(bus, path).await? {
+                DeviceState::Disconnected | DeviceState::Gone => return Ok(()),
+                DeviceState::Connected | DeviceState::Unknown => sleep(STATE_POLL).await,
             }
         }
     });
-    confirmed.await.map_err(|_| LinkError::Timeout("disconnect"))??;
+    let Ok(result) = confirmed.await else {
+        let device = held.table().get(address).cloned();
+        return Err(if device.is_some_and(|device| device.open_request().is_some()) {
+            LinkError::Transport("BlueZ has not finished an earlier connection request".to_owned())
+        } else {
+            LinkError::Timeout("disconnect")
+        });
+    };
+    result.map_err(|error: zbus::Error| transport(&error))?;
     held.table().remove(address);
     Ok(())
 }

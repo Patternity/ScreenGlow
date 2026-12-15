@@ -3,7 +3,13 @@
 //! The simulation answers like BlueZ is documented to, and in ways it should not. It shows that
 //! this code draws the right conclusions from such answers, not that a real BlueZ gives them.
 
+use screenglow_core::color::Rgb8;
+use screenglow_core::engine::backend::{DeviceOutput, LinkState, OutputFrame};
+use screenglow_core::model::{DeviceId, Transport};
+
+use super::super::{SimulatedNetwork, SurpLifeDriver};
 use super::*;
+use crate::{DriverRegistry, Scheduler, SchedulerHandle, SchedulerLimits};
 
 fn variant(value: Variant<'static>) -> OwnedVariant {
     OwnedVariant::try_from(value).expect("owned variant")
@@ -135,6 +141,12 @@ struct World {
     /// Whether `Connect` stays unanswered until [`FakeBluez::finish_connect`].
     slow_connect: bool,
     pending: Vec<(Connection, zbus::Message)>,
+    /// The unique name of this run of BlueZ.
+    owner: String,
+    /// A real bus to use instead of direct connections.
+    bus: Option<String>,
+    /// Whether a `Connect` ever came while the lamp was connected or being connected.
+    overlapped: bool,
     links: Vec<Connection>,
     calls: Vec<String>,
 }
@@ -153,6 +165,9 @@ impl FakeBluez {
             on_disconnect: OnDisconnect::Works,
             slow_connect: false,
             pending: Vec::new(),
+            owner: ":1.1".to_owned(),
+            bus: None,
+            overlapped: false,
             links: Vec::new(),
             calls: Vec::new(),
         })))
@@ -167,6 +182,7 @@ impl FakeBluez {
             bus: Bus::Simulated(self.clone()),
             held: Held::default(),
             patience: Duration::from_millis(1500),
+            answer: ATTEMPT_TIMEOUT,
         }
     }
 
@@ -176,6 +192,9 @@ impl FakeBluez {
 
     /// A new client connection, served by a task of its own.
     pub(super) fn accept(&self) -> Builder<'static> {
+        if let Some(address) = &self.world().bus {
+            return Builder::address(address.as_str());
+        }
         let (ours, theirs) = std::os::unix::net::UnixStream::pair().expect("socket pair");
         let bluez = self.clone();
         tokio::spawn(async move {
@@ -194,11 +213,58 @@ impl FakeBluez {
         Builder::unix_stream(ours).p2p()
     }
 
+    /// Starts a run of BlueZ on a real bus. It ends when its connection is closed.
+    async fn serve_on(&self, address: &str) -> Connection {
+        let service = Builder::address(address)
+            .name(BLUEZ)
+            .build()
+            .await
+            .expect("the name is free");
+        {
+            let mut world = self.world();
+            world.bus = Some(address.to_owned());
+            world.owner = service.unique_name().expect("on a bus").to_string();
+        }
+        let (bluez, connection) = (self.clone(), service.clone());
+        let mut requests = MessageStream::from(&service);
+        tokio::spawn(async move {
+            while let Some(Ok(request)) = requests.next().await {
+                if request.message_type() == MessageType::MethodCall {
+                    bluez.answer(&connection, request).await;
+                }
+            }
+        });
+        service
+    }
+
     /// Breaks every open client connection, as a crash of the bus would.
     async fn cut_connections(&self) {
         let links = std::mem::take(&mut self.world().links);
         for link in links {
             link.close().await.expect("closed");
+        }
+    }
+
+    /// Ends BlueZ, with everything it was doing, and starts it again.
+    fn restart(&self) {
+        let mut world = self.world();
+        world.pending.clear();
+        world.connected = false;
+        world.owner = ":1.2".to_owned();
+    }
+
+    /// Answers a slow `Connect` in the place of BlueZ, as a bus with a time limit of its own does.
+    async fn give_up_connect(&self) {
+        let pending = std::mem::take(&mut self.world().pending);
+        for (service, request) in pending {
+            service
+                .reply_error(
+                    &request.header(),
+                    "org.freedesktop.DBus.Error.NoReply",
+                    &"simulated",
+                )
+                .await
+                .expect("reply");
         }
     }
 
@@ -290,7 +356,27 @@ impl FakeBluez {
             .unwrap_or_default();
         self.world().calls.push(call.clone());
         let error = |name: &'static str| service.reply_error(&header, name, &"simulated");
-        if !self.world().running {
+        let (running, owner) = {
+            let world = self.world();
+            (world.running, world.owner.clone())
+        };
+        // The bus itself, which also runs without BlueZ.
+        if call == "GetId" {
+            service.reply(&header, &"simulated bus").await.expect("reply");
+            return;
+        }
+        if call == "GetNameOwner" && running {
+            service.reply(&header, &owner).await.expect("reply");
+            return;
+        }
+        if call == "GetNameOwner" {
+            error("org.freedesktop.DBus.Error.NameHasNoOwner")
+                .await
+                .expect("reply");
+            return;
+        }
+        let addressee = header.destination().map(ToString::to_string);
+        if !running || (addressee.as_deref() != Some(BLUEZ) && addressee != Some(owner)) {
             error("org.freedesktop.DBus.Error.ServiceUnknown")
                 .await
                 .expect("reply");
@@ -307,11 +393,15 @@ impl FakeBluez {
             "GetManagedObjects" => service.reply(&header, &self.objects()).await,
             "GetAll" => service.reply(&header, &self.device(false)).await,
             "Connect" => {
-                if self.world().slow_connect {
-                    self.world().pending.push((service.clone(), request.clone()));
-                    return;
+                {
+                    let mut world = self.world();
+                    world.overlapped |= world.connected || !world.pending.is_empty();
+                    if world.slow_connect {
+                        world.pending.push((service.clone(), request.clone()));
+                        return;
+                    }
+                    world.connected = true;
                 }
-                self.world().connected = true;
                 service.reply(&header, &()).await
             }
             "Disconnect" => {
@@ -528,4 +618,323 @@ async fn an_unanswered_request_keeps_the_lamp_held() {
     fake.finish_connect(true).await;
     bluez.release(ADDRESS).await.expect("confirmed");
     assert!(!fake.world().connected && !is_held(&bluez));
+}
+
+/// Starts a connection that BlueZ does not finish before the D-Bus call itself times out.
+async fn timed_out_connect(fake: &FakeBluez) -> Bluez {
+    let bluez = Bluez {
+        patience: Duration::from_millis(400),
+        answer: Duration::from_millis(100),
+        ..fake.bluez()
+    };
+    fake.world().slow_connect = true;
+    let started = Instant::now();
+    let opened = bluez.open(ADDRESS, || {}).await;
+    assert!(opened.is_err(), "the local call gave up");
+    assert!(
+        started.elapsed() < CONNECT_TIMEOUT / 2,
+        "because of its own time limit"
+    );
+    let world = fake.world();
+    assert_eq!(world.pending.len(), 1, "BlueZ still works on the request");
+    assert!(!world.connected);
+    drop(world);
+    bluez
+}
+
+#[tokio::test]
+async fn a_local_timeout_does_not_settle_the_request() {
+    let fake = FakeBluez::new();
+    let bluez = timed_out_connect(&fake).await;
+    // BlueZ reports "not connected", however often it is asked.
+    for _ in 0..2 {
+        let released = bluez.release(ADDRESS).await;
+        assert!(released.is_err(), "released while BlueZ may still connect");
+        assert!(is_held(&bluez));
+    }
+    // The request that timed out here succeeds there.
+    fake.finish_connect(true).await;
+    assert!(fake.world().connected && is_held(&bluez));
+    bluez.release(ADDRESS).await.expect("confirmed");
+    assert!(!fake.world().connected && !is_held(&bluez));
+}
+
+/// How this process stops seeing the answer to its request.
+#[derive(Debug, Clone, Copy)]
+enum Blindness {
+    LocalTimeout,
+    ConnectionLost,
+    BusGaveUp,
+    ObserverGone,
+}
+
+/// What happens to BlueZ afterwards, while it says that the lamp is not connected.
+#[derive(Debug, Clone, Copy)]
+enum Then {
+    Nothing,
+    DeviceRemoved,
+    ServiceStopped,
+    ServiceRestarted,
+}
+
+#[tokio::test]
+async fn an_unseen_answer_is_settled_only_by_the_end_of_the_device_or_the_service() {
+    use Blindness::{BusGaveUp, ConnectionLost, LocalTimeout, ObserverGone};
+    use Then::{DeviceRemoved, Nothing, ServiceRestarted, ServiceStopped};
+    let mut checks = tokio::task::JoinSet::new();
+    for blindness in [LocalTimeout, ConnectionLost, BusGaveUp, ObserverGone] {
+        for then in [Nothing, DeviceRemoved, ServiceStopped, ServiceRestarted] {
+            checks.spawn(async move {
+                let case = format!("{blindness:?}, then {then:?}");
+                let fake = FakeBluez::new();
+                let bluez = match blindness {
+                    LocalTimeout => timed_out_connect(&fake).await,
+                    _ => Bluez {
+                        patience: Duration::from_millis(400),
+                        ..abandoned_connect(&fake).await
+                    },
+                };
+                match blindness {
+                    LocalTimeout => {}
+                    ConnectionLost => fake.cut_connections().await,
+                    BusGaveUp => fake.give_up_connect().await,
+                    ObserverGone => {
+                        let mut held = bluez.held.table();
+                        let device = held.get_mut(ADDRESS).expect("held");
+                        // Nobody will ever send an answer through this channel.
+                        device.attempt.as_mut().expect("a request").answer =
+                            watch::channel(Answer::Awaited).1;
+                    }
+                }
+                let early = bluez.release(ADDRESS).await;
+                assert!(early.is_err() && is_held(&bluez), "{case}: {early:?}");
+                match then {
+                    Nothing => {}
+                    DeviceRemoved => fake.world().listed = false,
+                    ServiceStopped => fake.world().running = false,
+                    ServiceRestarted => fake.restart(),
+                }
+                let confirmed = !matches!(then, Nothing);
+                let result = bluez.release(ADDRESS).await;
+                assert_eq!(result.is_ok(), confirmed, "{case}: {result:?}");
+                assert_eq!(is_held(&bluez), !confirmed, "{case}");
+            });
+        }
+    }
+    while let Some(check) = checks.join_next().await {
+        check.expect("case");
+    }
+}
+
+#[tokio::test]
+async fn a_failed_request_that_timed_out_locally_is_settled_by_the_late_answer() {
+    let fake = FakeBluez::new();
+    let bluez = timed_out_connect(&fake).await;
+    assert!(bluez.release(ADDRESS).await.is_err());
+    fake.finish_connect(false).await;
+    bluez.release(ADDRESS).await.expect("confirmed");
+    assert!(!is_held(&bluez));
+}
+
+#[tokio::test]
+async fn an_open_request_also_keeps_a_closed_link_held() {
+    let fake = FakeBluez::new();
+    let bluez = Bluez {
+        patience: Duration::from_millis(400),
+        ..fake.bluez()
+    };
+    let link = open(&bluez).await;
+    // The lamp is disconnected while another request of ours is open.
+    fake.world().slow_connect = true;
+    let service = current_service(&link.connection)
+        .await
+        .expect("answer")
+        .expect("runs");
+    let path = OwnedObjectPath::try_from(PATH).expect("path");
+    let attempt = Attempt::start(&link.connection, service, &path);
+    bluez.held.table().get_mut(ADDRESS).expect("held").attempt = Some(attempt);
+    while fake.world().pending.is_empty() {
+        sleep(Duration::from_millis(10)).await;
+    }
+    let closed = link.close().await;
+    assert!(!fake.world().connected);
+    assert_eq!(
+        closed.expect_err("not confirmed").to_string(),
+        "BlueZ has not finished an earlier connection request"
+    );
+    assert!(is_held(&bluez));
+    fake.finish_connect(true).await;
+    bluez.release(ADDRESS).await.expect("confirmed");
+    assert!(!fake.world().connected && !is_held(&bluez));
+}
+
+// ----- the same through the scheduler --------------------------------------------------
+
+/// Runs the driver, with a BlueZ that does not finish the first connection before the D-Bus call
+/// times out, for one lamp that the room has under two spellings.
+struct Contest {
+    fake: FakeBluez,
+    scheduler: Scheduler,
+    handle: SchedulerHandle,
+    first: DeviceId,
+    second: DeviceId,
+}
+
+const UNFINISHED: &str = "BlueZ has not finished an earlier connection request";
+
+impl Contest {
+    fn start() -> Self {
+        let fake = FakeBluez::new();
+        fake.world().slow_connect = true;
+        let mut registry = DriverRegistry::new();
+        registry
+            .register(SurpLifeDriver {
+                simulated: SimulatedNetwork::new(),
+                bluetooth: true,
+                bluez: Bluez {
+                    patience: Duration::from_millis(300),
+                    answer: Duration::from_millis(100),
+                    ..fake.bluez()
+                },
+            })
+            .expect("registered");
+        let limits = SchedulerLimits {
+            shutdown: Duration::from_secs(2),
+            ..SchedulerLimits::default()
+        };
+        let scheduler = Scheduler::start_with(registry, limits).expect("started");
+        let light = |address: &str| DeviceId::new(Transport::Ble, address);
+        let contest = Self {
+            fake,
+            handle: scheduler.handle(),
+            scheduler,
+            first: light(ADDRESS),
+            second: light(&ADDRESS.to_lowercase()),
+        };
+        contest.show(&contest.first);
+        // Either the release fails, or the lamp is taken for free and connected again.
+        wait("the end of the first attempt", || {
+            contest.state(&contest.first) == LinkState::DisconnectError(UNFINISHED.to_owned())
+                || contest.fake.count("Connect") > 1
+        });
+        assert_eq!(contest.fake.count("Connect"), 1, "nobody else may connect");
+        contest
+    }
+
+    fn show(&self, device: &DeviceId) {
+        let colors = vec![Rgb8::default(); 18];
+        let frame = OutputFrame {
+            colors: colors.into(),
+            rate: 20,
+        };
+        self.handle.publish(HashMap::from([(device.clone(), frame)]));
+    }
+
+    fn state(&self, device: &DeviceId) -> LinkState {
+        let statuses = self.handle.statuses();
+        statuses
+            .get(device)
+            .map_or(LinkState::Disconnected, |status| status.state.clone())
+    }
+}
+
+fn wait(what: &str, condition: impl Fn() -> bool) {
+    let started = Instant::now();
+    while !condition() {
+        assert!(started.elapsed() < Duration::from_secs(8), "timed out: {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn nobody_connects_to_a_lamp_while_bluez_may_still_finish_an_older_request() {
+    let contest = Contest::start();
+    let fake = &contest.fake;
+    // The other spelling wants the lamp now.
+    contest.show(&contest.second);
+    let releases = fake.count("Disconnect");
+    wait("more attempts to release", || {
+        assert_eq!(fake.count("Connect"), 1, "nobody else may connect");
+        fake.count("Disconnect") >= releases + 2
+    });
+    assert_eq!(contest.state(&contest.second), LinkState::Waiting);
+    assert_eq!(
+        contest.state(&contest.first),
+        LinkState::DisconnectError(UNFINISHED.to_owned())
+    );
+
+    // BlueZ connects the lamp after all. That connection is ended before the next one starts.
+    fake.world().slow_connect = false;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime")
+        .block_on(fake.finish_connect(true));
+    wait("the second spelling", || fake.count("Connect") == 2);
+    assert!(!fake.world().overlapped, "never two connections at once");
+    contest.scheduler.close().expect("everything released");
+    assert!(!fake.world().connected);
+}
+
+#[test]
+fn an_unfinished_request_is_reported_when_the_scheduler_stops() {
+    let Contest { scheduler, first, .. } = Contest::start();
+    let error = scheduler.close().expect_err("BlueZ may still connect the lamp");
+    assert_eq!(error.devices, [(first, UNFINISHED.to_owned())]);
+    assert!(error.drivers.is_empty(), "{error}");
+}
+
+/// The simulation behind a real message bus, which delivers, refuses and replaces answers by its
+/// own rules: `cargo test -- --ignored a_real_bus`.
+#[tokio::test]
+#[ignore = "needs dbus-daemon"]
+async fn a_real_bus_behaves_as_the_simulation_assumes() {
+    use std::io::BufRead;
+
+    struct Daemon(std::process::Child);
+    impl Drop for Daemon {
+        fn drop(&mut self) {
+            self.0.kill().expect("stopped");
+            self.0.wait().expect("stopped");
+        }
+    }
+
+    let mut daemon = Daemon(
+        std::process::Command::new("dbus-daemon")
+            .args(["--session", "--nofork", "--nopidfile", "--print-address=1"])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("dbus-daemon"),
+    );
+    let mut address = String::new();
+    std::io::BufReader::new(daemon.0.stdout.take().expect("output"))
+        .read_line(&mut address)
+        .expect("address");
+    let address = address.trim();
+
+    // An answer that comes after the local time limit still settles the request.
+    let fake = FakeBluez::new();
+    let service = fake.serve_on(address).await;
+    let bluez = timed_out_connect(&fake).await;
+    assert!(bluez.release(ADDRESS).await.is_err() && is_held(&bluez));
+    fake.finish_connect(true).await;
+    bluez.release(ADDRESS).await.expect("settled by the answer");
+    assert!(!fake.world().connected && !is_held(&bluez));
+
+    // When BlueZ ends, the bus answers in its place. That settles nothing; the end itself does.
+    let bluez = timed_out_connect(&fake).await;
+    assert!(bluez.release(ADDRESS).await.is_err() && is_held(&bluez));
+    let unanswered = bluez.held.table()[ADDRESS].attempt.clone().expect("a request");
+    fake.world().pending.clear();
+    service.close().await.expect("closed");
+    let _second_run = fake.serve_on(address).await;
+    let mut answer = unanswered.answer.clone();
+    let answer = answer.wait_for(|answer| *answer != Answer::Late).await;
+    assert!(matches!(answer.as_deref(), Ok(Answer::Unknown(_))), "{answer:?}");
+    assert!(!unanswered.is_settled());
+    bluez
+        .release(ADDRESS)
+        .await
+        .expect("settled by the end of that BlueZ");
+    assert!(!is_held(&bluez));
 }
