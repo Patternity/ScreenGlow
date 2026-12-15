@@ -254,7 +254,8 @@ Two rules make this work:
 | USB, serial | `Endpoint::new("usb", …)`, `Endpoint::new("serial", …)` with a stable serial number or path |
 | Emulation | `Endpoint::private(&driver, …)`: never equal to anything of another driver |
 
-`endpoint` is a pure computation on the identity: no I/O, no DNS lookup, no waiting for a lock. It runs often.
+`endpoint` is a pure computation on the identity: no I/O, no DNS lookup, no waiting for a lock. It runs often,
+and its result is remembered: the same identity must always give the same endpoint.
 
 **Several outputs on one controller.** Each output that is a light of its own needs its own identity and its
 own endpoint, for example `192.0.2.7:7777/2`. The scheduler then opens one connection per output, at the same
@@ -369,6 +370,9 @@ working. Restarting ScreenGlow ends a quarantine.
   information is not a confirmation.
 - A request that could still connect the device is open: wait for its answer, then end what it did. A
   "not connected" before that proves nothing.
+- Your own time limit for that answer ran out, or you can no longer receive it: an error. The service does not
+  know that you stopped waiting. Most libraries forget a call after its time limit, so keep listening for the
+  late answer, or wait until the device or the service is gone. Restarting the service ends its requests.
 - A thread of yours may still use the device: an error until it has ended.
 
 `close` follows the same rules. The SurpLife driver uses one function for both.

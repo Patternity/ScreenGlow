@@ -29,7 +29,7 @@ All notable changes to ScreenGlow are documented here. Versions follow
 - A discovered light that could not be saved no longer blocks saving the room; it is not added.
 - Closing the application no longer waits without limit for a light that does not answer.
 - A lamp is only treated as disconnected when BlueZ says so explicitly. A cancelled connection that BlueZ
-  completes later is ended before the lamp is used again.
+  completes later is ended before the lamp is used again, also if BlueZ needs longer than a D-Bus call may take.
 - One light that hangs while it is searched for, connected or closed no longer affects lights of other drivers.
 
 ## [0.1.0] - 2026-12-15
