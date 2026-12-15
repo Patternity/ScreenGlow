@@ -2,7 +2,7 @@
 //!
 //! Linux uses a StatusNotifierItem over D-Bus (`ksni`, pure Rust; shown by KDE, by GNOME with
 //! the AppIndicator extension that Ubuntu enables, and by most other desktops). Windows uses the
-//! notification area (`tray-icon`). The window is only ever hidden while a tray host is
+//! notification area and macOS a status item in the menu bar (both with `tray-icon`). The window is only ever hidden while a tray host is
 //! actually present, so the application can never become unreachable.
 
 use std::sync::Arc;
@@ -85,7 +85,7 @@ impl std::fmt::Debug for Tray {
 
 impl Tray {
     /// Creates the tray icon; `None` when the desktop has no tray host. Must run on the
-    /// thread that owns the window's event loop (required on Windows).
+    /// thread that owns the window's event loop (required on Windows and macOS).
     /// Starts the icon. With `wait_for_host` (a login launch, which can run before the
     /// desktop's tray host), a missing host is not an error: the icon appears when the host
     /// does, and [`available`](Self::available) stays false until then.
@@ -354,7 +354,7 @@ mod platform {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod platform {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -366,8 +366,15 @@ mod platform {
     use super::{TrayAction, TrayState, Wake};
     use crate::icon;
 
+    #[cfg(target_os = "macos")]
+    fn tray_icon() -> Result<Icon, Box<dyn std::error::Error>> {
+        let data = icon::decode(icon::STATUS_ITEM)?;
+        Ok(Icon::from_rgba(data.rgba, data.width, data.height)?)
+    }
+
     /// The executable's icon resource at the notification area size of the current DPI; the
     /// embedded PNG where the executable has none (the console executable).
+    #[cfg(windows)]
     fn tray_icon() -> Result<Icon, Box<dyn std::error::Error>> {
         Icon::from_resource(icon::RESOURCE_ID, None).or_else(|error| {
             tracing::info!(%error, "no icon resource in this executable; using the embedded tray icon");
@@ -424,7 +431,8 @@ mod platform {
                 .with_tooltip(state.tooltip())
                 .with_icon(tray_icon()?)
                 .with_menu(Box::new(menu))
-                .with_menu_on_left_click(false)
+                // A click on a status item opens its menu on macOS and the window on Windows.
+                .with_menu_on_left_click(cfg!(target_os = "macos"))
                 .build()?;
             let menu_sender = sender.clone();
             let menu_wake = Arc::clone(&wake);
@@ -447,6 +455,7 @@ mod platform {
                     button_state: MouseButtonState::Up,
                     ..
                 } = event
+                    && cfg!(windows)
                     && sender.send(TrayAction::ToggleWindow).is_ok()
                 {
                     wake();
@@ -479,7 +488,7 @@ mod platform {
     }
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 mod platform {
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;

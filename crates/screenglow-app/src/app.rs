@@ -143,6 +143,9 @@ pub(crate) struct ScreenGlowApp {
     pub(crate) tray: Option<Tray>,
     /// The window is hidden to the tray.
     pub(crate) hidden: bool,
+    /// The Dock and the activation of the application.
+    #[cfg(target_os = "macos")]
+    dock: crate::macos::Dock,
     /// Hide to the tray at the first opportunity (`--tray` or a login launch).
     pub(crate) pending_tray_start: bool,
     /// A login launch minimized the window while waiting for the tray host.
@@ -211,6 +214,8 @@ impl ScreenGlowApp {
             compare_natural: false,
             tray,
             hidden: false,
+            #[cfg(target_os = "macos")]
+            dock: crate::macos::Dock::new(context),
             pending_tray_start,
             waiting_for_tray: false,
             update_notified: None,
@@ -463,7 +468,13 @@ impl ScreenGlowApp {
                     pending.launch();
                 }
             });
-            let _ = self.exit_cleanup.send(cleanup);
+            if cfg!(target_os = "macos") {
+                // "Quit" from the application menu ends the process right after this call; the event
+                // loop does not return to whoever would run the cleanup.
+                cleanup();
+            } else {
+                let _ = self.exit_cleanup.send(cleanup);
+            }
         }
     }
 
@@ -673,11 +684,15 @@ impl ScreenGlowApp {
         if self.tray_available() && !self.hidden {
             context.send_viewport_cmd(egui::ViewportCommand::Visible(false));
             self.hidden = true;
+            #[cfg(target_os = "macos")]
+            self.dock.hide();
         }
     }
 
     fn show_from_tray(&mut self, context: &egui::Context) {
         if self.hidden {
+            #[cfg(target_os = "macos")]
+            self.dock.show();
             context.send_viewport_cmd(egui::ViewportCommand::Visible(true));
             context.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             context.send_viewport_cmd(egui::ViewportCommand::Focus);
@@ -717,6 +732,11 @@ impl ScreenGlowApp {
                     context.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             }
+        }
+        // Opening the running application again, for example in the Finder, only activates it.
+        #[cfg(target_os = "macos")]
+        if self.hidden && self.dock.activated() {
+            self.show_from_tray(context);
         }
         let available = self.tray_available();
         let wait_for_tray = self

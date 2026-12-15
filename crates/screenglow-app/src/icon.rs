@@ -57,8 +57,12 @@ pub(crate) const TRAY: [Image; 6] = [
 #[cfg(windows)]
 pub(crate) const TRAY_FALLBACK: Image = image!(32);
 
+/// The status item in the menu bar, scaled to its height by the system.
+#[cfg(target_os = "macos")]
+pub(crate) const STATUS_ITEM: Image = image!(64);
+
 /// The renditions installed into the user's hicolor icon theme for the desktop launcher.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 pub(crate) const HICOLOR: [Image; 10] = [
     image!(16),
     image!(22),
@@ -122,12 +126,14 @@ mod tests {
         TRAY.into_iter().for_each(check);
         #[cfg(windows)]
         check(TRAY_FALLBACK);
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        check(STATUS_ITEM);
+        #[cfg(target_os = "linux")]
         HICOLOR.into_iter().for_each(check);
         assert_eq!(window_icon().width, 256);
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     #[test]
     fn hicolor_sizes_are_distinct_and_ascending() {
         assert!(HICOLOR.windows(2).all(|pair| pair[0].size < pair[1].size));

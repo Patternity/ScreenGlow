@@ -25,9 +25,11 @@ mod icon;
 mod inspector;
 mod instance;
 mod integration_ui;
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 mod launcher;
 mod logging;
+#[cfg(target_os = "macos")]
+mod macos;
 mod names;
 mod neon;
 mod power_sync;
@@ -61,6 +63,8 @@ use screenglow_devices::surplife::SimulatedNetwork;
 use screenglow_devices::{DriverOptions, Scheduler, builtin_drivers};
 #[cfg(target_os = "linux")]
 use screenglow_platform::linux::{PipeWireMonitor as PlaybackMonitor, resource_usage};
+#[cfg(target_os = "macos")]
+use screenglow_platform::macos::{CoreAudioMonitor as PlaybackMonitor, resource_usage};
 #[cfg(windows)]
 use screenglow_platform::windows::{WasapiMonitor as PlaybackMonitor, resource_usage};
 use screenglow_sglp::{GameServer, Notifier};
@@ -307,7 +311,7 @@ fn prepare(options: &Options, paths: ConfigPaths, migration: Option<String>) -> 
     } else {
         (None, Vec::new(), Some("No native X11 display".to_owned()))
     };
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     let (display, outputs, display_error) = bootstrap::open_display();
     if let Some(error) = &display_error {
         tracing::warn!(%error, "screen capture unavailable");
@@ -373,7 +377,7 @@ fn prepare(options: &Options, paths: ConfigPaths, migration: Option<String>) -> 
 }
 
 /// Sets `flag` and wakes the window on SIGINT or SIGTERM.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn watch_signals(flag: Arc<AtomicBool>, context: Arc<OnceLock<egui::Context>>) -> anyhow::Result<()> {
     use signal_hook::consts::{SIGINT, SIGTERM};
     let mut signals =
@@ -396,7 +400,7 @@ fn watch_signals(flag: Arc<AtomicBool>, context: Arc<OnceLock<egui::Context>>) -
 #[expect(unsafe_code, reason = "registers a process-lifetime Win32 console callback")]
 #[expect(
     clippy::unnecessary_wraps,
-    reason = "shares the fallible signature of the Linux signal handler"
+    reason = "shares the fallible signature of the Unix signal handler"
 )]
 fn watch_signals(flag: Arc<AtomicBool>, context: Arc<OnceLock<egui::Context>>) -> anyhow::Result<()> {
     use windows::Win32::System::Console::{CTRL_BREAK_EVENT, CTRL_C_EVENT, SetConsoleCtrlHandler};
@@ -461,11 +465,17 @@ fn close_after(seconds: f64, flag: Arc<AtomicBool>, context: Arc<OnceLock<egui::
 }
 
 /// The background update checker of the window.
+///
+/// Not on macOS: replacing the executables inside a signed application bundle would break its
+/// signature. There the complete application is replaced by hand.
 fn start_updates(
     paths: &ConfigPaths,
     settings: &screenglow_core::model::UpdateSettings,
     context: &egui::Context,
 ) -> Option<updates::UpdateService> {
+    if cfg!(target_os = "macos") {
+        return None;
+    }
     let context = context.clone();
     updates::UpdateService::start(paths, settings, Arc::new(move || context.request_repaint()))
         .map_err(|error| tracing::warn!(%error, "software updates are unavailable"))
@@ -507,16 +517,16 @@ fn listen_for_activation(
 
 /// `--install-launcher` (`install`) or `--remove-launcher`: the user's application menu entry.
 fn launcher_command(install: bool, paths: &ConfigPaths) -> ExitCode {
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     let result = if paths.profile == Profile::Standard {
         launcher::run_command(install, paths.state.clone())
     } else {
         Err("the desktop launcher belongs to the standard profile; omit --config-root".to_owned())
     };
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     let result: Result<String, String> = {
         let _ = (install, paths);
-        Err("the desktop launcher is Linux-only; Windows shows the icon of screenglow.exe itself".to_owned())
+        Err("the desktop launcher is Linux-only; elsewhere the program itself carries its icon".to_owned())
     };
     match result {
         Ok(message) => {
@@ -532,11 +542,11 @@ fn launcher_command(install: bool, paths: &ConfigPaths) -> ExitCode {
 
 /// The application menu entry follows the copy the user starts; other profiles never touch it.
 fn register_launcher(paths: &ConfigPaths) {
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     if paths.profile == Profile::Standard {
         launcher::refresh_in_background(paths.state.clone());
     }
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     let _ = paths;
 }
 

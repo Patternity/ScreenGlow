@@ -127,7 +127,12 @@ pub(crate) fn open_folder(directory: &Path) -> io::Result<()> {
 
 #[cfg(not(windows))]
 fn open_with_platform(directory: &Path) -> io::Result<()> {
-    let mut child = std::process::Command::new("xdg-open")
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let mut child = std::process::Command::new(opener)
         .arg(directory)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())

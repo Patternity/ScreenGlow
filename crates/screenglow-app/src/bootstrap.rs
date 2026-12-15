@@ -10,6 +10,8 @@ use screenglow_core::engine::backend::{DisplayBackend, Output};
 use screenglow_core::model::{Light, Screen, Settings};
 #[cfg(target_os = "linux")]
 use screenglow_platform::linux::X11Display as NativeDisplay;
+#[cfg(target_os = "macos")]
+use screenglow_platform::macos::QuartzDisplay as NativeDisplay;
 #[cfg(windows)]
 use screenglow_platform::windows::DxgiDisplay as NativeDisplay;
 
@@ -147,7 +149,7 @@ pub(crate) fn seed(settings: &mut Settings, outputs: &[Output]) {
     }
 }
 
-/// Opens the X11 backend and lists outputs; failures leave Static and Events usable.
+/// Opens the display backend and lists outputs; failures leave Static and Events usable.
 pub(crate) fn open_display() -> (Option<Box<dyn DisplayBackend>>, Vec<Output>, Option<String>) {
     match NativeDisplay::open() {
         Ok(mut display) => match display.outputs() {

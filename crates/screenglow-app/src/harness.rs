@@ -211,13 +211,13 @@ impl TestApp {
 
     /// Ends the application as closing the window does and returns how long the hardware took.
     pub(crate) fn quit(&mut self) -> Duration {
-        self.app.shutdown();
-        let cleanup = self
-            .cleanup
-            .try_recv()
-            .expect("the window handed over its cleanup");
         let start = Instant::now();
-        cleanup();
+        self.app.shutdown();
+        // On macOS the cleanup has already run.
+        if !cfg!(target_os = "macos") {
+            let cleanup = self.cleanup.try_recv();
+            cleanup.expect("the window hands over its cleanup")();
+        }
         start.elapsed()
     }
 

@@ -1,9 +1,11 @@
-//! Login autostart: an XDG autostart entry on Linux and the user's Run key on Windows.
+//! Login autostart: an XDG autostart entry on Linux, the user's Run key on Windows and a launch
+//! agent on macOS.
 //!
 //! The registration lives in the operating system, so its actual state is always read back
 //! from there; the configuration only records the user's intent. ScreenGlow changes nothing
-//! but its own entry: `screenglow.desktop` carrying `X-ScreenGlow-Autostart`, or the
-//! `ScreenGlow` Run value that starts `screenglow.exe --autostart`. A same-named entry
+//! but its own entry: `screenglow.desktop` carrying `X-ScreenGlow-Autostart`, the `ScreenGlow` Run
+//! value that starts `screenglow.exe --autostart`, or the launch agent that carries
+//! `ScreenGlowAutostart`. A same-named entry
 //! without those marks belongs to someone else and is left alone. An entry the user disabled
 //! in the desktop's startup settings is reported as disabled and never re-enabled behind
 //! the user's back.
@@ -140,7 +142,16 @@ pub(crate) fn gui_executable() -> Result<PathBuf, String> {
 }
 
 /// The platform backend for the standard profile.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub(crate) fn system_backend() -> Option<Box<dyn Backend>> {
+    let home = screenglow_core::config::BaseDirectories::from_environment().home?;
+    Some(Box::new(launch_agent::LaunchAgent::new(
+        &home.join("Library").join("LaunchAgents"),
+    )))
+}
+
+/// The platform backend for the standard profile.
+#[cfg(not(any(windows, target_os = "macos")))]
 pub(crate) fn system_backend() -> Option<Box<dyn Backend>> {
     let base = screenglow_core::config::BaseDirectories::from_environment();
     let config_home = base
@@ -161,8 +172,187 @@ pub(crate) fn system_backend() -> Option<Box<dyn Backend>> {
     Some(Box::new(windows_run::RunKey))
 }
 
+/// Launch agents of the user on macOS: launchd starts them at login.
+#[cfg(any(target_os = "macos", test))]
+mod launch_agent {
+    use std::io;
+    use std::path::{Path, PathBuf};
+
+    use super::{Backend, FLAG, Registration};
+
+    const LABEL: &str = "org.patternity.screenglow";
+    /// Marks the agent ScreenGlow wrote. launchd ignores keys it does not know.
+    const OWNER_KEY: &str = "ScreenGlowAutostart";
+
+    /// `~/Library/LaunchAgents/org.patternity.screenglow.plist`.
+    #[derive(Debug, Clone)]
+    pub(super) struct LaunchAgent {
+        path: PathBuf,
+    }
+
+    impl LaunchAgent {
+        pub(super) fn new(directory: &Path) -> Self {
+            Self {
+                path: directory.join(format!("{LABEL}.plist")),
+            }
+        }
+    }
+
+    impl Backend for LaunchAgent {
+        fn location(&self) -> String {
+            self.path.display().to_string()
+        }
+
+        fn read(&self) -> io::Result<Registration> {
+            match std::fs::read_to_string(&self.path) {
+                Ok(text) => Ok(parse(&text)),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Registration::Absent),
+                // A binary property list, which ScreenGlow never writes.
+                Err(error) if error.kind() == io::ErrorKind::InvalidData => Ok(Registration::Foreign),
+                Err(error) => Err(error),
+            }
+        }
+
+        fn write(&self, executable: &Path) -> io::Result<()> {
+            let contents = contents(executable)?;
+            let directory = self
+                .path
+                .parent()
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the agent has no directory"))?;
+            // The folder belongs to the system's layout: its usual permissions, not private ones.
+            std::fs::create_dir_all(directory)?;
+            let pending = directory.join(format!(".{LABEL}.{}.tmp", std::process::id()));
+            let result =
+                std::fs::write(&pending, contents).and_then(|()| std::fs::rename(&pending, &self.path));
+            if result.is_err() {
+                let _removed = std::fs::remove_file(&pending);
+            }
+            result
+        }
+
+        fn remove(&self) -> io::Result<()> {
+            match std::fs::remove_file(&self.path) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                result => result,
+            }
+        }
+    }
+
+    fn contents(executable: &Path) -> io::Result<String> {
+        let invalid = |message| io::Error::new(io::ErrorKind::InvalidInput, message);
+        let text = executable
+            .to_str()
+            .ok_or_else(|| invalid("the executable path is not valid UTF-8"))?;
+        if !executable.has_root() || text.chars().any(char::is_control) {
+            return Err(invalid(
+                "the executable path must be absolute and free of control characters",
+            ));
+        }
+        Ok(format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>{LABEL}</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>{}</string>
+        <string>{FLAG}</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>ProcessType</key>
+    <string>Interactive</string>
+    <key>{OWNER_KEY}</key>
+    <true/>
+</dict>
+</plist>
+"#,
+            escape(text)
+        ))
+    }
+
+    fn escape(text: &str) -> String {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    }
+
+    fn unescape(text: &str) -> String {
+        text.replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&")
+    }
+
+    /// Understands what [`contents`] writes; anything else belongs to somebody else.
+    fn parse(text: &str) -> Registration {
+        let value = |key: &str| {
+            let (_, rest) = text.split_once(&format!("<key>{key}</key>"))?;
+            Some(rest.trim_start())
+        };
+        let owned = value(OWNER_KEY).is_some_and(|value| value.starts_with("<true/>"));
+        let executable = value("ProgramArguments").and_then(|value| {
+            let (_, argument) = value.strip_prefix("<array>")?.split_once("<string>")?;
+            Some(unescape(argument.split_once("</string>")?.0))
+        });
+        match executable {
+            Some(executable) if owned => Registration::Registered {
+                executable: PathBuf::from(executable),
+                enabled: !value("Disabled").is_some_and(|value| value.starts_with("<true/>")),
+            },
+            _ => Registration::Foreign,
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn an_agent_is_written_read_and_removed() {
+            let directory =
+                std::env::temp_dir().join(format!("screenglow-launch-agent-{}", std::process::id()));
+            let _removed = std::fs::remove_dir_all(&directory);
+            let agent = LaunchAgent::new(&directory);
+            assert_eq!(agent.read().expect("readable"), Registration::Absent);
+            let executable = Path::new("/Applications/Glow & <Co>.app/Contents/MacOS/screenglow");
+            agent.write(executable).expect("written");
+            assert_eq!(
+                agent.read().expect("readable"),
+                Registration::Registered {
+                    executable: executable.to_owned(),
+                    enabled: true
+                }
+            );
+            let text = std::fs::read_to_string(directory.join(format!("{LABEL}.plist"))).expect("text");
+            assert!(text.contains("<string>--autostart</string>") && text.contains("&amp; &lt;Co&gt;"));
+            agent.remove().expect("removed");
+            agent.remove().expect("nothing left to remove");
+            assert_eq!(agent.read().expect("readable"), Registration::Absent);
+            assert!(agent.write(Path::new("relative")).is_err());
+            let _removed = std::fs::remove_dir_all(&directory);
+        }
+
+        #[test]
+        fn foreign_and_disabled_agents_are_recognized() {
+            let own = contents(Path::new("/a/screenglow")).expect("valid");
+            assert_eq!(parse(&own.replace(OWNER_KEY, "Other")), Registration::Foreign);
+            assert_eq!(parse("bplist"), Registration::Foreign);
+            let disabled = own.replace(
+                "<key>RunAtLoad</key>",
+                "<key>Disabled</key>\n<true/>\n<key>RunAtLoad</key>",
+            );
+            assert!(matches!(
+                parse(&disabled),
+                Registration::Registered { enabled: false, .. }
+            ));
+        }
+    }
+}
+
 /// XDG Desktop Application Autostart entries.
-#[cfg(any(not(windows), test))]
+#[cfg(any(not(any(windows, target_os = "macos")), test))]
 pub(crate) mod xdg {
     use std::io;
     use std::path::{Path, PathBuf};
