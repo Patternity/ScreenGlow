@@ -63,7 +63,10 @@ Other SurpLife lights may work but have not been tested, and other Bluetooth lig
 not supported yet. There is no claim of universal hardware compatibility. If you have a light that
 does not work, please [open an issue](#reporting-issues).
 
-**Not supported:** Wayland sessions (ScreenGlow needs X11 on Linux), macOS, 32-bit or ARM builds.
+**Not supported:** Wayland sessions (ScreenGlow needs X11 on Linux), 32-bit builds, ARM on Linux and Windows.
+
+**In preparation:** macOS 14 or later on Apple silicon. The port is complete in the source but has not been
+tested on a Mac yet; see [docs/MACOS.md](docs/MACOS.md).
 
 ## Quick start
 
@@ -145,7 +148,7 @@ Windows. Run `screenglow-cli --metrics` to log capture, composition, CPU and dev
 ## Known limitations
 
 - Only SurpLife-protocol Bluetooth LE lights are supported, and only one model has been tested.
-- Linux requires X11; Wayland and macOS are not supported.
+- Linux requires X11; Wayland is not supported. macOS is in preparation and untested.
 - Stopping the lighting leaves the last color on a light. It switches the light off only with **Settings →
   Lights & Power → Synchronize light power with the master lighting control**.
 - Lights are switched off at exit, if you chose that, only when ScreenGlow itself ends: by quitting or a

@@ -370,6 +370,20 @@ The PipeWire backend uses the same `pw-metadata`/`pw-record` subprocesses as the
 because libpipewire headers are unavailable here; a native binding can replace it behind the
 same trait.
 
+## macOS (`platform::macos`, `surplife::corebluetooth`, `app::macos`)
+
+The design, the differences to the other systems and the state of testing are in [docs/MACOS.md](docs/MACOS.md).
+
+- `platform::macos::stream` opens one ScreenCaptureKit stream for a display, a window or the playback audio. Opening
+  blocks and runs on a thread of its own; samples arrive on a dispatch queue and leave only the newest frame, or
+  the last two seconds of sound levels. `platform::reduce` averages pictures and levels and is tested everywhere.
+- `surplife::corebluetooth` keeps every CoreBluetooth object on one serial dispatch queue. The asynchronous side sends
+  closures there and receives plain data. `release` succeeds only after the system reports the peripheral as
+  disconnected, or Bluetooth is off.
+- `app::macos::Dock` removes the Dock icon while the window is hidden and shows the window when the application is
+  opened again. `ScreenGlowApp::shutdown` runs its cleanup directly, because **Quit** ends the process without
+  returning from the event loop.
+
 ## Windows preparation
 
 The engine, baking, composition, events, protocol, scheduler and configuration are portable.

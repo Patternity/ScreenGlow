@@ -10,6 +10,9 @@ All notable changes to ScreenGlow are documented here. Versions follow
 - A hardware driver interface: light protocols are independent drivers selected by an identifier
   stored with each light. Existing configurations are used unchanged, and version 0.1.0 can still open
   configurations with lights of newer drivers.
+- A macOS port for Apple silicon (macOS 14 or later), not tested on a Mac yet: capture of displays, windows and
+  playback audio with ScreenCaptureKit, lights over CoreBluetooth, a menu bar item and the start at login. See
+  [docs/MACOS.md](docs/MACOS.md).
 - Optional automatic power in **Settings → Lights & Power**: turn the lights on when ScreenGlow starts, off when
   it exits, and together with the master lighting control. All three are off by default, also in existing
   profiles.
