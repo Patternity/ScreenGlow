@@ -135,7 +135,7 @@ pub enum Command {
     EmitEvent(String),
     /// Request a device power state.
     SetPower(DeviceId, bool),
-    /// Sends explicit power commands to the configured physical BLE fixtures.
+    /// Sends explicit power commands to the configured physical fixtures (not emulated ones).
     SetAllPower(bool),
     /// Record the point count a scan advertised for a newly added device.
     ProvisionalCapacity(DeviceId, u16),
@@ -1185,7 +1185,7 @@ impl Engine {
                     .lights
                     .iter()
                     .filter_map(|light| light.device.as_ref())
-                    .filter(|device| device.transport == crate::model::Transport::Ble)
+                    .filter(|device| device.is_physical())
                     .cloned()
                     .collect::<std::collections::HashSet<_>>();
                 for device in devices {

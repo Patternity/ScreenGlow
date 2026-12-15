@@ -1,7 +1,8 @@
 //! Platform boundaries of the engine: display capture, playback audio and device output.
 //!
-//! Linux implements these with X11 (RandR/XRender), PipeWire and BlueZ. A Windows port adds
-//! implementations of the same traits without touching the portable engine.
+//! Linux implements these with X11 (RandR/XRender) and PipeWire, Windows with its own capture
+//! and audio interfaces. Hardware protocols stay behind [`DeviceOutput`]: the engine publishes
+//! colors per device and never learns which driver or transport delivers them.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -204,8 +205,11 @@ pub enum LinkState {
     Disconnecting,
     /// The previous attempt failed and will be retried.
     Retrying(String),
-    /// The link is up but the frame cannot be encoded for this device.
+    /// The link is up but this device cannot show the frame.
     Rejected(String),
+    /// The device cannot be used as configured (for example, its driver is not part of this
+    /// build). It is not retried until the configuration changes.
+    Failed(String),
     /// Closing failed.
     DisconnectError(String),
 }
@@ -219,7 +223,7 @@ impl fmt::Display for LinkState {
             LinkState::Connected => formatter.write_str("Connected"),
             LinkState::Disconnecting => formatter.write_str("Disconnecting…"),
             LinkState::Retrying(error) => write!(formatter, "Retrying · {error}"),
-            LinkState::Rejected(error) => formatter.write_str(error),
+            LinkState::Rejected(error) | LinkState::Failed(error) => formatter.write_str(error),
             LinkState::DisconnectError(error) => write!(formatter, "Disconnect error: {error}"),
         }
     }
@@ -232,11 +236,11 @@ pub struct LinkStatus {
     pub state: LinkState,
     /// Writes completed during the last second.
     pub hz: f64,
-    /// Duration of the last host-side write in milliseconds.
+    /// Duration of the last host-side frame transfer in milliseconds.
     pub write_ms: f64,
-    /// Confirmed power state, if known.
+    /// Power state reported by the device; `None` when unknown or not reportable.
     pub power: Option<bool>,
-    /// Native point count reported by the device (1 until reported).
+    /// Native point count reported by the device (1 until known).
     pub zones: u16,
     /// Time the last sent frame waited in the mailbox, in milliseconds.
     pub wait_ms: f64,

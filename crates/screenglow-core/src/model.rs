@@ -8,6 +8,7 @@
 use std::borrow::Borrow;
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -300,17 +301,75 @@ impl fmt::Display for LightId {
     }
 }
 
-/// The transport that reaches a physical device.
+/// The stable identifier of a hardware driver, such as `surplife`.
+///
+/// It names the hardware protocol, never the transport: two drivers may both use Bluetooth.
+/// Clones share the text, because device identities are cloned for every published frame.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub struct DriverId(Arc<str>);
+
+/// The driver of every device record stored without a driver identifier.
+///
+/// Such records were written before drivers had identities, when SurpLife was the only
+/// hardware protocol. This is a property of the stored format, not a default for new devices.
+const LEGACY_DRIVER: &str = "surplife";
+
+impl DriverId {
+    /// Creates an identifier.
+    pub fn new(id: impl Into<Arc<str>>) -> Self {
+        Self(id.into())
+    }
+
+    /// The driver of device records stored before drivers had identifiers.
+    pub fn legacy() -> Self {
+        Self::new(LEGACY_DRIVER)
+    }
+
+    /// Whether this is the driver implied by a record without an identifier.
+    pub fn is_legacy(&self) -> bool {
+        self.as_str() == LEGACY_DRIVER
+    }
+
+    /// The stored identifier.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<String> for DriverId {
+    fn from(text: String) -> Self {
+        Self::new(text)
+    }
+}
+
+impl From<DriverId> for String {
+    fn from(value: DriverId) -> Self {
+        value.as_str().to_owned()
+    }
+}
+
+impl fmt::Display for DriverId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+/// How a device is reached. The hardware protocol is the device's [`DriverId`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(from = "String", into = "String")]
 pub enum Transport {
     /// Bluetooth Low Energy; the value is the platform's device address.
     Ble,
-    /// An emulated device that exercises the full protocol without a radio.
+    /// An emulated device without hardware.
     Simulated,
-    /// A transport this build does not drive; kept so configurations round-trip.
+    /// Any other transport, named by the driver that uses it (such as `udp`).
     Other(String),
 }
+
+/// Prefix of transports whose identity was imported from another system and must be confirmed
+/// by the user before it may be driven.
+const IMPORTED_PREFIX: &str = "imported-";
 
 impl Transport {
     /// The stored transport name.
@@ -342,32 +401,61 @@ impl From<Transport> for String {
     }
 }
 
-/// Platform-neutral identity of a physical device: a transport plus its address value.
+/// Platform-neutral identity of a device: its hardware driver, a transport and an address.
+///
+/// The driver defines what `value` means: a Bluetooth address, a host name, a serial number.
+/// The stored form omits the driver for records of the original protocol, so configurations
+/// and state files written before drivers had identifiers keep their exact form and meaning.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct DeviceId {
     /// The transport that reaches the device.
     pub transport: Transport,
-    /// Transport-specific address, such as a BLE MAC on Linux.
+    /// Driver-specific address, such as a BLE MAC on Linux.
     pub value: String,
+    /// The hardware driver that operates the device.
+    #[serde(default = "DriverId::legacy", skip_serializing_if = "DriverId::is_legacy")]
+    pub driver: DriverId,
 }
 
 impl DeviceId {
-    /// Creates an identifier.
+    /// The identity of a record stored without a driver (see [`DriverId::legacy`]).
+    ///
+    /// New devices name their driver explicitly with [`Self::for_driver`].
     pub fn new(transport: Transport, value: impl Into<String>) -> Self {
+        Self::for_driver(DriverId::legacy(), transport, value)
+    }
+
+    /// Creates the identity of a device operated by `driver`.
+    pub fn for_driver(driver: DriverId, transport: Transport, value: impl Into<String>) -> Self {
         Self {
             transport,
             value: value.into(),
+            driver,
         }
     }
 
-    /// Whether this build can deliver frames to the device.
+    /// Whether frames may be delivered: false only for an imported identity the user has not
+    /// confirmed. Whether a driver exists for the device is decided by the device output.
     pub fn is_driven(&self) -> bool {
-        matches!(self.transport, Transport::Ble | Transport::Simulated)
+        !self.is_imported()
+    }
+
+    /// Whether the identity was imported from another system and awaits confirmation.
+    pub fn is_imported(&self) -> bool {
+        self.transport.as_str().starts_with(IMPORTED_PREFIX)
+    }
+
+    /// Whether the device is real, drivable hardware: neither emulated nor an unconfirmed import.
+    pub fn is_physical(&self) -> bool {
+        self.is_driven() && self.transport != Transport::Simulated
     }
 }
 
 impl fmt::Display for DeviceId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if !self.driver.is_legacy() {
+            write!(formatter, "{}/", self.driver)?;
+        }
         write!(formatter, "{}:{}", self.transport.as_str(), self.value)
     }
 }
@@ -683,26 +771,31 @@ struct DeviceRecord {
     transport: Option<String>,
     #[serde(default)]
     value: Option<String>,
+    #[serde(default)]
+    driver: Option<DriverId>,
 }
 
 impl<'de> Deserialize<'de> for Light {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let record = LightRecord::deserialize(deserializer)?;
         // A non-empty `device` object wins over the legacy `address`/`transport` pair.
-        let (address, transport) = match record.device {
+        let (address, transport, driver) = match record.device {
             Some(DeviceRecord {
                 transport,
                 value: Some(value),
-            }) => (value, transport.unwrap_or_else(default_transport)),
+                driver,
+            }) => (value, transport.unwrap_or_else(default_transport), driver),
             Some(DeviceRecord {
                 transport: Some(transport),
                 value: None,
-            }) => (String::new(), transport),
-            _ => (record.address, record.transport),
+                driver,
+            }) => (String::new(), transport, driver),
+            _ => (record.address, record.transport, None),
         };
         let device = (!address.is_empty()).then(|| DeviceId {
             transport: Transport::from(transport),
             value: address,
+            driver: driver.unwrap_or_else(DriverId::legacy),
         });
         Ok(Light {
             id: record.id,
@@ -1245,6 +1338,56 @@ mod tests {
         assert_eq!(Shape::parse("Spiral"), Shape::LinearStrip);
         assert_eq!(ZoneAxis::parse("Diagonal"), ZoneAxis::Horizontal);
         assert_eq!(DisplayMode::parse("Follow Cursor"), DisplayMode::FollowCursor);
+    }
+
+    #[test]
+    fn device_records_without_a_driver_keep_their_meaning_and_stored_form() {
+        for text in [
+            r#"{"transport":"ble","value":"02:00:00:00:00:09"}"#,
+            r#"{"transport":"sim","value":"sim-1"}"#,
+            r#"{"transport":"imported-ble","value":"02:00:00:00:00:09"}"#,
+        ] {
+            let device: DeviceId = serde_json::from_str(text).expect("stored identity");
+            assert_eq!(device.driver.as_str(), "surplife");
+            assert_eq!(serde_json::to_string(&device).expect("JSON"), text);
+        }
+        let light: Light = serde_json::from_str(
+            r#"{"id":"a","name":"A","x":1,"y":2,"device":{"transport":"ble","value":"x"}}"#,
+        )
+        .expect("light");
+        assert_eq!(light.device, Some(DeviceId::new(Transport::Ble, "x")));
+        assert_eq!(light.device.expect("device").to_string(), "ble:x");
+    }
+
+    #[test]
+    fn device_identity_distinguishes_drivers_and_transports() {
+        let json = r#"{"transport":"ble","value":"x","driver":"other-lamp"}"#;
+        let other: DeviceId = serde_json::from_str(json).expect("identity");
+        assert_ne!(other, DeviceId::new(Transport::Ble, "x"));
+        assert_eq!(serde_json::to_string(&other).expect("JSON"), json);
+        assert_eq!(other.to_string(), "other-lamp/ble:x");
+
+        let light: Light = serde_json::from_str(
+            r#"{"id":"a","name":"A","x":1,"y":2,
+                "device":{"driver":"wall-panel","transport":"udp","value":"panel.local:7777"}}"#,
+        )
+        .expect("light");
+        let panel = light.device.clone().expect("device");
+        assert_eq!(
+            panel,
+            DeviceId::for_driver(
+                DriverId::new("wall-panel"),
+                Transport::Other("udp".into()),
+                "panel.local:7777"
+            )
+        );
+        assert!(panel.is_driven() && panel.is_physical());
+        let stored = serde_json::to_string(&light).expect("JSON");
+        assert_eq!(serde_json::from_str::<Light>(&stored).expect("round trip"), light);
+
+        assert!(!DeviceId::new(Transport::Simulated, "sim-1").is_physical());
+        let imported = DeviceId::new(Transport::Other("imported-ble".into()), "x");
+        assert!(!imported.is_driven() && !imported.is_physical());
     }
 
     #[test]

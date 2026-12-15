@@ -669,6 +669,49 @@ mod tests {
     }
 
     #[test]
+    fn existing_documents_keep_their_devices_without_a_migration() {
+        let root = temporary_root("driver-identity");
+        let paths = ConfigPaths::under(&root);
+        let mut settings = Settings::default();
+        settings.select_scenario(crate::scenario::Scenario::Gaming);
+        settings.brightness = 0.31;
+        let mut lamp: crate::model::Light = serde_json::from_str(
+            r#"{"id":"lamp","name":"LunaLight","x":2.68,"y":0.78,"z":0.4,"shape":"Vertical Light Bar",
+                "zone_count":18,"zone_reverse":true,"pixel_height":1.0,"device_rate":35,
+                "device":{"transport":"ble","value":"02:00:00:00:00:09"}}"#,
+        )
+        .expect("light");
+        settings.room.lights.push(lamp.clone());
+        save(&settings, &paths.config).expect("save");
+        let settings = read(&paths.config).expect("saved profile");
+        let before = fs::read_to_string(&paths.config).expect("read");
+        assert!(!before.contains("\"driver\""), "the stored form is unchanged");
+
+        let (mut reloaded, origin, error) = load(&paths);
+        assert!(error.is_none(), "{error:?}");
+        assert_eq!(origin, LoadOrigin::Rust, "no migration is needed");
+        assert_eq!(reloaded, settings);
+        assert_eq!(
+            reloaded.room.lights[0].device,
+            Some(DeviceId::new(Transport::Ble, "02:00:00:00:00:09"))
+        );
+        save(&reloaded, &paths.config).expect("save again");
+        assert_eq!(fs::read_to_string(&paths.config).expect("read"), before);
+
+        // A light of a driver this build does not know survives loading and saving.
+        lamp.id = crate::model::LightId::new("panel");
+        lamp.device = Some(DeviceId::for_driver(
+            crate::model::DriverId::new("not-in-this-build"),
+            Transport::Other("udp".into()),
+            "192.0.2.7",
+        ));
+        reloaded.room.lights.push(lamp);
+        save(&reloaded, &paths.config).expect("save the unknown driver");
+        assert_eq!(read(&paths.config).expect("reload"), reloaded);
+        fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
     fn presets_and_control_visibility_survive_an_atomic_save_and_restart() {
         use crate::scenario::Scenario;
         let root = temporary_root("preset-restart");

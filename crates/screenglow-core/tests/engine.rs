@@ -17,7 +17,8 @@ use screenglow_core::engine::backend::{
 use screenglow_core::engine::runner::EngineHandle;
 use screenglow_core::engine::{Command, Engine, Presence};
 use screenglow_core::model::{
-    BaseSource, DeviceId, DisplayMode, Light, LightingMode, Screen, Settings, Shape, Transport,
+    BaseSource, DeviceId, DisplayMode, DriverId, Light, LightId, LightingMode, Screen, Settings, Shape,
+    Transport,
 };
 
 #[derive(Default)]
@@ -225,6 +226,39 @@ fn run_until(engine: &mut Engine, from: f64, to: f64, step: f64) {
 
 fn colors(frame: &OutputFrame) -> Vec<[u8; 3]> {
     frame.colors.to_vec()
+}
+
+#[test]
+fn every_driver_and_transport_gets_frames_and_power_except_unconfirmed_imports() {
+    let network = DeviceId::for_driver(
+        DriverId::new("wall-panel"),
+        Transport::Other("udp".into()),
+        "panel.local",
+    );
+    let emulated = DeviceId::new(Transport::Simulated, "sim-1");
+    let imported = DeviceId::new(Transport::Other("imported-ble".into()), "02:00:00:00:00:02");
+    let mut settings = settings(BaseSource::Static);
+    for (index, id) in [&network, &emulated, &imported].into_iter().enumerate() {
+        let mut light = settings.room.lights[0].clone();
+        light.id = LightId::new(format!("light-{index}"));
+        light.device = Some(id.clone());
+        settings.room.lights.push(light);
+    }
+    let mut h = harness(settings);
+    h.engine.handle(Command::SetRunning(true), 0.0);
+    run_until(&mut h.engine, 0.0, 0.5, 0.05);
+    let published = h.devices.published().pop().expect("frames");
+    for id in [&device(), &network, &emulated] {
+        assert!(published.contains_key(id), "{id} gets frames");
+    }
+    assert!(!published.contains_key(&imported));
+
+    h.engine.handle(Command::SetAllPower(false), 0.6);
+    let mut switched = h.devices.0.lock().expect("devices").power.clone();
+    switched.sort();
+    let mut physical = vec![(device(), false), (network, false)];
+    physical.sort();
+    assert_eq!(switched, physical, "all real lights, whatever their driver");
 }
 
 #[test]
