@@ -2,8 +2,10 @@
 
 use std::collections::VecDeque;
 use std::convert::Infallible;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::task::Poll;
 use std::time::Duration;
 
 use screenglow_core::color::Rgb8;
@@ -12,6 +14,7 @@ use screenglow_core::model::{DeviceId, MAX_LIGHT_POINTS};
 use tokio::sync::{Notify, watch};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
+use super::lane::panic_text;
 use super::power::{Power, PowerProgress};
 use super::state::Shared;
 use crate::api::{
@@ -251,9 +254,12 @@ impl Context {
                 shared.set_problem(device, problem);
             }
             let quitting = *orders.borrow() == Order::Quit;
-            let failed = match timeout(shared.limits.release, driver.release(device)).await {
-                Ok(Ok(())) => return Ok(()),
-                Ok(Err(error)) => error.to_string(),
+            let release = caught(async { driver.release(device).await });
+            let failed = match timeout(shared.limits.release, release).await {
+                Ok(Ok(Ok(()))) => return Ok(()),
+                Ok(Ok(Err(error))) => error.to_string(),
+                // Like any other failure. Ending the task instead would repeat it at once.
+                Ok(Err(panic)) => panic,
                 Err(_) => "the driver did not confirm the release in time".to_owned(),
             };
             if quitting {
@@ -471,6 +477,18 @@ impl Context {
             continue_after(waker, wake_at.max(horizon + MIN_PAUSE), &mut health).await;
         }
     }
+}
+
+/// Runs a driver's future to its end, or to its panic, which becomes an error text.
+async fn caught<T>(future: impl Future<Output = T>) -> Result<T, String> {
+    let mut future = std::pin::pin!(future);
+    std::future::poll_fn(|context| {
+        catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(context))).map_or_else(
+            |payload| Poll::Ready(Err(panic_text(payload.as_ref()))),
+            |poll| poll.map(Ok),
+        )
+    })
+    .await
 }
 
 fn power_timeout() -> DeviceError {

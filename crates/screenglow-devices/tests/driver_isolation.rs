@@ -441,6 +441,36 @@ fn repeated_panics_are_retried_with_growing_pauses() {
     scheduler.close().expect("everything released");
 }
 
+#[test]
+fn a_release_that_panics_is_repeated_with_growing_pauses() {
+    let world = World::default();
+    let light = Light {
+        close: Ending::Panics,
+        release: Ending::Panics,
+        ..Light::default()
+    };
+    world.set("lamp", held(light));
+    let driver = MemoryDriver::new(&world);
+    let lamp = driver.device("lamp");
+    let (scheduler, handle) = start_with(registry(vec![driver]), SchedulerLimits::default());
+    handle.publish(HashMap::from([(lamp.clone(), frame(&ramp(4, 1)))]));
+    wait(|| !world.history("lamp").frames.is_empty(), "the lamp");
+    world.drop_connection("lamp");
+    // At once after the panic, then after 1 s; the next one would follow 2 s later.
+    pause(1500);
+    let history = world.history("lamp");
+    assert_eq!((history.releases, history.attempts, history.holders), (2, 1, 1));
+    assert_eq!(
+        status(&handle, &lamp).state,
+        LinkState::DisconnectError("the driver panicked: simulated driver fault".to_owned())
+    );
+    world.change("lamp", |light| {
+        (light.close, light.release) = (Ending::Clean, Ending::Clean);
+    });
+    wait(|| world.history("lamp").attempts == 2, "the next connection");
+    scheduler.close().expect("everything released");
+}
+
 // ----- discovery -----------------------------------------------------------------------
 
 /// A faulty driver that searches first, and a healthy one with one light.

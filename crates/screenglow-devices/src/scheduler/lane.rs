@@ -89,7 +89,7 @@ fn contained<T>(driver: &DriverId, what: &str, run: impl FnOnce() -> T) -> Optio
         .ok()
 }
 
-fn panic_text(payload: &(dyn Any + Send)) -> String {
+pub(super) fn panic_text(payload: &(dyn Any + Send)) -> String {
     let text = payload
         .downcast_ref::<&str>()
         .copied()

@@ -448,6 +448,9 @@ on the same driver object, also during shutdown, and only connects again once th
 that grows like after any other failure. So the driver must stay usable: do not keep a mutex that a panic can
 poison, or accept poisoned ones, and do not rely on code after the panic.
 
+A panic in `release` itself counts as a failed release: the device stays in quarantine, and `release` is called
+again after the usual pauses.
+
 A panic in `endpoint` before anything was reserved makes the light unusable until it is changed. A panic while
 searching ends only that search. Panics in `enter_thread` and in the driver's destructor are logged.
 
