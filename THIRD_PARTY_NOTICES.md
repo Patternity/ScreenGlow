@@ -2,8 +2,8 @@
 
 ScreenGlow's own source code is licensed under the GNU General Public License version 3 only
 (`GPL-3.0-only`, see [LICENSE](LICENSE)). This repository contains no copied third-party source
-code. Third-party components are Rust packages resolved by Cargo; each keeps its own copyright
-and license.
+code. Third-party components are Rust packages resolved by Cargo and one font file; each keeps its
+own copyright and license.
 
 ## Where the dependencies come from
 
@@ -25,7 +25,10 @@ choice, ScreenGlow uses it under a compatible option, for example Apache-2.0 for
 
 The user interface embeds the fonts bundled with egui (`epaint_default_fonts`): Ubuntu Light
 (Ubuntu Font Licence 1.0), Hack (MIT, with Bitstream Vera and DejaVu notices), Noto Emoji
-(SIL Open Font License 1.1) and emoji-icon-font (MIT). The fonts remain under their own licenses.
+(SIL Open Font License 1.1) and emoji-icon-font (MIT). The lettering of the canvas is
+[Jost](https://github.com/indestructible-type/Jost) (SIL Open Font License 1.1, unmodified variable font in
+[crates/screenglow-app/fonts](crates/screenglow-app/fonts) together with its license). The fonts remain under
+their own licenses.
 
 ## Notices in binary distributions
 

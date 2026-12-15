@@ -17,6 +17,7 @@ import sys
 from collections import OrderedDict
 
 ROOT_PACKAGE = "screenglow-app"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LICENSE_PREFIXES = ("license", "licence", "copying", "notice", "copyright", "unlicense")
 
 
@@ -115,6 +116,12 @@ def main():
                 text = handle.read().strip()
             digest = hashlib.sha256(text.encode()).hexdigest()
             texts.setdefault((digest, text), []).append(f"{name} ({os.path.basename(path)})")
+    # Fonts that ScreenGlow embeds itself.
+    for path in font_license_files(os.path.join(ROOT, "crates", ROOT_PACKAGE)):
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read().strip()
+        digest = hashlib.sha256(text.encode()).hexdigest()
+        texts.setdefault((digest, text), []).append(os.path.basename(path).removesuffix(".txt"))
     with open(output, "w", encoding="utf-8") as handle:
         handle.write(f"Third-party software in ScreenGlow for {target}\n")
         handle.write("=" * 72 + "\n\n")
