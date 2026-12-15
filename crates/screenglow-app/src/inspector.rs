@@ -85,7 +85,7 @@ fn degrees(ui: &mut Ui, label: &str, value: &mut f64, step: f64) -> bool {
 }
 
 impl ScreenGlowApp {
-    pub(crate) fn room_tab(&mut self, ui: &mut Ui) {
+    pub(crate) fn room_page(&mut self, ui: &mut Ui) {
         match self.selection.clone() {
             None => self.room_overview(ui),
             Some(Selection::Screen(output)) => self.screen_inspector(ui, &output),
@@ -106,15 +106,18 @@ impl ScreenGlowApp {
         widgets::section(ui, "Your room");
         widgets::hint(
             ui,
-            "The plan shows the room from above. Drag objects to place them; heights are set here. \
-             Select a display or light to edit it.",
+            "The canvas shows the room from above. Drag objects there to place them; heights are set \
+             here. Select a display or light to edit it.",
         );
         ui.horizontal_wrapped(|ui| {
             if ui.button("+ Display").clicked() {
-                self.dialog = Some(Dialog::AddDisplay { choice: 0 });
+                self.open_dialog(ui.ctx(), Dialog::AddDisplay { choice: 0 });
             }
             if ui.button("+ Light").clicked() {
-                self.dialog = Some(Dialog::AddLight);
+                self.open_dialog(ui.ctx(), Dialog::AddLight);
+            }
+            if ui.button("+ Virtual display").clicked() {
+                self.add_virtual_display();
             }
             if ui.button("+ Virtual source").clicked() {
                 self.add_virtual();
@@ -552,10 +555,11 @@ impl ScreenGlowApp {
                     .map(|point| format!("{} {} {}", point[0], point[1], point[2]))
                     .collect::<Vec<_>>()
                     .join("\n");
-                self.dialog = Some(Dialog::CustomPoints {
+                let points = Dialog::CustomPoints {
                     light: id.clone(),
                     text,
-                });
+                };
+                self.open_dialog(ui.ctx(), points);
             }
         }
         if physical && let Some(screen) = &screen {

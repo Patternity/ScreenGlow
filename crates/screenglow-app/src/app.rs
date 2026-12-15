@@ -1,18 +1,18 @@
-//! The desktop window: the room is the main workspace; scenarios, brightness and Start/Stop
-//! sit in the toolbar; details live in a side panel with progressive disclosure.
+//! The desktop application: the room fills the main window, together with the few controls needed
+//! every day; everything else is in the settings window.
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Color32, RichText, TextEdit, Ui};
+use eframe::egui::{self, RichText, TextEdit, Ui};
 use screenglow_core::config::{self, ConfigPaths};
 use screenglow_core::engine::backend::{LinkState, LinkStatus};
 use screenglow_core::engine::runner::EngineHandle;
 use screenglow_core::engine::{Command, EngineView, Presence};
 use screenglow_core::model::{DeviceId, Light, LightId, Screen, Settings};
-use screenglow_core::scenario::Scenario;
 use screenglow_core::spatial::{PointMapping, light_mapping};
 use screenglow_core::state::AppState;
 use screenglow_devices::surplife::{EMULATED_POINTS, emulated_light};
@@ -21,41 +21,25 @@ use screenglow_devices::{Scheduler, SchedulerHandle};
 use crate::add_light::{self, AddError};
 use crate::bootstrap::{default_screen, new_id};
 use crate::calibration_ui::CalibrationPanel;
+use crate::canvas_ui::{ObjectIcon, object_button};
 use crate::events_ui::{EditorContext, EventEditor};
-use crate::names::{self, display_title, light_title, output_name_title, shorten};
+use crate::names::{self, display_title, output_name_title, shorten};
+use crate::neon::Neon;
 use crate::room::{self, CanvasState, Drag, ObjectActions, PlanView, Selection};
+use crate::settings_window::{Page, SettingsWindow};
 use crate::theme;
 use crate::tray::{Tray, TrayAction, TrayState};
 use crate::widgets;
 
 /// Delay between the last edit and the configuration save.
 const SAVE_DEBOUNCE: Duration = Duration::from_millis(350);
-/// How long a transient message stays in the status bar.
-const MESSAGE_TIME: Duration = Duration::from_secs(8);
+/// How long a transient message stays on the canvas.
+pub(crate) const MESSAGE_TIME: Duration = Duration::from_secs(8);
 /// Palette bands assumed for the mapping before a frame was analyzed.
 const DEFAULT_BANDS: usize = 9;
-
-/// The side panel's pages.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Tab {
-    Room,
-    Events,
-    Calibrate,
-    Settings,
-}
-
-impl Tab {
-    const ALL: [Tab; 4] = [Tab::Room, Tab::Events, Tab::Calibrate, Tab::Settings];
-
-    fn label(self) -> &'static str {
-        match self {
-            Tab::Room => "Room",
-            Tab::Events => "Glow Events",
-            Tab::Calibrate => "Calibrate",
-            Tab::Settings => "Settings",
-        }
-    }
-}
+/// Pause between frames of the slow decorative movements of a visible canvas. Transitions and live
+/// colors repaint sooner by themselves.
+const DECORATION_FRAME: Duration = Duration::from_millis(33);
 
 #[derive(Debug)]
 pub(crate) enum Dialog {
@@ -104,7 +88,7 @@ pub(crate) struct MappingCache {
 /// The ScreenGlow window.
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "independent UI toggles (dirty state, side view, audio section, A/B comparison)"
+    reason = "independent UI toggles (dirty state, side view, A/B comparison)"
 )]
 pub(crate) struct ScreenGlowApp {
     pub(crate) settings: Settings,
@@ -113,7 +97,9 @@ pub(crate) struct ScreenGlowApp {
     tray_power: Option<(bool, Vec<DeviceId>, Instant)>,
     pub(crate) devices: SchedulerHandle,
     pub(crate) view: EngineView,
-    pub(crate) tab: Tab,
+    pub(crate) settings_window: SettingsWindow,
+    /// The textures of the canvas glows.
+    neon: Rc<Neon>,
     pub(crate) selection: Option<Selection>,
     object_actions: Option<ObjectActions>,
     object_power: Option<(DeviceId, bool, Instant)>,
@@ -125,14 +111,14 @@ pub(crate) struct ScreenGlowApp {
     pub(crate) save_due: Option<Instant>,
     pub(crate) message: Option<(String, Instant)>,
     pub(crate) buffers: HashMap<String, String>,
-    pub(crate) dialog: Option<Dialog>,
+    /// The open dialog and the window it belongs to.
+    pub(crate) dialog: Option<(Dialog, egui::ViewportId)>,
     pub(crate) scan_choice: Option<DeviceId>,
     pub(crate) events: EventEditor,
     pub(crate) calibration: CalibrationPanel,
     pub(crate) mapping: MappingCache,
     pub(crate) sampling: crate::sampling_ui::SamplingPanel,
     pub(crate) side_view: bool,
-    pub(crate) audio_open: bool,
     /// A/B comparison: while set, the engine receives the natural colors (Color Vibrance and
     /// Shadow Depth at zero); the saved settings keep the slider values.
     pub(crate) compare_natural: bool,
@@ -180,7 +166,8 @@ impl ScreenGlowApp {
             tray_power: None,
             devices,
             view,
-            tab: Tab::Room,
+            settings_window: SettingsWindow::default(),
+            neon: Rc::new(Neon::new(context)),
             selection: None,
             object_actions: None,
             object_power: None,
@@ -199,7 +186,6 @@ impl ScreenGlowApp {
             mapping: MappingCache::default(),
             sampling: crate::sampling_ui::SamplingPanel::default(),
             side_view: false,
-            audio_open: false,
             compare_natural: false,
             tray,
             hidden: false,
@@ -348,15 +334,20 @@ impl ScreenGlowApp {
         }
     }
 
+    /// Whether the main window is on the screen: neither hidden in the tray nor minimized.
+    fn canvas_visible(&self, context: &egui::Context) -> bool {
+        let window = |input: &egui::InputState| input.raw.viewports.get(&egui::ViewportId::ROOT).cloned();
+        !self.hidden
+            && context.input(window).and_then(|window| window.visible()) != Some(false)
+            && !context.input(|input| input.viewport().minimized.unwrap_or(false))
+    }
+
+    /// Tells the engine what somebody can see, so that it computes nothing for hidden windows.
     fn update_presence(&mut self, context: &egui::Context) {
-        let minimized = context.input(|input| input.viewport().minimized.unwrap_or(false));
+        let settings_visible = self.settings_visible(context);
         let presence = Presence {
-            window_visible: !minimized && !self.hidden,
-            audio_tab_visible: !minimized
-                && !self.hidden
-                && self.settings.inspector_visible
-                && self.tab == Tab::Settings
-                && self.audio_open,
+            window_visible: self.canvas_visible(context) || settings_visible,
+            audio_tab_visible: settings_visible && self.settings_window.page == Page::Audio,
             dragging: self.drag.as_ref().is_some_and(Drag::edits_room),
         };
         if presence != self.presence {
@@ -367,7 +358,7 @@ impl ScreenGlowApp {
         }
     }
 
-    fn shutdown(&mut self) {
+    pub(crate) fn shutdown(&mut self) {
         let pending = self.pending_update.take().or_else(|| self.install_on_quit());
         if let Some(Services {
             engine,
@@ -797,7 +788,7 @@ impl ScreenGlowApp {
         match result {
             Ok(id) => {
                 self.selection = Some(Selection::Light(id));
-                self.tab = Tab::Room;
+                self.settings_window.page = Page::Room;
                 self.changed();
             }
             Err(error) => self.notify(error.to_string()),
@@ -884,7 +875,7 @@ impl ScreenGlowApp {
         self.insert_display(screen);
     }
 
-    fn add_virtual_display(&mut self) {
+    pub(crate) fn add_virtual_display(&mut self) {
         let index = self.settings.room.screens.len();
         let mut screen = default_screen(&self.settings, &[], "", index);
         screen.id = new_id();
@@ -899,7 +890,7 @@ impl ScreenGlowApp {
             self.settings.active.clone_from(&id);
         }
         self.selection = Some(Selection::Screen(id));
-        self.tab = Tab::Room;
+        self.settings_window.page = Page::Room;
         self.changed();
     }
 
@@ -925,128 +916,19 @@ impl ScreenGlowApp {
         self.changed();
     }
 
-    // ----- toolbar and status ---------------------------------------------------------
-
-    fn set_inspector_visible(&mut self, visible: bool) {
-        if self.settings.inspector_visible != visible {
-            self.settings.inspector_visible = visible;
-            self.save_due = Some(Instant::now() + SAVE_DEBOUNCE);
-        }
+    pub(crate) fn edit_selection(&mut self, context: &egui::Context) {
+        self.open_settings(context, Some(Page::Room));
     }
 
-    fn edit_selection(&mut self) {
-        self.tab = Tab::Room;
-        self.set_inspector_visible(true);
+    /// Opens `dialog` in the window that `context` currently draws.
+    pub(crate) fn open_dialog(&mut self, context: &egui::Context, dialog: Dialog) {
+        self.dialog = Some((dialog, context.viewport_id()));
     }
 
-    fn toolbar(&mut self, ui: &mut Ui) {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            let inspector_visible = self.settings.inspector_visible;
-            let tooltip = if inspector_visible {
-                "Hide inspector"
-            } else {
-                "Show inspector"
-            };
-            if widgets::inspector_button(ui, inspector_visible)
-                .on_hover_text(tooltip)
-                .clicked()
-            {
-                self.set_inspector_visible(!inspector_visible);
-            }
-            ui.separator();
-            for scenario in Scenario::ALL {
-                let selected = self.settings.scenarios.active() == Some(scenario);
-                let text =
-                    RichText::new(scenario.name()).color(if selected { theme::ACCENT } else { theme::TEXT });
-                let button = ui.add(egui::Button::new(text).selected(selected)).on_hover_text(
-                    if self.settings.scenarios.is_customized(scenario) {
-                        "Customized preset"
-                    } else {
-                        scenario.description()
-                    },
-                );
-                if button.clicked() {
-                    self.settings.select_scenario(scenario);
-                    self.changed();
-                }
-                button.context_menu(|ui| {
-                    ui.menu_button("Reset to defaults", |ui| {
-                        ui.label(format!("Reset {} settings?", scenario.name()));
-                        if ui.button("Reset preset").clicked() {
-                            self.settings.reset_scenario(scenario);
-                            self.changed();
-                            ui.close();
-                        }
-                    });
-                });
-            }
-            ui.separator();
-            ui.spacing_mut().slider_width = 110.0;
-            ui.label(RichText::new("Brightness").color(theme::MUTED));
-            let mut percent = (self.settings.brightness * 100.0).round();
-            if ui
-                .add(
-                    egui::Slider::new(&mut percent, 0.0..=100.0)
-                        .suffix(" %")
-                        .fixed_decimals(0)
-                        .show_value(true),
-                )
-                .on_hover_text("Overall brightness")
-                .changed()
-            {
-                self.settings.brightness = percent / 100.0;
-                self.changed();
-            }
-            ui.separator();
-            if self.tray_available()
-                && ui
-                    .button("To tray")
-                    .on_hover_text("Hide the window; the tray icon brings it back")
-                    .clicked()
-            {
-                self.hide_to_tray(ui.ctx());
-            }
-            self.add_menu(ui);
-            if let Some(calibration) = self.view.calibration {
-                let text = format!("Calibrating: {}", calibration.pattern.name());
-                if ui
-                    .add(egui::Button::new(RichText::new(text).color(theme::ACCENT)).fill(theme::ROOM))
-                    .on_hover_text("Open the calibration panel")
-                    .clicked()
-                {
-                    self.tab = Tab::Calibrate;
-                    self.set_inspector_visible(true);
-                }
-                if ui.button("Finish").clicked() {
-                    self.send(Command::Calibrate(None));
-                }
-            }
-        });
-    }
+    // ----- capture source -------------------------------------------------------------
 
-    fn add_menu(&mut self, ui: &mut Ui) {
-        ui.menu_button(RichText::new("+ Add").strong(), |ui| {
-            if ui.button("Display…").clicked() {
-                self.dialog = Some(Dialog::AddDisplay { choice: 0 });
-                ui.close();
-            }
-            if ui.button("Virtual display").clicked() {
-                self.add_virtual_display();
-                ui.close();
-            }
-            if ui.button("Light…").clicked() {
-                self.dialog = Some(Dialog::AddLight);
-                ui.close();
-            }
-            if ui.button("Virtual light source").clicked() {
-                self.add_virtual();
-                ui.close();
-            }
-        });
-    }
-
-    fn window_source_controls(&mut self, ui: &mut Ui) {
+    /// Following the active window, or one pinned window, instead of the complete display.
+    pub(crate) fn window_source_controls(&mut self, ui: &mut Ui) {
         use screenglow_core::model::ImageSource;
 
         if !self.view.window_capture_supported {
@@ -1132,108 +1014,9 @@ impl ScreenGlowApp {
         self.changed();
     }
 
-    fn status_bar(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            let (dot, state) = if self.view.running {
-                (theme::ACCENT, "Engine running")
-            } else {
-                (theme::MUTED, "Engine stopped")
-            };
-            widgets::dot(ui, dot);
-            ui.label(state);
-            ui.separator();
-            let lights: Vec<(String, LinkStatus)> = self
-                .settings
-                .room
-                .lights
-                .iter()
-                .filter_map(|light| {
-                    let device = light.device.as_ref()?;
-                    let status = self
-                        .view
-                        .statuses
-                        .get(device)
-                        .cloned()
-                        .unwrap_or_else(|| LinkStatus::new(LinkState::Disconnected));
-                    Some((light_title(light), status))
-                })
-                .collect();
-            let message = self
-                .message
-                .as_ref()
-                .filter(|(_, at)| at.elapsed() < MESSAGE_TIME)
-                .map(|(message, _)| message.clone());
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if let Some(message) = &message {
-                    widgets::truncated(ui, RichText::new(message).color(theme::WARNING));
-                } else if !self.view.status_line.is_empty() && self.view.running {
-                    widgets::truncated(
-                        ui,
-                        RichText::new(&self.view.status_line).small().color(theme::MUTED),
-                    );
-                }
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    egui::ScrollArea::horizontal()
-                        .id_salt("status-lights")
-                        .max_width(ui.available_width())
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                if lights.is_empty() {
-                                    ui.label(RichText::new("No physical lights").color(theme::MUTED));
-                                }
-                                for (name, status) in &lights {
-                                    let color = if status.is_connected() {
-                                        theme::ACCENT
-                                    } else {
-                                        theme::MUTED
-                                    };
-                                    let power = match status.power {
-                                        Some(false) => " · off",
-                                        _ => "",
-                                    };
-                                    widgets::dot(ui, color);
-                                    ui.label(format!("{} · {}{power}", shorten(name, 20), status.state))
-                                        .on_hover_text(name);
-                                }
-                            });
-                        });
-                });
-            });
-        });
-    }
+    // ----- pages ----------------------------------------------------------------------
 
-    // ----- panels ---------------------------------------------------------------------
-
-    fn side_panel(&mut self, ui: &mut Ui) {
-        ui.horizontal_wrapped(|ui| {
-            for tab in Tab::ALL {
-                let selected = self.tab == tab;
-                let text = RichText::new(tab.label()).size(14.0).color(if selected {
-                    theme::ACCENT
-                } else {
-                    theme::TEXT
-                });
-                if ui
-                    .add(egui::Button::new(text).selected(selected).frame(selected))
-                    .clicked()
-                {
-                    self.tab = tab;
-                }
-            }
-        });
-        ui.separator();
-        egui::ScrollArea::vertical()
-            .id_salt(("side-scroll", self.tab.label()))
-            .auto_shrink([false, false])
-            .show(ui, |ui| match self.tab {
-                Tab::Room => self.room_tab(ui),
-                Tab::Events => self.events_tab(ui),
-                Tab::Calibrate => self.calibrate_tab(ui),
-                Tab::Settings => self.settings_tab(ui),
-            });
-    }
-
-    fn events_tab(&mut self, ui: &mut Ui) {
+    pub(crate) fn events_page(&mut self, ui: &mut Ui) {
         let screen = self.active_screen().cloned();
         let capacities = Arc::clone(&self.view.capacities);
         let preview = Arc::clone(&self.view.preview);
@@ -1273,7 +1056,7 @@ impl ScreenGlowApp {
         }
     }
 
-    fn calibrate_tab(&mut self, ui: &mut Ui) {
+    pub(crate) fn calibrate_page(&mut self, ui: &mut Ui) {
         let has_display = !self.settings.room.screens.is_empty();
         let change = self
             .calibration
@@ -1295,27 +1078,34 @@ impl ScreenGlowApp {
         }
     }
 
-    fn floating_controls(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            let running = self.view.running;
-            if widgets::lighting_power_button(ui, running).clicked() {
-                self.send(Command::SetRunning(!running));
+    // ----- canvas ---------------------------------------------------------------------
+
+    /// What the plan says next to a light that does not show the lighting.
+    fn light_notes(&self) -> HashMap<LightId, String> {
+        let note = |light: &Light| {
+            let status = self.view.statuses.get(light.device.as_ref()?);
+            if status.and_then(|status| status.power) == Some(false) {
+                Some("off".to_owned())
+            } else if self.view.running && !status.is_some_and(LinkStatus::is_connected) {
+                let state = status.map_or_else(
+                    || LinkState::Disconnected.to_string(),
+                    |status| status.state.to_string(),
+                );
+                Some(shorten(&state, 34))
+            } else {
+                None
             }
-            let expanded = self.settings.controls_expanded;
-            if widgets::controls_toggle(ui, expanded).clicked() {
-                self.settings.controls_expanded = !expanded;
-                self.save_due = Some(Instant::now() + SAVE_DEBOUNCE);
-            }
-        });
+        };
+        let lights = self.settings.room.lights.iter();
+        lights
+            .filter_map(|light| Some((light.id.clone(), note(light)?)))
+            .collect()
     }
 
     fn room_canvas(&mut self, ui: &mut Ui) {
-        self.floating_controls(ui);
         let native = self.view.game.reason == screenglow_core::game::SourceReason::Native;
-        if native {
-            self.game_field_preview(ui);
-        }
-        self.plan_toolbar(ui, native);
+        let neon = Rc::clone(&self.neon);
+        let look = self.look(ui.ctx(), &neon);
         if !native && (self.side_view || self.canvas.show_mapping) {
             self.refresh_mapping();
         }
@@ -1323,6 +1113,7 @@ impl ScreenGlowApp {
         let capacities = Arc::clone(&self.view.capacities);
         let palette = Arc::clone(&self.view.palette);
         let titles = self.titles();
+        let notes = self.light_notes();
         let active = self
             .active_screen()
             .map_or_else(|| self.view.active.clone(), |screen| screen.key().to_owned());
@@ -1339,7 +1130,9 @@ impl ScreenGlowApp {
         let canvas_height = (ui.available_height() - side_height).max(160.0);
         let mut changed = false;
         let mut edit_requested = false;
-        ui.allocate_ui(egui::vec2(ui.available_width(), canvas_height), |ui| {
+        let size = egui::vec2(ui.available_width(), canvas_height);
+        let canvas = egui::Rect::from_min_size(ui.available_rect_before_wrap().min, size);
+        ui.allocate_ui(size, |ui| {
             let mut view = PlanView {
                 room: &mut self.settings.room,
                 active: &active,
@@ -1356,6 +1149,8 @@ impl ScreenGlowApp {
                 palette: &palette,
                 mapping,
                 titles: &titles,
+                notes: &notes,
+                look,
             };
             changed = room::show(ui, &mut view);
         });
@@ -1363,8 +1158,9 @@ impl ScreenGlowApp {
             self.changed();
         }
         if edit_requested {
-            self.edit_selection();
+            self.edit_selection(ui.ctx());
         }
+        self.canvas_controls(ui, canvas, look, native);
         if show_side {
             self.draw_selected_mapping(ui, crate::elevation::side_view);
         }
@@ -1386,15 +1182,18 @@ impl ScreenGlowApp {
             return;
         }
         let power = self.object_power_action(context, &actions.selection);
+        let neon = Rc::clone(&self.neon);
+        let look = self.look(context, &neon);
         let mut close = false;
-        let size = egui::vec2(if actions.confirm_delete { 185.0 } else { 124.0 }, 42.0);
+        let size = egui::vec2(if actions.confirm_delete { 210.0 } else { 130.0 }, 42.0);
         let popup = egui::Area::new(egui::Id::unique("room-object-actions"))
             .order(egui::Order::Foreground)
             .fixed_pos(actions.position(size))
             .constrain_to(actions.bounds)
             .show(context, |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                egui::Frame::popup(ui.style()).corner_radius(14).show(ui, |ui| {
                     ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
                         if actions.confirm_delete {
                             ui.label("Remove object?");
                             if ui.small_button("Remove").clicked() {
@@ -1408,7 +1207,7 @@ impl ScreenGlowApp {
                             return;
                         }
                         if let Some((on, label, device)) = &power
-                            && crate::widgets::power_button(ui).on_hover_text(*label).clicked()
+                            && object_button(ui, look, ObjectIcon::Power, label).clicked()
                         {
                             if let Some(device) = device {
                                 let started = Instant::now();
@@ -1425,12 +1224,12 @@ impl ScreenGlowApp {
                                 self.set_object_enabled(&actions.selection, *on);
                             }
                         }
-                        if ui.small_button("⚙").on_hover_text("Object settings").clicked() {
+                        if object_button(ui, look, ObjectIcon::Settings, "Object settings").clicked() {
                             self.selection = Some(actions.selection.clone());
-                            self.edit_selection();
+                            self.edit_selection(context);
                             close = true;
                         }
-                        if ui.small_button("×").on_hover_text("Remove object").clicked() {
+                        if object_button(ui, look, ObjectIcon::Remove, "Remove object").clicked() {
                             actions.confirm_delete = true;
                         }
                     });
@@ -1532,45 +1331,7 @@ impl ScreenGlowApp {
         self.changed();
     }
 
-    fn plan_toolbar(&mut self, ui: &mut Ui, native: bool) {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Room").size(16.0).strong());
-            if self.selection.is_some()
-                && ui
-                    .small_button("Edit")
-                    .on_hover_text("Edit selected object")
-                    .clicked()
-            {
-                self.edit_selection();
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.menu_button("View", |ui| {
-                    ui.add_enabled_ui(!native, |ui| {
-                        ui.checkbox(&mut self.side_view, "Side View");
-                        ui.checkbox(&mut self.canvas.show_mapping, "Light Mapping");
-                        ui.checkbox(&mut self.canvas.show_field, "Screen Field");
-                    });
-                    ui.checkbox(&mut self.canvas.show_influence, "Influence");
-                });
-                if ui
-                    .button("Fit")
-                    .on_hover_text("Fit the room in the view")
-                    .clicked()
-                {
-                    self.canvas.zoom = 1.0;
-                    self.canvas.pan = egui::Vec2::ZERO;
-                }
-                if ui.button(" + ").on_hover_text("Zoom in").clicked() {
-                    self.canvas.zoom = (self.canvas.zoom * 1.25).min(8.0);
-                }
-                if ui.button(" - ").on_hover_text("Zoom out").clicked() {
-                    self.canvas.zoom = (self.canvas.zoom / 1.25).max(0.4);
-                }
-            });
-        });
-    }
-
-    /// The selected light's display map, shown only by an open inspector.
+    /// The selected light's display map, shown on its settings page.
     pub(crate) fn display_mapping(&mut self, ui: &mut Ui) {
         if self.view.game.reason != screenglow_core::game::SourceReason::Native {
             self.draw_selected_mapping(ui, crate::elevation::screen_map);
@@ -1598,8 +1359,10 @@ impl ScreenGlowApp {
 
     // ----- dialogs --------------------------------------------------------------------
 
-    fn dialogs(&mut self, context: &egui::Context) {
-        let Some(mut dialog) = self.dialog.take() else {
+    /// Shows the open dialog if it belongs to the window that `context` currently draws.
+    pub(crate) fn dialogs(&mut self, context: &egui::Context) {
+        let here = context.viewport_id();
+        let Some((mut dialog, host)) = self.dialog.take_if(|(_, host)| *host == here) else {
             return;
         };
         let keep = match &mut dialog {
@@ -1608,7 +1371,7 @@ impl ScreenGlowApp {
             Dialog::CustomPoints { light, text } => self.custom_points_dialog(context, light, text),
         };
         if keep {
-            self.dialog = Some(dialog);
+            self.dialog = Some((dialog, host));
         }
     }
 
@@ -1837,8 +1600,9 @@ fn remove_room_object(settings: &mut Settings, selection: &Selection) {
     }
 }
 
-impl eframe::App for ScreenGlowApp {
-    fn logic(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
+impl ScreenGlowApp {
+    /// What happens whether or not anything is visible: commands, the tray, updates and saving.
+    pub(crate) fn tick(&mut self, context: &egui::Context) {
         if let Some(services) = &self.services {
             if services.close_requested.load(Ordering::Relaxed) {
                 self.quitting = true;
@@ -1855,37 +1619,35 @@ impl eframe::App for ScreenGlowApp {
         self.flush_changes(context);
     }
 
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    /// Draws the canvas and hosts the settings window.
+    pub(crate) fn draw(&mut self, ui: &mut Ui) {
         self.count_frame();
+        // A window hidden in the tray still gets passes for its logic. It shows nothing, so nothing
+        // is laid out or painted, and the settings window is put away with it.
+        if self.hidden {
+            return;
+        }
         let context = ui.ctx().clone();
-        let width = ui.available_width();
-        if self.settings.controls_expanded {
-            egui::Panel::top("toolbar").show(ui, |ui| {
-                ui.add_space(5.0);
-                self.toolbar(ui);
-                self.lighting_source_controls(ui);
-                self.window_source_controls(ui);
-                ui.add_space(3.0);
-            });
+        // A minimized main window still hosts the settings window.
+        if self.canvas_visible(&context) {
+            egui::CentralPanel::no_frame().show(ui, |ui| self.room_canvas(ui));
+            self.show_object_actions(&context);
+            self.dialogs(&context);
+            context.request_repaint_after(DECORATION_FRAME);
         }
-        egui::Panel::bottom("status").show(ui, |ui| {
-            ui.add_space(2.0);
-            self.status_bar(ui);
-        });
-        if self.settings.inspector_visible {
-            let maximum = (width * 0.65).max(1.0);
-            let minimum = 280.0_f32.min(maximum);
-            let side_width = (width * 0.36).clamp(minimum, maximum.min(440.0));
-            egui::Panel::right("side")
-                .default_size(side_width)
-                .size_range(minimum..=maximum)
-                .show(ui, |ui| self.side_panel(ui));
-        }
-        egui::CentralPanel::default().show(ui, |ui| self.room_canvas(ui));
-        self.show_object_actions(&context);
-        self.dialogs(&context);
+        self.show_settings(&context);
         self.update_presence(&context);
         self.flush_changes(&context);
+    }
+}
+
+impl eframe::App for ScreenGlowApp {
+    fn logic(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
+        self.tick(context);
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.draw(ui);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -1893,7 +1655,7 @@ impl eframe::App for ScreenGlowApp {
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        Color32::from_rgb(11, 14, 19).to_normalized_gamma_f32()
+        theme::CANVAS.to_normalized_gamma_f32()
     }
 }
 

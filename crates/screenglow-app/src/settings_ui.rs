@@ -1,5 +1,4 @@
-//! The Settings page: everyday lighting and audio options first; projection models, rates,
-//! raw expressions and diagnostics behind collapsed sections.
+//! The pages of the settings window about light, audio, devices and the application itself.
 
 use eframe::egui::{self, RichText, Ui};
 use screenglow_core::color::{format_hex, parse_hex};
@@ -8,6 +7,7 @@ use screenglow_core::model::{
     BaseSource, DisplayMode, LightingMode, ProjectionModel, SamplingModel, StartupLighting,
 };
 use screenglow_core::projection::SPHERE_WIDTHS;
+use screenglow_core::scenario::Scenario;
 
 use crate::app::ScreenGlowApp;
 use crate::names::{light_title, output_name_title, point_count, shorten};
@@ -65,42 +65,8 @@ fn color_setting(ui: &mut Ui, value: &mut String) -> bool {
 }
 
 impl ScreenGlowApp {
-    pub(crate) fn settings_tab(&mut self, ui: &mut Ui) {
-        self.lighting_section(ui);
-        egui::CollapsingHeader::new(RichText::new("Startup & Behavior").strong())
-            .id_salt("settings-startup")
-            .show(ui, |ui| {
-                self.startup_section(ui);
-                self.window_section(ui);
-            });
-        self.audio_open = egui::CollapsingHeader::new(RichText::new("Audio").strong())
-            .id_salt("settings-audio")
-            .show(ui, |ui| self.audio_section(ui))
-            .body_returned
-            .is_some();
-        egui::CollapsingHeader::new(RichText::new("Game Integration").strong())
-            .id_salt("settings-game-integration")
-            .default_open(self.settings.game.enabled)
-            .show(ui, |ui| self.game_integration(ui));
-        egui::CollapsingHeader::new(RichText::new("Lights and Bluetooth").strong())
-            .id_salt("settings-devices")
-            .show(ui, |ui| self.devices_section(ui));
-        egui::CollapsingHeader::new(RichText::new("Advanced").strong())
-            .id_salt("settings-advanced")
-            .show(ui, |ui| self.advanced_section(ui));
-        egui::CollapsingHeader::new(RichText::new("Software Updates").strong())
-            .id_salt("settings-updates")
-            .show(ui, |ui| self.updates_section(ui));
-        egui::CollapsingHeader::new(RichText::new("Storage").strong())
-            .id_salt("settings-storage")
-            .show(ui, |ui| self.storage_section(ui));
-        egui::CollapsingHeader::new(RichText::new("Diagnostics").strong())
-            .id_salt("settings-diagnostics")
-            .show(ui, |ui| self.diagnostics_section(ui));
-    }
-
     /// Where this instance keeps its files, with buttons that open the folders.
-    fn storage_section(&mut self, ui: &mut Ui) {
+    pub(crate) fn storage_section(&mut self, ui: &mut Ui) {
         let Some(paths) = self.paths().cloned() else {
             return;
         };
@@ -186,13 +152,15 @@ impl ScreenGlowApp {
         changed
     }
 
-    fn lighting_section(&mut self, ui: &mut Ui) {
-        widgets::section(ui, "Lighting");
-        let mut changed = false;
+    /// The active mode and everything it remembers about the light.
+    pub(crate) fn lighting_section(&mut self, ui: &mut Ui) {
+        let mut changed = self.mode_setting(ui);
+        ui.separator();
         egui::Grid::new("lighting")
             .num_columns(2)
             .spacing([10.0, 6.0])
             .show(ui, |ui| {
+                changed |= percent(ui, "Brightness", &mut self.settings.brightness, 1.0);
                 ui.label("Light from");
                 let mut source = self.settings.source_kind();
                 if widgets::segmented(
@@ -213,24 +181,6 @@ impl ScreenGlowApp {
                     changed |= color_setting(ui, &mut self.settings.static_hex);
                     ui.end_row();
                 }
-                ui.label("Display");
-                changed |= self.display_choice(ui);
-                ui.end_row();
-                ui.label("Follow the mouse");
-                let mut follow = self.settings.mode == DisplayMode::FollowCursor;
-                if ui
-                    .checkbox(&mut follow, "")
-                    .on_hover_text("Light from whichever display the mouse pointer is on")
-                    .changed()
-                {
-                    self.settings.mode = if follow {
-                        DisplayMode::FollowCursor
-                    } else {
-                        DisplayMode::Manual
-                    };
-                    changed = true;
-                }
-                ui.end_row();
                 ui.label("Virtual sources");
                 let mut virtual_sources = self.settings.lighting_mode == LightingMode::Virtual;
                 if ui
@@ -282,8 +232,83 @@ impl ScreenGlowApp {
         }
     }
 
+    /// The modes of the canvas, here with the reset of a customized one; returns whether the
+    /// settings changed.
+    fn mode_setting(&mut self, ui: &mut Ui) -> bool {
+        let active = self.settings.scenarios.active();
+        let mut choice = active;
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Mode");
+            let modes = Scenario::ALL.map(|mode| (Some(mode), mode.name()));
+            widgets::segmented(ui, &mut choice, &modes);
+        });
+        if let Some(mode) = choice.filter(|_| choice != active) {
+            self.settings.select_scenario(mode);
+            return true;
+        }
+        let Some(mode) = active else {
+            widgets::hint(
+                ui,
+                "No mode is selected: the values below belong to this room only.",
+            );
+            return false;
+        };
+        widgets::hint(ui, mode.description());
+        if self.settings.scenarios.is_customized(mode) {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Customized preset").color(theme::MUTED));
+                self.reset_mode_menu(ui, mode);
+            });
+        }
+        false
+    }
+
+    /// Where the picture comes from: screen or game, which display, and which window.
+    pub(crate) fn source_section(&mut self, ui: &mut Ui) {
+        self.lighting_source_controls(ui);
+        widgets::section(ui, "Display");
+        let mut changed = false;
+        egui::Grid::new("capture-display")
+            .num_columns(2)
+            .spacing([10.0, 6.0])
+            .show(ui, |ui| {
+                ui.label("Display");
+                changed |= self.display_choice(ui);
+                ui.end_row();
+                ui.label("Follow the mouse");
+                let mut follow = self.settings.mode == DisplayMode::FollowCursor;
+                if ui
+                    .checkbox(&mut follow, "")
+                    .on_hover_text("Light from whichever display the mouse pointer is on")
+                    .changed()
+                {
+                    self.settings.mode = if follow {
+                        DisplayMode::FollowCursor
+                    } else {
+                        DisplayMode::Manual
+                    };
+                    changed = true;
+                }
+                ui.end_row();
+            });
+        if changed {
+            self.changed();
+        }
+        widgets::section(ui, "Window");
+        if self.view.window_capture_supported {
+            widgets::hint(
+                ui,
+                "Light from one window instead of the complete display: the active one, or one you pin \
+                 until ScreenGlow closes.",
+            );
+        } else {
+            widgets::hint(ui, "This system does not offer the capture of single windows.");
+        }
+        self.window_source_controls(ui);
+    }
+
     /// Login autostart, start minimized and the lighting state at startup.
-    fn startup_section(&mut self, ui: &mut Ui) {
+    pub(crate) fn startup_section(&mut self, ui: &mut Ui) {
         self.autostart_controls(ui);
         let mut changed = ui
             .checkbox(
@@ -403,7 +428,7 @@ impl ScreenGlowApp {
         }
     }
 
-    fn window_section(&mut self, ui: &mut Ui) {
+    pub(crate) fn window_section(&mut self, ui: &mut Ui) {
         widgets::section(ui, "Window");
         let available = self.tray_available();
         let mut changed = false;
@@ -459,7 +484,7 @@ impl ScreenGlowApp {
         changed
     }
 
-    fn audio_section(&mut self, ui: &mut Ui) {
+    pub(crate) fn audio_section(&mut self, ui: &mut Ui) {
         let mut changed = ui
             .checkbox(&mut self.settings.audio_effects, "React to playing audio")
             .changed();
@@ -545,7 +570,7 @@ impl ScreenGlowApp {
         }
     }
 
-    fn devices_section(&mut self, ui: &mut Ui) {
+    pub(crate) fn devices_section(&mut self, ui: &mut Ui) {
         let mut changed = ui
             .checkbox(
                 &mut self.settings.lamp_confirmations,
@@ -566,7 +591,7 @@ impl ScreenGlowApp {
         ui.horizontal_wrapped(|ui| {
             if ui.button("Search for lights").clicked() {
                 self.search_lights();
-                self.dialog = Some(crate::app::Dialog::AddLight);
+                self.open_dialog(ui.ctx(), crate::app::Dialog::AddLight);
             }
             if ui.button("Add emulated light").clicked() {
                 self.add_emulated();
@@ -607,7 +632,7 @@ impl ScreenGlowApp {
     }
 
     #[expect(clippy::too_many_lines, reason = "one settings form with its hints")]
-    fn advanced_section(&mut self, ui: &mut Ui) {
+    pub(crate) fn advanced_section(&mut self, ui: &mut Ui) {
         let mut changed = false;
         egui::Grid::new("advanced")
             .num_columns(2)
@@ -729,7 +754,7 @@ impl ScreenGlowApp {
         }
     }
 
-    fn diagnostics_section(&mut self, ui: &mut Ui) {
+    pub(crate) fn diagnostics_section(&mut self, ui: &mut Ui) {
         let metrics = self.view.metrics;
         egui::Grid::new("diagnostics")
             .num_columns(2)

@@ -113,7 +113,16 @@ impl ScreenGlowApp {
     }
 
     pub(crate) fn listener_controls(&mut self, ui: &mut Ui) -> bool {
-        ui.toggle_value(&mut self.canvas.place_listener, "Place on room plan");
+        if ui
+            .toggle_value(&mut self.canvas.place_listener, "Place on room plan")
+            .on_hover_text("Then click the place in the main window")
+            .clicked()
+            && self.canvas.place_listener
+        {
+            // The click is awaited in the main window, which may be behind this one.
+            ui.ctx()
+                .send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
+        }
         let room = &mut self.settings.room;
         let mut changed = false;
         if ui.button("Place in front of display").clicked() {
@@ -348,7 +357,7 @@ impl ScreenGlowApp {
             return;
         };
         egui::CollapsingHeader::new("Incoming spherical field")
-            .default_open(self.settings.inspector_visible)
+            .default_open(true)
             .show(ui, |ui| {
                 let width = usize::from(shape.width);
                 let height = usize::from(shape.height);

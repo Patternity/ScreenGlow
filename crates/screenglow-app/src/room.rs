@@ -4,7 +4,8 @@
 //! in the inspector, so moving across the plan never changes elevation. The selected object
 //! has a rotation handle. The canvas zooms with the scroll wheel and pans by dragging empty
 //! space. Light Mapping lines are drawn from the exact baked weights of the selected light;
-//! the optional screen field in front of the display is an approximate illustration.
+//! the light on the floor and the optional screen field in front of the display are approximate
+//! illustrations.
 #![expect(
     clippy::cast_possible_truncation,
     reason = "room coordinates are small and are drawn as f32 pixels"
@@ -12,16 +13,16 @@
 
 use std::collections::HashMap;
 
-use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2,
-};
+use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2};
 use screenglow_core::color::Rgb8;
 use screenglow_core::game::resolve_listener;
 use screenglow_core::geometry::{Zone, default_zones, device_zones};
 use screenglow_core::model::{DeviceId, Light, LightId, Room, Screen};
 use screenglow_core::spatial::PointMapping;
 
+use crate::atmosphere::{self, LightField};
 use crate::names::{PLAN_LABEL_CHARS, light_title, shorten};
+use crate::neon::{Lettering, Neon, light as glow, mix};
 use crate::theme;
 
 /// What is selected in the plan.
@@ -122,6 +123,38 @@ pub(crate) struct PlanView<'a> {
     pub(crate) mapping: Option<&'a [PointMapping]>,
     /// Friendly display titles by output name.
     pub(crate) titles: &'a HashMap<String, String>,
+    /// What the user should know about a light, such as "off".
+    pub(crate) notes: &'a HashMap<LightId, String>,
+    pub(crate) look: Look<'a>,
+}
+
+/// How the canvas is painted at this moment.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Look<'a> {
+    pub(crate) neon: &'a Neon,
+    /// The color of the active mode, and of the second light in the background.
+    pub(crate) accent: Color32,
+    pub(crate) second: Color32,
+    /// How far the lighting is faded in: 0 stopped, 1 running.
+    pub(crate) lit: f32,
+    /// Seconds, for slow movements.
+    pub(crate) time: f64,
+}
+
+/// The part of the canvas the room is fitted into; the controls around it stay clear of it.
+pub(crate) fn stage(rect: Rect) -> Rect {
+    let wide = rect.width() >= 1080.0;
+    let (left, right) = if wide { (150.0, 150.0) } else { (124.0, 26.0) };
+    let (top, bottom) = if rect.height() >= 640.0 {
+        (96.0, 78.0)
+    } else {
+        (78.0, 66.0)
+    };
+    let stage = Rect::from_min_max(
+        rect.min + Vec2::new(left, top),
+        rect.max - Vec2::new(right, bottom),
+    );
+    if stage.is_positive() { stage } else { rect }
 }
 
 /// Pixel mapping of the room inside the canvas.
@@ -135,9 +168,7 @@ impl Geometry {
     fn fit_scale(rect: Rect, room: &Room) -> f32 {
         let width = room.width.max(0.1) as f32;
         let height = room.height.max(0.1) as f32;
-        ((rect.width() - 64.0) / width)
-            .min((rect.height() - 64.0) / height)
-            .max(1.0)
+        (rect.width() / width).min(rect.height() / height).max(1.0)
     }
 
     fn new(rect: Rect, room: &Room, canvas: &CanvasState) -> Self {
@@ -149,6 +180,10 @@ impl Geometry {
 
     fn point(&self, x: f64, y: f64) -> Pos2 {
         self.origin + Vec2::new(x as f32, y as f32) * self.scale
+    }
+
+    fn room_rect(&self, room: &Room) -> Rect {
+        Rect::from_min_max(self.origin, self.point(room.width, room.height))
     }
 
     fn room_units(&self, position: Pos2) -> (f64, f64) {
@@ -212,25 +247,14 @@ fn handle_position(geometry: &Geometry, room: &Room, item: &Selection) -> Option
 pub(crate) fn show(ui: &mut egui::Ui, view: &mut PlanView<'_>) -> bool {
     let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
     let rect = response.rect;
-    zoom_on_scroll(ui, &response, rect, view);
-    let geometry = Geometry::new(rect, view.room, view.canvas);
-    let room_rect = Rect::from_min_max(geometry.origin, geometry.point(view.room.width, view.room.height));
-    painter.rect_filled(rect, 0.0, theme::CANVAS);
-    painter.rect_filled(room_rect, 8.0, theme::ROOM);
-    draw_grid(&painter.with_clip_rect(room_rect), &geometry, view.room);
+    let stage = stage(rect);
+    zoom_on_scroll(ui, &response, stage, view);
+    let geometry = Geometry::new(stage, view.room, view.canvas);
     let clipped = painter.with_clip_rect(rect);
-    if view.screen_overlays && view.canvas.show_field {
-        draw_field(&clipped.with_clip_rect(room_rect), &geometry, view);
-    }
+    draw_room(&clipped, rect, &geometry, view);
     if view.canvas.show_influence {
         draw_influence(&clipped, &geometry, view);
     }
-    painter.rect_stroke(
-        room_rect,
-        8.0,
-        Stroke::new(1.5, theme::ROOM_EDGE),
-        StrokeKind::Inside,
-    );
     if view.screen_overlays && view.canvas.show_mapping {
         draw_mapping(&clipped, &geometry, view);
     }
@@ -238,13 +262,16 @@ pub(crate) fn show(ui: &mut egui::Ui, view: &mut PlanView<'_>) -> bool {
     draw_lights(&clipped, &geometry, view);
     draw_listener(&clipped, &geometry, view);
     draw_handle(&clipped, &geometry, view);
+    let room_rect = geometry.room_rect(view.room);
+    draw_scrims(&clipped, rect, stage, room_rect);
     draw_scale(&clipped, rect, &geometry);
     if view.canvas.place_listener && view.game_enabled {
-        painter.text(
-            rect.center_top() + Vec2::new(0.0, 10.0),
-            Align2::CENTER_TOP,
-            "Click the room to place the Listener Anchor",
-            FontId::proportional(14.0),
+        label(
+            &clipped,
+            Pos2::new(rect.center().x, rect.top() + 70.0),
+            view.look.neon,
+            "Click the room to place the Listener Anchor · Esc cancels",
+            15.0,
             Color32::LIGHT_BLUE,
         );
         if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
@@ -318,17 +345,19 @@ fn draw_listener(painter: &egui::Painter, geometry: &Geometry, view: &PlanView<'
     let point = geometry.point(listener.origin[0], listener.origin[1]);
     let direction = Vec2::new(listener.forward[0] as f32, listener.forward[1] as f32);
     let color = if *view.selection == Some(Selection::Listener) {
-        theme::ACCENT
+        view.look.accent
     } else {
         Color32::LIGHT_BLUE
     };
-    painter.circle_filled(point, 6.0, color);
-    painter.arrow(point, direction * 34.0, Stroke::new(2.0, color));
-    painter.text(
-        point + Vec2::new(10.0, 5.0),
-        Align2::LEFT_TOP,
+    view.look.neon.disc(painter, point, 26.0, glow(color, 0.35));
+    painter.circle_filled(point, 5.0, color);
+    painter.arrow(point, direction * 34.0, Stroke::new(1.6, color));
+    label(
+        painter,
+        point + Vec2::new(0.0, 12.0),
+        view.look.neon,
         "Listener",
-        FontId::proportional(12.0),
+        13.0,
         color,
     );
 }
@@ -353,80 +382,159 @@ fn zoom_on_scroll(ui: &egui::Ui, response: &egui::Response, rect: Rect, view: &m
     view.canvas.pan = (origin - (rect.center() - size / 2.0)) / scale;
 }
 
+/// Corner radius of the room outline in pixels.
+const ROOM_CORNER: f32 = 20.0;
+
+/// The background, the floor with the light on it, and the walls.
+fn draw_room(painter: &egui::Painter, rect: Rect, geometry: &Geometry, view: &PlanView<'_>) {
+    let Look {
+        neon,
+        accent,
+        second,
+        lit,
+        time,
+    } = view.look;
+    let room = geometry.room_rect(view.room);
+    let size = Vec2::new(view.room.width as f32, view.room.height as f32);
+    painter.rect_filled(rect, 0.0, theme::CANVAS);
+    atmosphere::paint_background(painter, neon, rect, (accent, second), lit, time);
+    painter.rect_filled(room, ROOM_CORNER, theme::FLOOR);
+    let inside = painter.with_clip_rect(room.intersect(rect));
+    // A trace of light in the middle keeps the empty floor from looking flat.
+    neon.ellipse(
+        &inside,
+        room.center(),
+        room.size() * 0.75,
+        glow(mix(theme::WALL, accent, 0.35), 0.075),
+    );
+    let mut field = LightField::default();
+    for light in view.room.lights.iter().filter(|light| light.is_physical()) {
+        if let Some(colors) = view.preview.get(&light.id) {
+            field.add_lamp(&light_zones(light, view.capacities), colors);
+        }
+    }
+    if let Some(screen) = view.room.screen(view.active).filter(|screen| screen.enabled) {
+        field.add_display(screen, view.palette);
+    }
+    field.paint_floor(painter, room, size, ROOM_CORNER, 0.72 * lit);
+    draw_grid(&inside, geometry, view.room);
+    if view.screen_overlays && view.canvas.show_field {
+        draw_field(&inside, geometry, view);
+    }
+    let walls = mix(theme::WALL, accent, 0.10 + 0.15 * lit);
+    field.paint_walls(painter, neon, room, size, ROOM_CORNER, (walls, lit));
+}
+
+/// Fine marks at every half meter, stronger at full meters: a scale that light can fall on.
 fn draw_grid(painter: &egui::Painter, geometry: &Geometry, room: &Room) {
-    let step = if geometry.scale > 90.0 { 0.25 } else { 0.5 };
-    let stroke = Stroke::new(1.0, Color32::from_rgb(30, 37, 47));
-    let major = Stroke::new(1.0, Color32::from_rgb(38, 47, 60));
-    let mut x = 0.0;
-    while x <= room.width + 1e-9 {
-        let line = if (x % 1.0).abs() < 1e-9 { major } else { stroke };
+    const STEP: f64 = 0.5;
+    let line = Stroke::new(1.0, Color32::from_white_alpha(5));
+    for column in 1..(room.width / 1.0).ceil() as i32 {
+        let x = f64::from(column);
         painter.line_segment([geometry.point(x, 0.0), geometry.point(x, room.height)], line);
-        x += step;
     }
-    let mut y = 0.0;
-    while y <= room.height + 1e-9 {
-        let line = if (y % 1.0).abs() < 1e-9 { major } else { stroke };
+    for row in 1..(room.height / 1.0).ceil() as i32 {
+        let y = f64::from(row);
         painter.line_segment([geometry.point(0.0, y), geometry.point(room.width, y)], line);
-        y += step;
     }
+    for column in 1..(room.width / STEP).ceil() as i32 {
+        for row in 1..(room.height / STEP).ceil() as i32 {
+            let major = column % 2 == 0 && row % 2 == 0;
+            painter.circle_filled(
+                geometry.point(f64::from(column) * STEP, f64::from(row) * STEP),
+                if major { 1.3 } else { 0.8 },
+                Color32::from_white_alpha(if major { 46 } else { 22 }),
+            );
+        }
+    }
+}
+
+/// Darkens the edges of the canvas where a zoomed or panned room reaches below the controls.
+fn draw_scrims(painter: &egui::Painter, rect: Rect, stage: Rect, room: Rect) {
+    let scrim = |overlap: f32, outer: [Pos2; 2], inner: [Pos2; 2]| {
+        let strength = (overlap / 40.0).clamp(0.0, 1.0);
+        if strength == 0.0 {
+            return;
+        }
+        let mut mesh = egui::Mesh::default();
+        let halfway = [outer[0].lerp(inner[0], 0.55), outer[1].lerp(inner[1], 0.55)];
+        for (edge, alpha) in [(outer, 0.94), (halfway, 0.80), (inner, 0.0)] {
+            for corner in edge {
+                mesh.colored_vertex(corner, theme::CANVAS.gamma_multiply(alpha * strength));
+            }
+        }
+        for first in [0, 2] {
+            mesh.add_triangle(first, first + 1, first + 2);
+            mesh.add_triangle(first + 1, first + 3, first + 2);
+        }
+        painter.add(Shape::mesh(mesh));
+    };
+    let (top, bottom, left) = (stage.top() + 14.0, stage.bottom() - 8.0, stage.left() + 14.0);
+    scrim(
+        left - room.left(),
+        [rect.left_top(), rect.left_bottom()],
+        [Pos2::new(left, rect.top()), Pos2::new(left, rect.bottom())],
+    );
+    scrim(
+        top - room.top(),
+        [rect.left_top(), rect.right_top()],
+        [Pos2::new(rect.left(), top), Pos2::new(rect.right(), top)],
+    );
+    scrim(
+        room.bottom() - bottom,
+        [rect.left_bottom(), rect.right_bottom()],
+        [Pos2::new(rect.left(), bottom), Pos2::new(rect.right(), bottom)],
+    );
 }
 
 /// An approximate, illustrative spread of the whole-frame left/center/right colors in front
 /// of the active display and its ambient color on the wall behind it. Not the exact mapping.
 fn draw_field(painter: &egui::Painter, geometry: &Geometry, view: &PlanView<'_>) {
-    const RINGS: usize = 7;
-    if view.palette.len() < 4 {
+    const ACROSS: u32 = 18;
+    const DEEP: u32 = 14;
+    let [left, center_color, right, ambient, ..] = view.palette else {
         return;
-    }
+    };
     let Some(screen) = view.room.screen(view.active) else {
         return;
     };
     let (center, half, forward) = screen_line(geometry, screen);
     let width = half.length() * 2.0;
-    let right = if width > 0.0 {
-        half / half.length()
-    } else {
-        Vec2::X
-    };
-    for ring in 0..RINGS {
-        let near = ring as f32 / RINGS as f32;
-        let far = (ring + 1) as f32 / RINGS as f32;
-        let depth = |t: f32| t * width * 1.4;
-        let spread = |t: f32| 1.0 + 0.6 * t;
-        let alpha = 0.26 * (1.0 - near).powf(1.4);
-        for (section, from, to) in [
-            (0, -0.5_f32, -1.0 / 6.0),
-            (1, -1.0 / 6.0, 1.0 / 6.0),
-            (2, 1.0 / 6.0, 0.5),
-        ] {
-            let corner = |t: f32, u: f32| center + forward * depth(t) + right * (u * width * spread(t));
-            let quad = vec![
-                corner(near, from),
-                corner(near, to),
-                corner(far, to),
-                corner(far, from),
-            ];
-            painter.add(Shape::convex_polygon(
-                quad,
-                rgb(view.palette[section]).gamma_multiply(alpha),
-                Stroke::NONE,
-            ));
-        }
+    if width <= 0.0 {
+        return;
     }
-    let ambient = rgb(view.palette[3]);
-    for ring in 0..4 {
-        let t = ring as f32 / 4.0;
-        let quad = vec![
-            center - right * width * 0.5 * (1.0 + t) - forward * (t * width * 0.25),
-            center + right * width * 0.5 * (1.0 + t) - forward * (t * width * 0.25),
-            center + right * width * 0.5 * (1.2 + t) - forward * ((t + 0.25) * width * 0.25),
-            center - right * width * 0.5 * (1.2 + t) - forward * ((t + 0.25) * width * 0.25),
-        ];
-        painter.add(Shape::convex_polygon(
-            quad,
-            ambient.gamma_multiply(0.18 * (1.0 - t)),
-            Stroke::NONE,
-        ));
+    let along = half / half.length();
+    let [left, center_color, right] = [left, center_color, right].map(|color| vivid(rgb(*color)));
+    // The front opens toward the room; the shorter back lies on the wall behind the display.
+    for (depth, opening, strength, behind) in [(1.5, 0.9, 0.34, false), (-0.42, 0.7, 0.26, true)] {
+        let mut mesh = egui::Mesh::default();
+        for row in 0..=DEEP {
+            let t = row as f32 / DEEP as f32;
+            for column in 0..=ACROSS {
+                let u = column as f32 / ACROSS as f32 * 2.0 - 1.0;
+                let position =
+                    center + forward * (t * depth * width) + along * (u * width * 0.5 * (1.15 + opening * t));
+                let color = if behind {
+                    vivid(rgb(*ambient))
+                } else if u < 0.0 {
+                    mix(center_color, left, (-u * 1.5).min(1.0))
+                } else {
+                    mix(center_color, right, (u * 1.5).min(1.0))
+                };
+                let side = (1.0 - u.abs().powi(3)).max(0.0);
+                let fade = (1.0 - t).powf(1.6) * side;
+                mesh.colored_vertex(position, glow(color, strength * fade));
+            }
+        }
+        for row in 0..DEEP {
+            for column in 0..ACROSS {
+                let first = row * (ACROSS + 1) + column;
+                let next = first + ACROSS + 1;
+                mesh.add_triangle(first, first + 1, next);
+                mesh.add_triangle(first + 1, next + 1, next);
+            }
+        }
+        painter.add(Shape::mesh(mesh));
     }
 }
 
@@ -507,45 +615,78 @@ fn draw_mapping(painter: &egui::Painter, geometry: &Geometry, view: &PlanView<'_
                 [from, *target],
                 Stroke::new(
                     1.0 + 2.0 * weight,
-                    theme::ACCENT.gamma_multiply(0.15 + 0.6 * weight),
+                    view.look.accent.gamma_multiply(0.15 + 0.6 * weight),
                 ),
             );
-            painter.circle_filled(*target, 2.0 + 3.0 * weight, theme::ACCENT.gamma_multiply(0.8));
+            painter.circle_filled(*target, 2.0 + 3.0 * weight, view.look.accent.gamma_multiply(0.8));
         }
     }
 }
 
 fn draw_screens(painter: &egui::Painter, geometry: &Geometry, view: &PlanView<'_>) {
-    let font = FontId::proportional(13.0);
+    const PIECES: usize = 12;
+    let Look {
+        neon, accent, lit, ..
+    } = view.look;
     for screen in &view.room.screens {
         let (center, half, forward) = screen_line(geometry, screen);
         let selected = view.selection.as_ref() == Some(&Selection::Screen(screen.key().to_owned()));
         let active = screen.key() == view.active;
-        let color = if active { theme::ACCENT } else { theme::MUTED };
-        // Body: the back is dark, the front face is a bright line on the facing side.
-        let body = Stroke::new(if selected { 9.0 } else { 7.0 }, Color32::from_rgb(52, 60, 72));
-        painter.line_segment([center - half, center + half], body);
-        let face = forward * 3.5;
-        painter.line_segment(
-            [center - half + face, center + half + face],
-            Stroke::new(3.0, color),
-        );
+        let quiet = if active {
+            mix(theme::UNLIT, accent, 0.55)
+        } else {
+            theme::UNLIT
+        };
+        // The picture: its left, center and right colors along the bright front.
+        let picture = |part: f32| {
+            let palette = view.palette.get(..3).filter(|_| active && lit > 0.0)?;
+            let (from, to, t) = if part < 0.5 {
+                (palette[0], palette[1], part * 2.0)
+            } else {
+                (palette[1], palette[2], part * 2.0 - 1.0)
+            };
+            Some(vivid(mix(rgb(from), rgb(to), t)))
+        };
+        let face: Vec<Pos2> = (0..=PIECES)
+            .map(|piece| center + half * (2.0 * piece as f32 / PIECES as f32 - 1.0) + forward * 4.0)
+            .collect();
+        let color_at = |index: usize| {
+            picture(index as f32 / PIECES as f32).map_or(quiet, |color| mix(quiet, color, lit))
+        };
         if selected {
-            painter.line_segment(
-                [center - half - forward * 6.0, center + half - forward * 6.0],
-                Stroke::new(1.0, theme::OUTLINE.gamma_multiply(0.5)),
-            );
-            painter.line_segment(
-                [center - half + forward * 9.0, center + half + forward * 9.0],
-                Stroke::new(1.0, theme::OUTLINE.gamma_multiply(0.5)),
-            );
+            neon.line(painter, &[center - half, center + half], false, 26.0, |_| {
+                glow(accent, 0.45)
+            });
         }
-        let tip = center + forward * 26.0;
-        let side = Vec2::new(-forward.y, forward.x) * 5.0;
-        painter.add(Shape::convex_polygon(
-            vec![tip, tip - forward * 8.0 + side, tip - forward * 8.0 - side],
-            color,
-            Stroke::NONE,
+        painter.line_segment(
+            [center - half - forward, center + half - forward],
+            Stroke::new(7.0, Color32::from_rgb(26, 32, 43)),
+        );
+        painter.line_segment(
+            [center - half - forward * 4.5, center + half - forward * 4.5],
+            Stroke::new(1.0, theme::WALL.gamma_multiply(if selected { 1.0 } else { 0.45 })),
+        );
+        let bloom = if active { 0.22 + 0.55 * lit } else { 0.08 };
+        neon.line(painter, &face, false, 20.0, |index| glow(color_at(index), bloom));
+        neon.line(painter, &face, false, 3.6, |index| {
+            glow(mix(color_at(index), Color32::WHITE, 0.25 * lit), 1.0)
+        });
+        let tip = center + forward * 24.0;
+        let side = forward.rot90();
+        painter.add(Shape::line(
+            vec![
+                tip - forward * 5.0 + side * 6.0,
+                tip,
+                tip - forward * 5.0 - side * 6.0,
+            ],
+            Stroke::new(
+                1.6,
+                if selected {
+                    accent
+                } else {
+                    quiet.gamma_multiply(0.8)
+                },
+            ),
         ));
         let title = view
             .titles
@@ -553,38 +694,55 @@ fn draw_screens(painter: &egui::Painter, geometry: &Geometry, view: &PlanView<'_
             .map_or_else(|| screen.key().to_owned(), Clone::clone);
         label(
             painter,
-            center - forward * 24.0,
-            Align2::CENTER_CENTER,
-            shorten(&title, PLAN_LABEL_CHARS),
-            font.clone(),
+            center - forward * 24.0 - Vec2::new(0.0, 9.0),
+            neon,
+            &shorten(&title, PLAN_LABEL_CHARS),
+            15.0,
             if active { theme::TEXT } else { theme::MUTED },
         );
     }
 }
 
-/// Colors of a light in hardware order, black when unknown.
+/// A picture color at full brightness, for lines that stand for light rather than show a value.
+fn vivid(color: Color32) -> Color32 {
+    let peak = color.r().max(color.g()).max(color.b());
+    if peak < 24 {
+        return color;
+    }
+    let scale = |channel: u8| u16::from(channel) * 255 / u16::from(peak);
+    let [red, green, blue] = [color.r(), color.g(), color.b()].map(|channel| scale(channel) as u8);
+    mix(color, Color32::from_rgb(red, green, blue), 0.6)
+}
+
+/// Colors of a light in hardware order; like an unlit glass tube when unknown, and almost so while
+/// the lighting is stopped.
 fn light_colors(view: &PlanView<'_>, light: &Light, count: usize) -> Vec<Color32> {
+    const GLASS: Color32 = Color32::from_rgb(44, 52, 66);
     let preview = view.preview.get(&light.id);
     (0..count.max(1))
         .map(|index| {
             preview
                 .and_then(|colors| colors.get(index))
-                .map_or(Color32::from_rgb(70, 78, 92), |color| rgb(*color))
+                .map_or(GLASS, |color| {
+                    mix(GLASS, rgb(*color), 0.25 + 0.75 * view.look.lit)
+                })
         })
         .collect()
 }
 
 fn draw_lights(painter: &egui::Painter, geometry: &Geometry, view: &PlanView<'_>) {
-    let font = FontId::proportional(13.0);
-    let small = FontId::proportional(11.0);
+    let Look {
+        neon, accent, lit, ..
+    } = view.look;
+    let floor = geometry.room_rect(view.room).bottom();
     for light in &view.room.lights {
         let selected = view.selection.as_ref() == Some(&Selection::Light(light.id.clone()));
         let center = geometry.point(light.x, light.y);
-        let outline = Stroke::new(
-            if selected { 2.5 } else { 1.2 },
-            if selected { theme::ACCENT } else { theme::OUTLINE },
-        );
-        let mut label_offset = 22.0;
+        let shown = lit > 0.0 && view.preview.contains_key(&light.id);
+        let bloom = if shown { lit } else { 0.0 };
+        // The caption goes below the lowest part of the light.
+        let mut below = center.y + 18.0;
+        let mut highest = center.y - 18.0;
         if light.is_physical() {
             let zones = light_zones(light, view.capacities);
             let colors = light_colors(view, light, zones.len());
@@ -594,129 +752,199 @@ fn draw_lights(painter: &egui::Painter, geometry: &Geometry, view: &PlanView<'_>
                 .map(|position| position.distance(center))
                 .fold(0.0_f32, f32::max);
             if extent < 6.0 {
-                // A vertical stack: draw the points as a capsule, physically highest on top.
+                // A vertical stack: draw the points as a tube, physically highest on top.
                 let mut order: Vec<usize> = (0..zones.len()).collect();
                 order.sort_by(|&a, &b| zones[b].z.total_cmp(&zones[a].z));
-                let count = order.len().max(1);
-                let height = (8.0 + count as f32 * 2.6).min(52.0);
-                let capsule = Rect::from_center_size(center, Vec2::new(14.0, height));
-                painter.rect_filled(capsule.expand(2.0), CornerRadius::same(7), theme::CANVAS);
-                let cell = height / count as f32;
-                for (row, index) in order.iter().enumerate() {
-                    let top = capsule.top() + row as f32 * cell;
-                    let cell_rect = Rect::from_min_max(
-                        Pos2::new(capsule.left(), top),
-                        Pos2::new(capsule.right(), top + cell + 0.4),
-                    );
-                    painter.rect_filled(cell_rect, CornerRadius::ZERO, colors[*index]);
-                }
-                painter.rect_stroke(
-                    capsule.expand(1.0),
-                    CornerRadius::same(7),
-                    outline,
-                    StrokeKind::Outside,
-                );
-                label_offset = height / 2.0 + 10.0;
+                let height = (14.0 + order.len() as f32 * 2.6).min(60.0);
+                let colors: Vec<Color32> = order.iter().map(|index| colors[*index]).collect();
+                draw_tube(painter, view.look, center, height, &colors, (bloom, selected));
+                below = center.y + height / 2.0 + 10.0;
+                highest = center.y - height / 2.0;
             } else {
-                if positions.len() > 1 {
-                    painter.add(Shape::line(positions.clone(), Stroke::new(7.0, theme::CANVAS)));
-                }
-                for (position, color) in positions.iter().zip(&colors) {
-                    painter.circle_filled(*position, 4.5, *color);
-                }
-                painter.circle_stroke(center, 6.0, outline);
                 if selected {
-                    for position in &positions {
-                        painter.circle_stroke(*position, 5.5, Stroke::new(1.0, theme::ACCENT));
-                    }
+                    neon.line(painter, &positions, false, 24.0, |_| glow(accent, 0.40));
+                }
+                painter.add(Shape::line(
+                    positions.clone(),
+                    Stroke::new(6.0, Color32::from_rgb(20, 25, 34)),
+                ));
+                neon.line(painter, &positions, false, 24.0, |index| {
+                    glow(colors[index], 0.85 * bloom)
+                });
+                below = positions
+                    .iter()
+                    .map(|position| position.y)
+                    .fold(center.y, f32::max)
+                    + 13.0;
+                highest = positions
+                    .iter()
+                    .map(|position| position.y)
+                    .fold(center.y, f32::min);
+                for (position, color) in positions.iter().zip(&colors) {
+                    painter.circle_filled(*position, 3.4, mix(*color, vivid(*color), bloom));
+                    neon.disc(painter, *position, 3.2, glow(vivid(*color), 0.55 * bloom));
+                }
+                if selected {
+                    painter.circle_stroke(center, 7.0, Stroke::new(1.6, accent));
                 }
             }
         } else {
             let color = light_colors(view, light, 1)[0];
-            painter.circle_filled(center, 11.0, color.gamma_multiply(0.85));
+            let ring = if selected { accent } else { theme::UNLIT };
+            neon.disc(painter, center, 46.0, glow(color, 0.5 * bloom));
+            painter.circle_filled(center, 8.0, color);
             painter.extend(Shape::dashed_line(
                 &circle_points(center, 13.0),
-                outline,
+                Stroke::new(if selected { 1.8 } else { 1.1 }, ring),
                 3.0,
                 3.0,
             ));
-            label_offset = 18.0;
         }
+        let title = shorten(&light_title(light), PLAN_LABEL_CHARS);
+        // A caption that would cross the wall moves above its light.
+        let crossing = center.y < floor && below + 22.0 > floor;
+        let position = Pos2::new(center.x, if crossing { highest - 32.0 } else { below });
         label(
             painter,
-            center + Vec2::new(0.0, label_offset),
-            Align2::CENTER_TOP,
-            shorten(&light_title(light), PLAN_LABEL_CHARS),
-            font.clone(),
-            theme::TEXT,
+            position,
+            neon,
+            &title,
+            15.0,
+            if selected { Color32::WHITE } else { theme::TEXT },
         );
-        label(
-            painter,
-            center + Vec2::new(0.0, label_offset + 16.0),
-            Align2::CENTER_TOP,
-            format!("height {:.2} m", light.z),
-            small.clone(),
-            theme::MUTED,
-        );
+        let note = view.notes.get(&light.id);
+        let height = || format!("height {:.2} m", light.z);
+        if let Some(detail) = note.cloned().or_else(|| selected.then(height)) {
+            let color = if note.is_some() {
+                theme::WARNING
+            } else {
+                theme::MUTED
+            };
+            label(
+                painter,
+                position + Vec2::new(0.0, 17.0),
+                neon,
+                &detail,
+                12.5,
+                color,
+            );
+        }
     }
 }
 
+/// A vertical light bar seen from above, drawn upright so that all its points are visible.
+fn draw_tube(
+    painter: &egui::Painter,
+    look: Look<'_>,
+    center: Pos2,
+    height: f32,
+    colors: &[Color32],
+    (bloom, selected): (f32, bool),
+) {
+    const RADIUS: f32 = 6.0;
+    let top = center.y - height / 2.0 + RADIUS;
+    let length = height - 2.0 * RADIUS;
+    let steps = colors.len().max(2) - 1;
+    let spine: Vec<Pos2> = (0..=steps)
+        .map(|step| Pos2::new(center.x, top + length * step as f32 / steps as f32))
+        .collect();
+    let color_at = |index: usize| colors[index.min(colors.len() - 1)];
+    if selected {
+        look.neon
+            .line(painter, &spine, false, 34.0, |_| glow(look.accent, 0.45));
+    }
+    look.neon.line(painter, &spine, false, 40.0, |index| {
+        glow(color_at(index), 0.95 * bloom)
+    });
+    let body = Rect::from_center_size(center, Vec2::new(2.0 * RADIUS, height));
+    painter.rect_filled(body.expand(2.0), RADIUS + 2.0, Color32::from_rgb(13, 17, 25));
+    let mut light = egui::Mesh::default();
+    let shade = |index: usize| mix(color_at(index), vivid(color_at(index)), 0.8 * bloom);
+    for (index, point) in spine.iter().enumerate() {
+        let y = match index {
+            0 => body.top() + 2.0,
+            _ if index == steps => body.bottom() - 2.0,
+            _ => point.y,
+        };
+        let half = if index == 0 || index == steps { 2.4 } else { 4.0 };
+        light.colored_vertex(Pos2::new(center.x - half, y), shade(index));
+        light.colored_vertex(Pos2::new(center.x + half, y), shade(index));
+        if index > 0 {
+            let first = 2 * (index as u32 - 1);
+            light.add_triangle(first, first + 1, first + 2);
+            light.add_triangle(first + 1, first + 3, first + 2);
+        }
+    }
+    painter.add(Shape::mesh(light));
+    look.neon.line(painter, &spine, false, 3.0, |index| {
+        glow(vivid(color_at(index)), 0.6 * bloom)
+    });
+    let outline = if selected {
+        Stroke::new(1.6, look.accent)
+    } else {
+        Stroke::new(1.0, theme::WALL.gamma_multiply(0.7))
+    };
+    painter.rect_stroke(body.expand(2.0), RADIUS + 2.0, outline, StrokeKind::Outside);
+}
+
 fn draw_handle(painter: &egui::Painter, geometry: &Geometry, view: &PlanView<'_>) {
+    let Look { neon, accent, .. } = view.look;
     let Some(item) = view.selection.as_ref() else {
         return;
     };
     let Some(handle) = handle_position(geometry, view.room, item) else {
         return;
     };
-    let anchor = match item {
-        Selection::Listener => None,
-        Selection::Screen(output) => view
-            .room
-            .screen(output)
-            .map(|screen| geometry.point(screen.x, screen.y)),
-        Selection::Light(id) => view
-            .room
-            .lights
-            .iter()
-            .find(|light| light.id == *id)
-            .map(|light| geometry.point(light.x, light.y)),
-    };
-    if let Some(anchor) = anchor {
+    if let Some((x, y)) = position(view.room, item) {
         painter.line_segment(
-            [anchor, handle],
-            Stroke::new(1.0, theme::ACCENT.gamma_multiply(0.6)),
+            [geometry.point(x, y), handle],
+            Stroke::new(1.0, accent.gamma_multiply(0.5)),
         );
     }
-    painter.circle_filled(handle, 6.5, theme::CANVAS);
-    painter.circle_stroke(handle, 6.5, Stroke::new(2.0, theme::ACCENT));
+    neon.disc(painter, handle, 20.0, glow(accent, 0.5));
+    painter.circle_filled(handle, 5.5, theme::CANVAS);
+    painter.circle_stroke(handle, 5.5, Stroke::new(1.8, accent));
 }
 
+/// One meter, drawn at the lower left edge of the canvas.
 fn draw_scale(painter: &egui::Painter, rect: Rect, geometry: &Geometry) {
-    let start = Pos2::new(rect.left() + 14.0, rect.bottom() - 16.0);
-    let end = start + Vec2::new(geometry.scale, 0.0);
-    let stroke = Stroke::new(1.5, theme::MUTED);
+    let start = Pos2::new(rect.left() + 26.0, rect.bottom() - 54.0);
+    let end = start + Vec2::new(geometry.scale.min(rect.width() * 0.3), 0.0);
+    let stroke = Stroke::new(1.0, theme::UNLIT.gamma_multiply(0.7));
     painter.line_segment([start, end], stroke);
-    painter.line_segment([start, start - Vec2::new(0.0, 5.0)], stroke);
-    painter.line_segment([end, end - Vec2::new(0.0, 5.0)], stroke);
+    for tick in [start, end] {
+        painter.line_segment([tick, tick - Vec2::new(0.0, 4.0)], stroke);
+    }
     painter.text(
-        end + Vec2::new(6.0, 0.0),
+        end + Vec2::new(7.0, 0.0),
         Align2::LEFT_CENTER,
-        "1 m · top view · scroll to zoom, drag empty space to pan",
-        FontId::proportional(11.0),
-        theme::MUTED,
+        if geometry.scale <= rect.width() * 0.3 {
+            "1 m"
+        } else {
+            ""
+        },
+        FontId::new(12.0, crate::neon::display_family()),
+        theme::UNLIT,
     );
 }
 
-/// Text with a translucent backdrop so labels stay legible over the plan.
-fn label(painter: &egui::Painter, anchor: Pos2, align: Align2, text: String, font: FontId, color: Color32) {
-    let galley = painter.layout_no_wrap(text, font, color);
-    let rect = align.anchor_size(anchor, galley.size());
-    painter.rect_filled(
-        rect.expand2(Vec2::new(4.0, 1.0)),
-        4.0,
-        theme::CANVAS.gamma_multiply(0.75),
+/// A caption centered below `anchor`, with a soft shadow so that it stays legible over light.
+fn label(painter: &egui::Painter, anchor: Pos2, neon: &Neon, text: &str, size: f32, color: Color32) {
+    let lettering = Lettering {
+        text,
+        size,
+        spacing: 0.3,
+    };
+    let galley = lettering.layout(painter);
+    let position = anchor - Vec2::new(galley.size().x / 2.0, 0.0);
+    neon.halo(
+        painter,
+        position,
+        &lettering,
+        &galley,
+        Color32::from_black_alpha(230),
     );
-    painter.galley(rect.min, galley, color);
+    painter.galley(position, galley, color);
 }
 
 fn circle_points(center: Pos2, radius: f32) -> Vec<Pos2> {
@@ -977,6 +1205,8 @@ mod tests {
         use egui::{Context, Event, Modifiers, PointerButton, RawInput};
 
         let context = Context::default();
+        theme::apply(&context);
+        let neon = Neon::new(&context);
         let viewport = Rect::from_min_size(Pos2::ZERO, Vec2::new(700.0, 500.0));
         let mut room = Room::default();
         let lamp = Light::new("lamp", "Lamp", room.width / 2.0, room.height / 2.0);
@@ -1008,7 +1238,7 @@ mod tests {
                     ..RawInput::default()
                 },
                 |ui| {
-                    point = ui.available_rect_before_wrap().center();
+                    point = stage(ui.available_rect_before_wrap()).center();
                     show(
                         ui,
                         &mut PlanView {
@@ -1027,6 +1257,14 @@ mod tests {
                             palette: &[],
                             mapping: None,
                             titles: &HashMap::new(),
+                            notes: &HashMap::new(),
+                            look: Look {
+                                neon: &neon,
+                                accent: theme::ACCENT,
+                                second: theme::ACCENT_2,
+                                lit: 1.0,
+                                time: 0.0,
+                            },
                         },
                     );
                 },

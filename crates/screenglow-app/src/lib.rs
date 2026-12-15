@@ -9,12 +9,18 @@
 mod add_light;
 mod alignment;
 mod app;
+mod atmosphere;
 mod autostart;
 mod bootstrap;
 mod calibration_ui;
+#[cfg(test)]
+mod canvas_tests;
+mod canvas_ui;
 mod cli;
 mod elevation;
 mod events_ui;
+#[cfg(test)]
+mod harness;
 mod icon;
 mod inspector;
 mod instance;
@@ -23,9 +29,11 @@ mod integration_ui;
 mod launcher;
 mod logging;
 mod names;
+mod neon;
 mod room;
 mod sampling_ui;
 mod settings_ui;
+mod settings_window;
 mod storage;
 mod theme;
 mod tray;

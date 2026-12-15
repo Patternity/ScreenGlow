@@ -66,7 +66,8 @@ impl TrayState {
 
 /// The tray icon and the channel its actions arrive on.
 pub(crate) struct Tray {
-    platform: platform::PlatformTray,
+    /// The icon; none in tests, which play the part of the desktop.
+    platform: Option<platform::PlatformTray>,
     actions: Receiver<TrayAction>,
     available: Arc<AtomicBool>,
     state: TrayState,
@@ -107,7 +108,7 @@ impl Tray {
         let available = Arc::new(AtomicBool::new(true));
         match platform::PlatformTray::start(sender, wake, Arc::clone(&available), &state, wait_for_host) {
             Ok(platform) => Some(Self {
-                platform,
+                platform: Some(platform),
                 actions,
                 available,
                 state,
@@ -117,6 +118,26 @@ impl Tray {
                 None
             }
         }
+    }
+
+    /// A tray without a desktop: the test sends the actions and decides whether a host exists.
+    #[cfg(test)]
+    pub(crate) fn detached() -> (Self, std::sync::mpsc::Sender<TrayAction>, Arc<AtomicBool>) {
+        let (sender, actions) = channel();
+        let available = Arc::new(AtomicBool::new(true));
+        let tray = Self {
+            platform: None,
+            actions,
+            available: Arc::clone(&available),
+            state: TrayState::default(),
+        };
+        (tray, sender, available)
+    }
+
+    /// The state last pushed to the icon.
+    #[cfg(test)]
+    pub(crate) fn state(&self) -> &TrayState {
+        &self.state
     }
 
     /// Whether a tray host currently shows the icon.
@@ -132,7 +153,9 @@ impl Tray {
     /// Updates the menu labels and tooltip when the state changed.
     pub(crate) fn set_state(&mut self, state: TrayState) {
         if state != self.state {
-            self.platform.set_state(&state);
+            if let Some(platform) = &mut self.platform {
+                platform.set_state(&state);
+            }
             self.state = state;
         }
     }

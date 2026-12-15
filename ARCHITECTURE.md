@@ -32,7 +32,8 @@ consumes. Configure the room, not the scenarios. Measure before optimizing.
 - `screenglow-app` is a library with two binaries (`screenglow`, GUI subsystem on Windows;
   `screenglow-cli`, console), a rotating file logger, and UI modules: `room` (plan, zoom/pan,
   rotation handles, mapping overlay), `elevation` (side view and display map), `inspector`,
-  `events_ui`, `calibration_ui`, `settings_ui`, `widgets`, `names`, `alignment`.
+  `events_ui`, `calibration_ui`, `settings_ui`, `widgets`, `names`, `alignment`. The canvas and the
+  settings window are described in [The canvas and the settings window](#the-canvas-and-the-settings-window).
 
 ## Stage 2026-12-13 additions
 
@@ -382,3 +383,28 @@ eframe already runs on Windows. Nothing in `screenglow-core` needs to change.
 Format 3 separates each room display's stable identity, geometry and optional image binding. The renderer keys the spatial plan by display ID and palette topology. Capture providers are keyed by actual image input. Direct uses the selected display. Optional Virtual blending reuses identical sources, samples distinct monitor/pattern sources as needed, and averages up to four display contributions before the shared compositor. The selected display provides display-relative masks. Details are in [virtual display architecture](docs/development/VIRTUAL_DISPLAY_REPORT.md) and [configuration migration](docs/development/CONFIGURATION_V3.md).
 
 The selected display can consume a normalized foreground or pinned window. X11 uses XComposite/XRender. Windows uses Graphics Capture and the same reduced staging path as DXGI. Studio calibration and native SGLP continue to gate capture independently. See [window capture](docs/development/WINDOW_CAPTURE_REPORT.md) for lifecycle and acceptance boundaries.
+
+## The canvas and the settings window
+
+The main window shows only the room (`room`) and the controls drawn into it (`canvas_ui`). Everything else is a
+page of the settings window (`settings_window`, with `inspector`, `settings_ui`, `integration_ui`, `events_ui`,
+`calibration_ui`, `updates_ui`).
+
+- `neon`: glows as ordinary textured triangles with additive colors (premultiplied, alpha zero). One radial
+  falloff texture serves round and linear glows; each glowing text gets a blurred copy of its glyphs, cached by
+  text, size and scale. There are no custom shaders, so it works wherever the rest of the interface does.
+- `atmosphere`: `LightField` reduces the previewed colors of each light to a few emitters and the active display to
+  three, and evaluates them at the vertices of a floor mesh and along the walls. It is an illustration. The
+  exact mapping stays in `room::draw_mapping`.
+- `theme::mood` gives every mode its color, starting from the two accents. Transitions are `egui` animations;
+  the mode, the engine command and the settings change at the click, not at the end of an animation.
+- `ScreenGlowApp::tick` runs in every pass of the event loop, `draw` only paints. `draw` asks for a frame every
+  33 ms while the canvas is visible (`canvas_visible`: not hidden in the tray, minimized or reported as covered).
+  Otherwise it asks for none. The engine and the scheduler run on their own threads and never wait for a frame;
+  `Presence` tells the engine which previews somebody can see.
+- The settings window is an immediate `egui` viewport: a native window that is drawn during the pass of the main
+  window. It exists while `SettingsWindow::is_open` and the main window is not hidden in the tray, and returns
+  afterwards on the same page. A minimized main window keeps hosting it without drawing the canvas. A dialog
+  belongs to the window it was opened in.
+- `Settings::controls_expanded` and `inspector_visible` belonged to the panels of v0.1.0. They are no longer used
+  but still read and written, so that v0.1.0 finds its layout again.

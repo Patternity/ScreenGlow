@@ -37,7 +37,9 @@ the nearest screen edge to each LED. ScreenGlow treats the room as the display:
 - Glow Events: colored light events with a target, range and timing, testable instantly.
 - Color vibrance and shadow depth controls; 0 % keeps the natural colors exactly.
 - Editable, persistent presets: Cinema, Gaming, Music, Focus, Notifications and Ambient.
-- A large power button for the lighting engine, a collapsible control panel and a system tray icon.
+- A main window that is a lighting canvas: the room glows in the colors your lights show, with the modes,
+  the power symbol and the view controls drawn into it. Everything technical has its own settings window.
+- A system tray icon; hidden, ScreenGlow draws nothing and the lighting goes on.
 - Login autostart, single-instance launch and installer-free use: unpack and run.
 - Signed software updates from this repository's GitHub releases, installed transactionally with
   automatic rollback.
@@ -66,13 +68,13 @@ does not work, please [open an issue](#reporting-issues).
 1. Download the archive for your system from the
    [latest release](https://github.com/Patternity/ScreenGlow/releases/latest).
 2. Unpack it anywhere and start ScreenGlow (see below).
-3. Choose **+ Add → Light…**. Search for your Bluetooth light, or add an **emulated light** to try
-   ScreenGlow without hardware.
+3. Click **Add a light** at the bottom of the window. Search for your Bluetooth light, or add an
+   **emulated light** to try ScreenGlow without hardware.
 4. Drag the display and the lights on the room plan to match your room. Double-click an object to edit
    its height, size, rotation, tilt and point layout.
-5. Pick a preset and press the round power button to start the lighting.
+5. Pick a mode at the top and press the power symbol on the left to start the lighting.
 
-**Calibrate** shows test images through the real mapping, so you can check that each light shows the
+The gear opens the settings window. Its **Calibration** page shows test images through the real mapping, so you can check that each light shows the
 part of the screen you expect.
 
 ### Linux (x86_64)
@@ -131,7 +133,7 @@ developers.
 | "ScreenGlow requires a native X11 session" on Linux | Log in to an X11 session ("GNOME on Xorg" or similar). |
 | The light is not found | Check that Bluetooth is on, close other apps connected to the light, move closer, search again. |
 | The light connects but stays dark | Check the light's power state from the tray menu (**Turn All Lights On**) and that lighting is started. |
-| Colors appear on the wrong points | Use **Calibrate** and adjust the light's position, rotation or point order. |
+| Colors appear on the wrong points | Use **Settings → Calibration** and adjust the light's position, rotation or point order. |
 | No audio effects on Linux | Install `pipewire-bin` (`pw-record`, `pw-metadata`). |
 | No tray icon | Install a StatusNotifier host, for example the GNOME AppIndicator extension. Without one the window minimizes normally. |
 

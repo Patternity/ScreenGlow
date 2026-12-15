@@ -14,6 +14,13 @@ All notable changes to ScreenGlow are documented here. Versions follow
 
 ### Changed
 
+- The main window is a lighting canvas. Modes, power, brightness, zoom and view options are luminous controls
+  inside the room view; the floor and walls show the light of your lamps. Decoration rests while the window is
+  minimized or hidden.
+- All technical options moved from the side and top panels to a settings window, opened with the gear:
+  room and objects, lights, calibration, lighting, capture source (with **Follow active window**), audio,
+  Glow Events, game integration and the application itself.
+- The **To tray** button is gone; minimizing, closing and the tray icon work as before.
 - A light that cannot work as configured (unknown driver, invalid address, Bluetooth disabled with
   `--no-bluetooth`) shows the reason instead of retrying forever.
 - A power request that could not be carried out within 8 seconds is dropped instead of being sent when the

@@ -1181,13 +1181,14 @@ pub struct Settings {
     pub audio_routes: BTreeMap<String, String>,
     /// Draw live light colors in the room editor.
     pub room_preview: bool,
-    /// Whether the main control panel is expanded.
+    /// Whether the control panel of v0.1.0 is expanded. The canvas has no such panel any more; the
+    /// value is kept for profiles that are also used with v0.1.0.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub controls_expanded: bool,
     /// Independently editable lighting presets.
     #[serde(skip_serializing_if = "crate::scenario::ScenarioProfiles::is_empty")]
     pub scenarios: crate::scenario::ScenarioProfiles,
-    /// Whether the desktop inspector is open.
+    /// Whether the side panel of v0.1.0 is open; kept like `controls_expanded`.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub inspector_visible: bool,
     /// Blend up to four enabled room displays in Virtual mode.
