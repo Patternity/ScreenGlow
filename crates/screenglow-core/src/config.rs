@@ -25,7 +25,7 @@ use serde_json::Value;
 use thiserror::Error;
 
 pub use self::paths::{BaseDirectories, ConfigPaths, PathError, Platform, Profile, create_private_dir};
-use crate::model::Settings;
+use crate::model::{MAX_LIGHT_POINTS, Settings};
 
 /// Version of the Rust configuration document written by this build.
 pub const FORMAT_VERSION: u64 = 4;
@@ -162,6 +162,14 @@ fn valid_screens(
     })
 }
 
+/// Checks that settings can be saved, without touching any file.
+pub fn check(settings: &Settings) -> Result<(), &'static str> {
+    match validate(settings, Path::new("")) {
+        Err(ConfigError::Invalid { reason, .. }) => Err(reason),
+        _ => Ok(()),
+    }
+}
+
 fn validate(settings: &Settings, path: &Path) -> Result<(), ConfigError> {
     let invalid = |reason| ConfigError::Invalid {
         path: path.to_owned(),
@@ -234,10 +242,10 @@ fn validate(settings: &Settings, path: &Path) -> Result<(), ConfigError> {
         {
             return Err(invalid("duplicate light or device identifier"));
         }
-        if !(1..=256).contains(&light.zone_count)
+        if !(1..=u32::from(MAX_LIGHT_POINTS)).contains(&light.zone_count)
             || !(1..=16).contains(&light.rows)
             || !(1..=16).contains(&light.columns)
-            || light.custom_points.len() > 256
+            || light.custom_points.len() > usize::from(MAX_LIGHT_POINTS)
             || light.device_rate > 40
             || ![light.x, light.y, light.z, light.zone_rotation, light.pitch]
                 .into_iter()

@@ -363,9 +363,13 @@ pub enum Transport {
     Ble,
     /// An emulated device without hardware.
     Simulated,
-    /// Any other transport, named by the driver that uses it (such as `udp`).
+    /// Any other transport, named by the driver that uses it (such as `udp`; without `/`).
     Other(String),
 }
+
+/// Largest number of points a light's layout can have, and therefore the largest point count of
+/// a device ScreenGlow can operate as one light.
+pub const MAX_LIGHT_POINTS: u16 = 256;
 
 /// Prefix of transports whose identity was imported from another system and must be confirmed
 /// by the user before it may be driven.
@@ -404,17 +408,65 @@ impl From<Transport> for String {
 /// Platform-neutral identity of a device: its hardware driver, a transport and an address.
 ///
 /// The driver defines what `value` means: a Bluetooth address, a host name, a serial number.
-/// The stored form omits the driver for records of the original protocol, so configurations
-/// and state files written before drivers had identifiers keep their exact form and meaning.
+/// This is the name under which the room, presets and power state refer to a device; it is
+/// never rewritten. Which hardware it names is decided by the driver.
+///
+/// # Stored form
+///
+/// `{"transport": "ble", "value": "…"}` for the original protocol, exactly as version 0.1.0
+/// wrote it. Other drivers store `{"transport": "driver/transport", "value": "…"}`. Version
+/// 0.1.0 does not know such a transport: it keeps the record unchanged and never operates the
+/// device, which makes going back to it safe. A separate field would not be: that version would
+/// ignore it, drive the device with the wrong protocol and drop the field when saving.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(from = "StoredDevice", into = "StoredDevice")]
 pub struct DeviceId {
     /// The transport that reaches the device.
     pub transport: Transport,
     /// Driver-specific address, such as a BLE MAC on Linux.
     pub value: String,
     /// The hardware driver that operates the device.
-    #[serde(default = "DriverId::legacy", skip_serializing_if = "DriverId::is_legacy")]
     pub driver: DriverId,
+}
+
+/// The stored form of a [`DeviceId`].
+#[derive(Serialize, Deserialize)]
+struct StoredDevice {
+    transport: String,
+    value: String,
+    /// Accepted from unreleased development builds, which stored the driver separately.
+    #[serde(default, skip_serializing)]
+    driver: Option<DriverId>,
+}
+
+impl From<StoredDevice> for DeviceId {
+    fn from(stored: StoredDevice) -> Self {
+        let (driver, transport) = match stored.transport.split_once('/') {
+            Some((driver, transport)) if !driver.is_empty() => {
+                (Some(DriverId::new(driver)), transport.to_owned())
+            }
+            _ => (stored.driver, stored.transport),
+        };
+        Self {
+            transport: Transport::from(transport),
+            value: stored.value,
+            driver: driver.unwrap_or_else(DriverId::legacy),
+        }
+    }
+}
+
+impl From<DeviceId> for StoredDevice {
+    fn from(device: DeviceId) -> Self {
+        Self {
+            transport: if device.driver.is_legacy() {
+                device.transport.into()
+            } else {
+                format!("{}/{}", device.driver, device.transport.as_str())
+            },
+            value: device.value,
+            driver: None,
+        }
+    }
 }
 
 impl DeviceId {
@@ -792,10 +844,12 @@ impl<'de> Deserialize<'de> for Light {
             }) => (String::new(), transport, driver),
             _ => (record.address, record.transport, None),
         };
-        let device = (!address.is_empty()).then(|| DeviceId {
-            transport: Transport::from(transport),
-            value: address,
-            driver: driver.unwrap_or_else(DriverId::legacy),
+        let device = (!address.is_empty()).then(|| {
+            DeviceId::from(StoredDevice {
+                transport,
+                value: address,
+                driver,
+            })
         });
         Ok(Light {
             id: record.id,
@@ -1361,7 +1415,7 @@ mod tests {
 
     #[test]
     fn device_identity_distinguishes_drivers_and_transports() {
-        let json = r#"{"transport":"ble","value":"x","driver":"other-lamp"}"#;
+        let json = r#"{"transport":"other-lamp/ble","value":"x"}"#;
         let other: DeviceId = serde_json::from_str(json).expect("identity");
         assert_ne!(other, DeviceId::new(Transport::Ble, "x"));
         assert_eq!(serde_json::to_string(&other).expect("JSON"), json);
@@ -1369,7 +1423,7 @@ mod tests {
 
         let light: Light = serde_json::from_str(
             r#"{"id":"a","name":"A","x":1,"y":2,
-                "device":{"driver":"wall-panel","transport":"udp","value":"panel.local:7777"}}"#,
+                "device":{"transport":"wall-panel/udp","value":"panel.local:7777"}}"#,
         )
         .expect("light");
         let panel = light.device.clone().expect("device");
@@ -1382,6 +1436,9 @@ mod tests {
             )
         );
         assert!(panel.is_driven() && panel.is_physical());
+        // The separate field of development builds is still understood, and then normalized.
+        let field = r#"{"transport":"udp","value":"panel.local:7777","driver":"wall-panel"}"#;
+        assert_eq!(serde_json::from_str::<DeviceId>(field).expect("identity"), panel);
         let stored = serde_json::to_string(&light).expect("JSON");
         assert_eq!(serde_json::from_str::<Light>(&stored).expect("round trip"), light);
 
