@@ -40,6 +40,13 @@ eframe = { version = "0.38", default-features = false, features = ["glow", "x11"
 # gear and emoji in user-entered names need the bundled emoji fonts.
 egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
 
+# Apple frameworks (macOS only). Every crate enables just the interfaces it uses.
+objc2 = "0.6"
+block2 = "0.6"
+dispatch2 = { version = "0.3", default-features = false, features = ["std", "alloc", "objc2"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "alloc"] }
+libc = "0.2"
+
 # ScreenGlow Lighting Protocol (public, MIT OR Apache-2.0), pinned to an exact revision.
 sglp-core = { git = "https://github.com/Patternity/sglp.git", rev = "ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c" }
 sglp-server = { git = "https://github.com/Patternity/sglp.git", rev = "ca3d5cb97d9702afa3d075b64f9b6dc3dbe9ec3c" }
