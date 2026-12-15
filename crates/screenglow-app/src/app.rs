@@ -1197,8 +1197,12 @@ impl ScreenGlowApp {
 
     // ----- canvas ---------------------------------------------------------------------
 
-    /// What the plan says next to a light that does not show the lighting.
-    fn light_notes(&self) -> HashMap<LightId, String> {
+    /// What the plan says next to a light that does not show the lighting. A calibration is about
+    /// the plan itself: there every light shows what it would receive.
+    pub(crate) fn light_notes(&self) -> HashMap<LightId, String> {
+        if self.view.calibration.is_some() {
+            return HashMap::new();
+        }
         let note = |light: &Light| {
             let status = self.view.statuses.get(light.device.as_ref()?);
             if status.and_then(|status| status.power) == Some(false) {

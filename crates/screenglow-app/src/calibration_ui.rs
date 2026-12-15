@@ -62,7 +62,6 @@ impl CalibrationPanel {
         has_display: bool,
     ) -> CalibrationChange {
         let mut change: CalibrationChange = None;
-        widgets::section(ui, "Calibration");
         widgets::hint(
             ui,
             "Shows a test image on the active display's place in the room and runs it through the real \

@@ -319,6 +319,14 @@ impl ScreenGlowApp {
     /// How the canvas looks now: the color of the mode and how far the light is faded in.
     pub(crate) fn look<'a>(&self, context: &egui::Context, neon: &'a Neon) -> Look<'a> {
         let mode = self.settings.scenarios.active();
+        let shining = |what: &str, on: bool| {
+            context.animate_bool_with_time_and_easing(
+                egui::Id::unique(("shining", what)),
+                on,
+                LIGHTING_FADE,
+                egui::emath::easing::cubic_in_out,
+            )
+        };
         Look {
             neon,
             accent: fade_color(context, egui::Id::unique("accent"), theme::mood(mode), MODE_FADE),
@@ -328,12 +336,9 @@ impl ScreenGlowApp {
                 theme::second_mood(mode),
                 MODE_FADE,
             ),
-            lit: context.animate_bool_with_time_and_easing(
-                egui::Id::unique("lit"),
-                self.view.running,
-                LIGHTING_FADE,
-                egui::emath::easing::cubic_in_out,
-            ),
+            power: shining("engine", self.view.running),
+            // A calibration shows its colors on the plan even while the engine is stopped.
+            lit: shining("room", self.view.running || self.view.calibration.is_some()),
             time: context.input(|input| input.time),
         }
     }
@@ -354,7 +359,10 @@ impl ScreenGlowApp {
         const SIZE: f32 = 19.0;
         const GAP: f32 = 44.0;
         let Look {
-            neon, accent, lit, ..
+            neon,
+            accent,
+            power: engine,
+            ..
         } = look;
         let painter = ui.painter().clone();
         let names: Vec<String> = Scenario::ALL
@@ -401,7 +409,7 @@ impl ScreenGlowApp {
             let attention = Attention::of(ui, &response);
             let on = fade(ui, &response, "active", is_active, MODE_FADE);
             let strength =
-                on * (0.62 + 0.38 * lit) * (0.88 + 0.12 * pulse) + 0.26 * attention.hover * (1.0 - on);
+                on * (0.62 + 0.38 * engine) * (0.88 + 0.12 * pulse) + 0.26 * attention.hover * (1.0 - on);
             sign.paint(
                 &painter,
                 neon,
@@ -432,7 +440,7 @@ impl ScreenGlowApp {
             let half = context.animate_value_with_time(id.with("w"), rect.width() / 2.0, 0.28);
             let y = rect.bottom() + 7.0;
             let line = [pos2(center - half, y), pos2(center, y), pos2(center + half, y)];
-            let strength = 0.6 + 0.4 * lit;
+            let strength = 0.6 + 0.4 * engine;
             neon.line(&painter, &line, false, 13.0, |_| light(accent, 0.62 * strength));
             neon.line(&painter, &line, false, 2.6, |_| {
                 light(mix(accent, Color32::WHITE, 0.5), strength)
@@ -460,7 +468,10 @@ impl ScreenGlowApp {
     /// the status line and the labels in the room report.
     fn power_control(&mut self, ui: &mut Ui, places: Places, look: Look<'_>) {
         let Look {
-            neon, accent, lit, ..
+            neon,
+            accent,
+            power: engine,
+            ..
         } = look;
         let (center, radius) = (places.power, places.power_radius);
         let running = self.view.running;
@@ -475,7 +486,7 @@ impl ScreenGlowApp {
         let attention = Attention::of(ui, &response);
         let painter = ui.painter();
         let pulse = pulse(look.time, 0.15);
-        let power = lit * (0.86 + 0.14 * pulse) + 0.20 * attention.hover;
+        let power = engine * (0.86 + 0.14 * pulse) + 0.20 * attention.hover;
         let radius = radius * if attention.pressed { 0.94 } else { 1.0 };
 
         neon.disc(painter, center, radius * 4.4, light(accent, 0.24 * power));
@@ -491,8 +502,8 @@ impl ScreenGlowApp {
             let behind = (head - index as f32 / orbit.len() as f32).rem_euclid(1.0);
             let trail = (-behind * 5.0).exp();
             let quiet = 0.22 + 0.25 * attention.hover;
-            let color = mix(theme::UNLIT, accent, lit);
-            light(color, quiet + lit * (0.10 + 0.75 * trail))
+            let color = mix(theme::UNLIT, accent, engine);
+            light(color, quiet + engine * (0.10 + 0.75 * trail))
         });
 
         let gap = 38.0_f32.to_radians();
@@ -504,7 +515,7 @@ impl ScreenGlowApp {
         let core = mix(
             mix(theme::UNLIT, Color32::from_rgb(205, 215, 230), attention.hover),
             mix(accent, Color32::WHITE, 0.62),
-            lit,
+            engine,
         );
         for stroke in [&ring, &bar] {
             neon.line(painter, stroke, false, 19.0, |_| light(accent, 0.85 * power));
@@ -514,8 +525,8 @@ impl ScreenGlowApp {
         let text = if running { "LIGHTING ON" } else { "LIGHTING OFF" };
         let sign = Sign::new(painter, text, 12.5, 2.2);
         let below = center + vec2(0.0, places.power_radius + 36.0);
-        let color = mix(theme::UNLIT, mix(Color32::WHITE, accent, 0.25), lit);
-        sign.paint_centered(painter, neon, below, color, light(accent, 0.45 * lit));
+        let color = mix(theme::UNLIT, mix(Color32::WHITE, accent, 0.25), engine);
+        sign.paint_centered(painter, neon, below, color, light(accent, 0.45 * engine));
         if response.on_hover_text(label).clicked() {
             self.send(Command::SetRunning(!running));
         }
@@ -526,7 +537,10 @@ impl ScreenGlowApp {
     fn brightness_control(&mut self, ui: &mut Ui, center: Pos2, look: Look<'_>) {
         const HALF: f32 = 42.0;
         let Look {
-            neon, accent, lit, ..
+            neon,
+            accent,
+            power: engine,
+            ..
         } = look;
         let area = Rect::from_center_size(center, vec2(2.0 * HALF + 18.0, 26.0));
         let response = ui.interact(area, control_id("brightness"), Sense::click_and_drag());
@@ -557,10 +571,10 @@ impl ScreenGlowApp {
         let (left, right) = (center - vec2(HALF, 0.0), center + vec2(HALF, 0.0));
         let knob = left + vec2(2.0 * HALF * value as f32, 0.0);
         painter.line_segment([left, right], Stroke::new(1.4, theme::WALL.gamma_multiply(0.55)));
-        let color = mix(mix(theme::UNLIT, accent, 0.35), accent, lit);
+        let color = mix(mix(theme::UNLIT, accent, 0.35), accent, engine);
         if knob.x - left.x > 1.0 {
             neon.line(painter, &[left, knob], false, 9.0, |_| {
-                light(color, 0.18 + 0.42 * lit)
+                light(color, 0.18 + 0.42 * engine)
             });
             neon.line(painter, &[left, knob], false, 2.2, |_| light(color, 0.95));
         }

@@ -123,9 +123,17 @@ pub(crate) struct PlanView<'a> {
     pub(crate) mapping: Option<&'a [PointMapping]>,
     /// Friendly display titles by output name.
     pub(crate) titles: &'a HashMap<String, String>,
-    /// What the user should know about a light, such as "off".
+    /// What keeps a light from showing the lighting, such as "off". Such a light does not shine on
+    /// the plan either.
     pub(crate) notes: &'a HashMap<LightId, String>,
     pub(crate) look: Look<'a>,
+}
+
+impl PlanView<'_> {
+    /// Whether the light shows its colors in the real room.
+    fn shines(&self, light: &Light) -> bool {
+        !self.notes.contains_key(&light.id)
+    }
 }
 
 /// How the canvas is painted at this moment.
@@ -135,7 +143,9 @@ pub(crate) struct Look<'a> {
     /// The color of the active mode, and of the second light in the background.
     pub(crate) accent: Color32,
     pub(crate) second: Color32,
-    /// How far the lighting is faded in: 0 stopped, 1 running.
+    /// How far the lighting engine is faded in: 0 stopped, 1 running.
+    pub(crate) power: f32,
+    /// The same for the colors in the room, which a calibration shows too.
     pub(crate) lit: f32,
     /// Seconds, for slow movements.
     pub(crate) time: f64,
@@ -393,6 +403,7 @@ fn draw_room(painter: &egui::Painter, rect: Rect, geometry: &Geometry, view: &Pl
         second,
         lit,
         time,
+        ..
     } = view.look;
     let room = geometry.room_rect(view.room);
     let size = Vec2::new(view.room.width as f32, view.room.height as f32);
@@ -409,7 +420,7 @@ fn draw_room(painter: &egui::Painter, rect: Rect, geometry: &Geometry, view: &Pl
     );
     let mut field = LightField::default();
     for light in view.room.lights.iter().filter(|light| light.is_physical()) {
-        if let Some(colors) = view.preview.get(&light.id) {
+        if let Some(colors) = view.preview.get(&light.id).filter(|_| view.shines(light)) {
             field.add_lamp(&light_zones(light, view.capacities), colors);
         }
     }
@@ -735,10 +746,11 @@ fn vivid(color: Color32) -> Color32 {
 }
 
 /// Colors of a light in hardware order. A point that is dark looks like unlit glass, and so does the
-/// whole light, almost, while the lighting is stopped.
+/// whole light, almost, while it does not shine.
 fn light_colors(view: &PlanView<'_>, light: &Light, count: usize) -> Vec<Color32> {
     const GLASS: Color32 = Color32::from_rgb(44, 52, 66);
     let preview = view.preview.get(&light.id);
+    let lit = if view.shines(light) { view.look.lit } else { 0.0 };
     (0..count.max(1))
         .map(|index| {
             preview
@@ -749,7 +761,7 @@ fn light_colors(view: &PlanView<'_>, light: &Light, count: usize) -> Vec<Color32
                         (*green).max(GLASS.g() / 2),
                         (*blue).max(GLASS.b() / 2),
                     );
-                    mix(GLASS, shown, 0.25 + 0.75 * view.look.lit)
+                    mix(GLASS, shown, 0.25 + 0.75 * lit)
                 })
         })
         .collect()
@@ -763,7 +775,7 @@ fn draw_lights(painter: &egui::Painter, geometry: &Geometry, view: &PlanView<'_>
     for light in &view.room.lights {
         let selected = view.selection.as_ref() == Some(&Selection::Light(light.id.clone()));
         let center = geometry.point(light.x, light.y);
-        let shown = lit > 0.0 && view.preview.contains_key(&light.id);
+        let shown = view.preview.contains_key(&light.id) && view.shines(light);
         let bloom = if shown { lit } else { 0.0 };
         // The caption goes below the lowest part of the light.
         let mut below = center.y + 18.0;
@@ -1310,6 +1322,7 @@ mod tests {
                                 neon: &neon,
                                 accent: theme::ACCENT,
                                 second: theme::ACCENT_2,
+                                power: 1.0,
                                 lit: 1.0,
                                 time: 0.0,
                             },

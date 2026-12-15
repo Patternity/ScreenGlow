@@ -3,7 +3,9 @@
 use std::time::Duration;
 
 use eframe::egui::{self, pos2};
-use screenglow_core::model::{ImageSource, Light, Screen, Settings};
+use screenglow_core::calibration::Pattern;
+use screenglow_core::engine::{CalibrationRequest, Command};
+use screenglow_core::model::{BaseSource, DeviceId, ImageSource, Light, Screen, Settings, Transport};
 use screenglow_core::scenario::Scenario;
 use screenglow_core::state::AppState;
 use screenglow_devices::surplife::{SimulatedNetwork, emulated_light};
@@ -344,6 +346,31 @@ fn minimizing_hides_in_the_tray_only_if_the_user_wants_it() {
     host.store(false, std::sync::atomic::Ordering::Relaxed);
     test.idle(2);
     assert!(!test.app.hidden);
+}
+
+#[test]
+fn a_light_that_cannot_show_the_lighting_is_marked_except_during_a_calibration() {
+    let mut settings = room();
+    // Lit without a display to capture.
+    settings.base_source = BaseSource::Static;
+    let mut lamp = Light::new("ble", "Bluetooth lamp", 4.0, 2.0);
+    lamp.device = Some(DeviceId::new(Transport::Ble, "02:00:00:00:00:0A"));
+    let id = lamp.id.clone();
+    settings.room.lights.push(lamp);
+    let mut test = start(settings);
+    assert!(test.app.light_notes().is_empty(), "nothing is expected of it yet");
+    test.click("power");
+    // Bluetooth is not available in this test.
+    test.wait("a note", |app| app.light_notes().contains_key(&id));
+    test.wait("the emulated light", |app| app.light_notes().len() == 1);
+    test.app.send(Command::Calibrate(Some(CalibrationRequest {
+        pattern: Pattern::VerticalBands,
+        send_to_lights: false,
+    })));
+    test.wait("calibration", |app| app.view.calibration.is_some());
+    assert!(test.app.light_notes().is_empty());
+    test.click("calibration-finish");
+    test.wait("the end of it", |app| app.view.calibration.is_none());
 }
 
 #[test]
