@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/scheduler/lane.rs b/crates/screenglow-devices/src/scheduler/lane.rs
+index fb85f6a..c344460 100644
+--- a/crates/screenglow-devices/src/scheduler/lane.rs
++++ b/crates/screenglow-devices/src/scheduler/lane.rs
+@@ -147,7 +147,7 @@ impl Worker {
+         // stop such a call; after the limit its thread is left to the end of the process.
+         let limit = self.shared.limits.blocking;
+         let waiting = Instant::now();
+-        runtime.shutdown_timeout(limit);
++        drop(runtime);
+         let blocking_call = waiting.elapsed() >= limit;
+         // Every task is gone, so this is the last owner.
+         let _destroyed = contained(&self.id, "destroying the driver", || drop(driver));

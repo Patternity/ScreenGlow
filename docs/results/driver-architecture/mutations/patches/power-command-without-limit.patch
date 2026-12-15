@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/scheduler/device.rs b/crates/screenglow-devices/src/scheduler/device.rs
+index ebc2cce..e456d01 100644
+--- a/crates/screenglow-devices/src/scheduler/device.rs
++++ b/crates/screenglow-devices/src/scheduler/device.rs
+@@ -314,7 +314,7 @@ impl Context {
+             PowerProgress::Unconfirmed
+         } else {
+             shared.start_power(device, power.revision);
+-            match timeout(shared.limits.power_command, connection.set_power(power.on)).await {
++            match timeout(Duration::from_mins(5), connection.set_power(power.on)).await {
+                 Ok(Ok(state)) if state == Some(power.on) => PowerProgress::Confirmed,
+                 Ok(Ok(_)) => PowerProgress::Unconfirmed,
+                 Ok(Err(DeviceError::Unsupported(_))) => PowerProgress::Unsupported,

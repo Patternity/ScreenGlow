@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/scheduler/device.rs b/crates/screenglow-devices/src/scheduler/device.rs
+index ebc2cce..f378ca5 100644
+--- a/crates/screenglow-devices/src/scheduler/device.rs
++++ b/crates/screenglow-devices/src/scheduler/device.rs
+@@ -377,7 +377,7 @@ impl Context {
+             let on = power.is_none_or(|power| power.on);
+             let refuses =
+                 |refusal: &Refusal| refusal.colors == frame.colors && refusal.capabilities == capabilities;
+-            let refused = refusal.as_ref().is_some_and(refuses);
++            let refused = refusal.as_ref().is_some_and(refuses) && false;
+             let refresh_at = capabilities.refresh_interval.map(|interval| accepted + interval);
+             let now = Instant::now();
+             let due = shown.as_deref() != Some(&*frame.colors) || refresh_at.is_some_and(|at| now >= at);

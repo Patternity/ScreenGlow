@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/scheduler/discovery.rs b/crates/screenglow-devices/src/scheduler/discovery.rs
+index f90fd3c..7253661 100644
+--- a/crates/screenglow-devices/src/scheduler/discovery.rs
++++ b/crates/screenglow-devices/src/scheduler/discovery.rs
+@@ -187,7 +187,7 @@ async fn ask(shared: &Shared, link: &SearchLink, known: Vec<DeviceId>) -> Result
+     if link.orders.send(SearchOrder { known, reply }).is_err() {
+         return Err("the driver has stopped");
+     }
+-    match timeout(shared.limits.discovery, answer).await {
++    match timeout(Duration::from_mins(5), answer).await {
+         Ok(Ok(found)) => Ok(found),
+         Ok(Err(_)) => Err("the driver failed while searching"),
+         Err(_) => Err("the search did not finish in time"),

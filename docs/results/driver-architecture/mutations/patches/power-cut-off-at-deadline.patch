@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/scheduler/power.rs b/crates/screenglow-devices/src/scheduler/power.rs
+index 880f167..20cac62 100644
+--- a/crates/screenglow-devices/src/scheduler/power.rs
++++ b/crates/screenglow-devices/src/scheduler/power.rs
+@@ -74,7 +74,7 @@ impl Power {
+     /// Whether the command needs a connection: it may be sent, or the driver works on it. A
+     /// command that started in time may finish after its deadline.
+     pub(super) fn needs_connection(&self, now: Instant) -> bool {
+-        self.is_due(now) || self.is_running(now)
++        self.is_due(now) || (self.is_running(now) && false)
+     }
+ 
+     fn is_running(&self, now: Instant) -> bool {

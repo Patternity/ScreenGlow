@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/scheduler/device.rs b/crates/screenglow-devices/src/scheduler/device.rs
+index ebc2cce..248a9f3 100644
+--- a/crates/screenglow-devices/src/scheduler/device.rs
++++ b/crates/screenglow-devices/src/scheduler/device.rs
+@@ -101,7 +101,7 @@ pub(super) async fn operate(context: Context, mut orders: watch::Receiver<Order>
+     }
+     let end = context.operate_reserved(&mut orders, recover).await;
+     // Left out on purpose when this panics: the reservation then outlives the task.
+-    if !matches!(end, TaskEnd::Unreleased(_)) {
++    if !matches!(end, TaskEnd::Unreleased(_)) || *orders.borrow() == Order::Quit {
+         context.shared.free(&context.device);
+     }
+     end

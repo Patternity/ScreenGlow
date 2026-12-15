@@ -1,0 +1,14 @@
+diff --git a/crates/screenglow-devices/src/scheduler/device.rs b/crates/screenglow-devices/src/scheduler/device.rs
+index ebc2cce..9c37075 100644
+--- a/crates/screenglow-devices/src/scheduler/device.rs
++++ b/crates/screenglow-devices/src/scheduler/device.rs
+@@ -282,8 +282,7 @@ impl Context {
+         }
+         let keep_off = mailbox(&self.shared, &self.device)
+             .power
+-            .is_some_and(|power| power.confirmed_off())
+-            && connection.capabilities().power_control == PowerControl::Absolute;
++            .is_some_and(|power| power.confirmed_off());
+         if keep_off && connection.power() == Some(true) {
+             tracing::info!(device = %self.device, "the light came back on; switching it off again");
+             match timeout(self.shared.limits.power_command, connection.set_power(false)).await {

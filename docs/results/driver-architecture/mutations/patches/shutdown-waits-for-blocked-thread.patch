@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/scheduler.rs b/crates/screenglow-devices/src/scheduler.rs
+index 3272de9..c4deb7d 100644
+--- a/crates/screenglow-devices/src/scheduler.rs
++++ b/crates/screenglow-devices/src/scheduler.rs
+@@ -317,7 +317,7 @@ impl Scheduler {
+         let drivers: Vec<_> = lanes
+             .into_iter()
+             .filter_map(|lane| {
+-                let problem = match lane.finished.recv_timeout(remaining()) {
++                let problem = match lane.finished.recv_timeout(std::time::Duration::from_secs(60)) {
+                     Ok(LaneEnd { blocking_call: false }) => return None,
+                     Ok(LaneEnd { blocking_call: true }) => "a blocking call is still running",
+                     Err(RecvTimeoutError::Timeout) => "its thread is still busy",

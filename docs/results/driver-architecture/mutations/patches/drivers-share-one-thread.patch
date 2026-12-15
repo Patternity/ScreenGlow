@@ -1,0 +1,20 @@
+diff --git a/crates/screenglow-devices/src/scheduler/lane.rs b/crates/screenglow-devices/src/scheduler/lane.rs
+index fb85f6a..f0623fd 100644
+--- a/crates/screenglow-devices/src/scheduler/lane.rs
++++ b/crates/screenglow-devices/src/scheduler/lane.rs
+@@ -173,7 +173,14 @@ impl Worker {
+         let wake = WakeOnEnd(Arc::clone(&self.shared), self.id.clone());
+         let handle = tokio::spawn(async move {
+             let _wake = wake;
+-            operate(context, orders, recover).await
++            // Only one task of all drivers runs at a time, as on one shared thread.
++            static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
++            let mut operation = Box::pin(operate(context, orders, recover));
++            std::future::poll_fn(move |context| {
++                let _turn = TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
++                operation.as_mut().poll(context)
++            })
++            .await
+         });
+         DeviceTask {
+             handle,

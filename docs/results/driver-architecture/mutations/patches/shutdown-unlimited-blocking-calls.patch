@@ -1,0 +1,12 @@
+diff --git a/crates/screenglow-devices/src/scheduler/lane.rs b/crates/screenglow-devices/src/scheduler/lane.rs
+index fb85f6a..c1f5f1c 100644
+--- a/crates/screenglow-devices/src/scheduler/lane.rs
++++ b/crates/screenglow-devices/src/scheduler/lane.rs
+@@ -51,7 +51,6 @@ pub(super) fn start(
+ ) -> std::io::Result<(Lane, SearchLink)> {
+     let runtime = tokio::runtime::Builder::new_current_thread()
+         .enable_all()
+-        .max_blocking_threads(BLOCKING_CALLS)
+         .build()?;
+     let (orders, searches) = mpsc::unbounded_channel();
+     let busy = Arc::new(AtomicBool::new(false));

@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/surplife/bluez.rs b/crates/screenglow-devices/src/surplife/bluez.rs
+index 3f4dc31..d3a0b2a 100644
+--- a/crates/screenglow-devices/src/surplife/bluez.rs
++++ b/crates/screenglow-devices/src/surplife/bluez.rs
+@@ -548,7 +548,7 @@ async fn device_state(bus: &Connection, device: &OwnedObjectPath) -> zbus::Resul
+     let state = |properties: &Properties| match flag(properties, "Connected") {
+         Some(true) => DeviceState::Connected,
+         Some(false) => DeviceState::Disconnected,
+-        None => DeviceState::Unknown,
++        None => DeviceState::Disconnected,
+     };
+     match properties(bus, device, DEVICE).await {
+         Ok(current) if state(&current) != DeviceState::Unknown => return Ok(state(&current)),

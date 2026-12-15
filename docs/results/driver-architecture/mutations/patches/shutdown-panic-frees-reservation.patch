@@ -1,0 +1,12 @@
+diff --git a/crates/screenglow-devices/src/scheduler/lane.rs b/crates/screenglow-devices/src/scheduler/lane.rs
+index fb85f6a..3a869a2 100644
+--- a/crates/screenglow-devices/src/scheduler/lane.rs
++++ b/crates/screenglow-devices/src/scheduler/lane.rs
+@@ -310,6 +310,7 @@ impl Worker {
+                     Err(error) => {
+                         let problem = failure(error);
+                         tracing::error!(%device, %problem, "the device task broke down while stopping");
++                        shared.free(&device);
+                         if !shared.is_reserved_by(&device) {
+                             shared.report_state(&device, LinkState::Disconnected);
+                             continue;

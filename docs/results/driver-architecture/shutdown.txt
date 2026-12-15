@@ -1,0 +1,41 @@
+# Shutdown with the default limits, revision 4aee1bc, Linux, simulated hardware
+# cargo bench --locked -p screenglow-devices --bench shutdown, three runs
+
+Run 1
+
+| Faulty driver | close() ms | Healthy light released after ms | Healthy held | Faulty held | Reported |
+| --- | ---: | ---: | ---: | ---: | --- |
+| none | 1.08 | 1.07 | 0 | 0 | complete |
+| panics in close | 1.12 | 1.07 | 0 | 0 | complete |
+| close and release hang | 30001.26 | 1.07 | 0 | 1 | faulty/one:bad not released: the driver did not release it in time |
+| spawn_blocking hangs | 35001.27 | 1.08 | 0 | 1 | faulty/one:bad not released: the driver did not release it in time; driver faulty: a blocking call is still running |
+| blocks its thread | 40000.08 | 1.07 | 0 | 1 | faulty/one:bad not released: its driver did not finish in time; driver faulty: its thread is still busy |
+| connection destructor blocks | 40000.08 | 1.07 | 0 | 1 | faulty/one:bad not released: its driver did not finish in time; driver faulty: its thread is still busy |
+| driver destructor blocks | 40000.06 | 1.07 | 0 | 0 | driver faulty: its thread is still busy |
+| panics in close, release hangs | 30001.32 | 1.07 | 0 | 1 | faulty/one:bad not released: the driver did not release it in time |
+
+Run 2
+
+| Faulty driver | close() ms | Healthy light released after ms | Healthy held | Faulty held | Reported |
+| --- | ---: | ---: | ---: | ---: | --- |
+| none | 1.09 | 1.07 | 0 | 0 | complete |
+| panics in close | 1.12 | 1.07 | 0 | 0 | complete |
+| close and release hang | 30001.14 | 1.07 | 0 | 1 | faulty/one:bad not released: the driver did not release it in time |
+| spawn_blocking hangs | 35001.10 | 1.07 | 0 | 1 | faulty/one:bad not released: the driver did not release it in time; driver faulty: a blocking call is still running |
+| blocks its thread | 40000.08 | 1.10 | 0 | 1 | faulty/one:bad not released: its driver did not finish in time; driver faulty: its thread is still busy |
+| connection destructor blocks | 40000.08 | 1.08 | 0 | 1 | faulty/one:bad not released: its driver did not finish in time; driver faulty: its thread is still busy |
+| driver destructor blocks | 40000.10 | 1.07 | 0 | 0 | driver faulty: its thread is still busy |
+| panics in close, release hangs | 30001.17 | 1.07 | 0 | 1 | faulty/one:bad not released: the driver did not release it in time |
+
+Run 3
+
+| Faulty driver | close() ms | Healthy light released after ms | Healthy held | Faulty held | Reported |
+| --- | ---: | ---: | ---: | ---: | --- |
+| none | 1.11 | 1.08 | 0 | 0 | complete |
+| panics in close | 1.16 | 1.07 | 0 | 0 | complete |
+| close and release hang | 30001.15 | 1.06 | 0 | 1 | faulty/one:bad not released: the driver did not release it in time |
+| spawn_blocking hangs | 35001.15 | 1.03 | 0 | 1 | faulty/one:bad not released: the driver did not release it in time; driver faulty: a blocking call is still running |
+| blocks its thread | 40000.09 | 1.07 | 0 | 1 | faulty/one:bad not released: its driver did not finish in time; driver faulty: its thread is still busy |
+| connection destructor blocks | 40000.06 | 1.07 | 0 | 1 | faulty/one:bad not released: its driver did not finish in time; driver faulty: its thread is still busy |
+| driver destructor blocks | 40000.08 | 1.07 | 0 | 0 | driver faulty: its thread is still busy |
+| panics in close, release hangs | 30000.91 | 1.06 | 0 | 1 | faulty/one:bad not released: the driver did not release it in time |

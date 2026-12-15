@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/surplife/bluez.rs b/crates/screenglow-devices/src/surplife/bluez.rs
+index 3f4dc31..f70c9ea 100644
+--- a/crates/screenglow-devices/src/surplife/bluez.rs
++++ b/crates/screenglow-devices/src/surplife/bluez.rs
+@@ -590,7 +590,7 @@ async fn end_connection(
+     let confirmed = timeout(patience, async {
+         // This also cancels a request BlueZ is still working on.
+         disconnect().await;
+-        if let Some(mut attempt) = attempt.filter(|attempt| !attempt.is_answered()) {
++        if let Some(mut attempt) = attempt.filter(|attempt| !attempt.is_answered() && false) {
+             // Until BlueZ has answered the request, the device can connect at any moment, so a
+             // "not connected" would prove nothing. If it did connect, disconnect it again.
+             if attempt.answer().await.is_ok() {

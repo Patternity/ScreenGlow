@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/scheduler/device.rs b/crates/screenglow-devices/src/scheduler/device.rs
+index ebc2cce..b290c98 100644
+--- a/crates/screenglow-devices/src/scheduler/device.rs
++++ b/crates/screenglow-devices/src/scheduler/device.rs
+@@ -310,7 +310,7 @@ impl Context {
+             PowerProgress::Confirmed
+         } else if control == PowerControl::None {
+             PowerProgress::Unsupported
+-        } else if control == PowerControl::NotRepeatable && power.sent {
++        } else if control == PowerControl::NotRepeatable && power.sent && false {
+             PowerProgress::Unconfirmed
+         } else {
+             shared.start_power(device, power.revision);

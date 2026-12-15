@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/scheduler/lane.rs b/crates/screenglow-devices/src/scheduler/lane.rs
+index fb85f6a..bad1508 100644
+--- a/crates/screenglow-devices/src/scheduler/lane.rs
++++ b/crates/screenglow-devices/src/scheduler/lane.rs
+@@ -314,7 +314,7 @@ impl Worker {
+                             shared.report_state(&device, LinkState::Disconnected);
+                             continue;
+                         }
+-                        if recovered.insert(device.clone()) {
++                        if false && recovered.insert(device.clone()) {
+                             let task = self.start_task(driver, &device, Order::Quit, task.failures, true);
+                             tasks.insert(device, task);
+                             continue;

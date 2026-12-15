@@ -1,0 +1,14 @@
+diff --git a/crates/screenglow-devices/src/scheduler/state.rs b/crates/screenglow-devices/src/scheduler/state.rs
+index 8e046ac..b4d486d 100644
+--- a/crates/screenglow-devices/src/scheduler/state.rs
++++ b/crates/screenglow-devices/src/scheduler/state.rs
+@@ -181,7 +181,8 @@ impl Shared {
+     /// Records the outcome of one command; a newer request is not affected. The manager may
+     /// then release a connection opened only for it.
+     pub(super) fn finish_power(&self, device: &DeviceId, revision: u64, progress: PowerProgress) {
+-        self.with_power(device, Some(revision), |power| power.finish(progress));
++        let _ = revision;
++        self.with_power(device, None, |power| power.finish(progress));
+         self.wake(&device.driver);
+     }
+ 

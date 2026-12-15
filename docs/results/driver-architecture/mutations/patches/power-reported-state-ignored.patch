@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/scheduler/device.rs b/crates/screenglow-devices/src/scheduler/device.rs
+index ebc2cce..5bcc505 100644
+--- a/crates/screenglow-devices/src/scheduler/device.rs
++++ b/crates/screenglow-devices/src/scheduler/device.rs
+@@ -305,7 +305,7 @@ impl Context {
+         let Self { shared, device, .. } = self;
+         let started = Instant::now();
+         let control = connection.capabilities().power_control;
+-        let progress = if power.sent && connection.power() == Some(power.on) {
++        let progress = if power.sent && connection.power() == Some(power.on) && false {
+             // Only the answer to the earlier attempt was lost: the new session read the result.
+             PowerProgress::Confirmed
+         } else if control == PowerControl::None {

@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/scheduler/device.rs b/crates/screenglow-devices/src/scheduler/device.rs
+index ebc2cce..9036c10 100644
+--- a/crates/screenglow-devices/src/scheduler/device.rs
++++ b/crates/screenglow-devices/src/scheduler/device.rs
+@@ -174,7 +174,7 @@ impl Context {
+                     };
+                     let released = match closed {
+                         Ok(()) => Ok(()),
+-                        Err(problem) => self.release(orders, Some(problem)).await,
++                        Err(_) => Ok(()),
+                     };
+                     (failure, released)
+                 }

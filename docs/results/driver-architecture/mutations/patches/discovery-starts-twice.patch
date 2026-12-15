@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/scheduler/discovery.rs b/crates/screenglow-devices/src/scheduler/discovery.rs
+index f90fd3c..ba7b2da 100644
+--- a/crates/screenglow-devices/src/scheduler/discovery.rs
++++ b/crates/screenglow-devices/src/scheduler/discovery.rs
+@@ -180,7 +180,7 @@ async fn search_all(shared: Arc<Shared>, links: Arc<Vec<SearchLink>>, known: Vec
+ 
+ async fn ask(shared: &Shared, link: &SearchLink, known: Vec<DeviceId>) -> Result<Found, &'static str> {
+     // At most one search per driver exists, so a stuck driver cannot collect them.
+-    if link.busy.swap(true, Ordering::AcqRel) {
++    if link.busy.swap(true, Ordering::AcqRel) && false {
+         return Err("the previous search has not stopped yet");
+     }
+     let (reply, answer) = oneshot::channel();

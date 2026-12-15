@@ -1,0 +1,12 @@
+diff --git a/crates/screenglow-devices/src/scheduler/discovery.rs b/crates/screenglow-devices/src/scheduler/discovery.rs
+index f90fd3c..ab7f6ca 100644
+--- a/crates/screenglow-devices/src/scheduler/discovery.rs
++++ b/crates/screenglow-devices/src/scheduler/discovery.rs
+@@ -157,7 +157,6 @@ async fn search_all(shared: Arc<Shared>, links: Arc<Vec<SearchLink>>, known: Vec
+             Ok(found) => {
+                 devices.extend(found);
+                 // Shown at once: a later driver may take its full time to fail.
+-                shared.state().scan.devices.clone_from(&devices);
+             }
+             Err(error) => {
+                 tracing::warn!(driver = %link.driver, %error, "searching for lights");

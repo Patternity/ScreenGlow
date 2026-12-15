@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/surplife/bluez.rs b/crates/screenglow-devices/src/surplife/bluez.rs
+index 3f4dc31..eab15b3 100644
+--- a/crates/screenglow-devices/src/surplife/bluez.rs
++++ b/crates/screenglow-devices/src/surplife/bluez.rs
+@@ -553,7 +553,7 @@ async fn device_state(bus: &Connection, device: &OwnedObjectPath) -> zbus::Resul
+     match properties(bus, device, DEVICE).await {
+         Ok(current) if state(&current) != DeviceState::Unknown => return Ok(state(&current)),
+         Err(error) if is_service_gone(&error) => return Ok(DeviceState::Gone),
+-        Err(error) if !is_object_missing(&error) => return Err(error),
++        Err(error) => return Err(error),
+         // An incomplete answer or a missing object: the list of all objects decides.
+         _ => {}
+     }

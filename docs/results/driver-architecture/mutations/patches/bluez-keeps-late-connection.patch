@@ -1,0 +1,12 @@
+diff --git a/crates/screenglow-devices/src/surplife/bluez.rs b/crates/screenglow-devices/src/surplife/bluez.rs
+index 3f4dc31..06eb1b5 100644
+--- a/crates/screenglow-devices/src/surplife/bluez.rs
++++ b/crates/screenglow-devices/src/surplife/bluez.rs
+@@ -596,7 +596,6 @@ async fn end_connection(
+             if attempt.answer().await.is_ok() {
+                 tracing::debug!(device = path.as_str(), "a cancelled connection was still made");
+             }
+-            disconnect().await;
+         }
+         loop {
+             match device_state(bus, &path).await {

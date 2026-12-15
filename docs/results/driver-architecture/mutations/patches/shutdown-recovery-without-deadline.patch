@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/scheduler/lane.rs b/crates/screenglow-devices/src/scheduler/lane.rs
+index fb85f6a..5207e32 100644
+--- a/crates/screenglow-devices/src/scheduler/lane.rs
++++ b/crates/screenglow-devices/src/scheduler/lane.rs
+@@ -330,7 +330,7 @@ impl Worker {
+             }
+             tokio::select! {
+                 () = shared.changed(&self.id) => {}
+-                () = sleep_until(deadline) => break,
++                () = std::future::pending() => break,
+             }
+         }
+         for (device, task) in tasks {

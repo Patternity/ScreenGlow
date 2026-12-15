@@ -1,0 +1,41 @@
+diff --git a/crates/screenglow-devices/src/scheduler.rs b/crates/screenglow-devices/src/scheduler.rs
+index 3272de9..1a0553d 100644
+--- a/crates/screenglow-devices/src/scheduler.rs
++++ b/crates/screenglow-devices/src/scheduler.rs
+@@ -318,8 +318,8 @@ impl Scheduler {
+             .into_iter()
+             .filter_map(|lane| {
+                 let problem = match lane.finished.recv_timeout(remaining()) {
+-                    Ok(LaneEnd { blocking_call: false }) => return None,
+-                    Ok(LaneEnd { blocking_call: true }) => "a blocking call is still running",
++                    Ok(LaneEnd { blocking_call: false, .. }) => return None,
++                    Ok(LaneEnd { blocking_call: true, .. }) => "a blocking call is still running",
+                     Err(RecvTimeoutError::Timeout) => "its thread is still busy",
+                     Err(RecvTimeoutError::Disconnected) => "its thread broke down",
+                 };
+diff --git a/crates/screenglow-devices/src/scheduler/lane.rs b/crates/screenglow-devices/src/scheduler/lane.rs
+index fb85f6a..fbfe40e 100644
+--- a/crates/screenglow-devices/src/scheduler/lane.rs
++++ b/crates/screenglow-devices/src/scheduler/lane.rs
+@@ -34,6 +34,7 @@ const BLOCKING_CALLS: usize = 16;
+ #[derive(Debug)]
+ pub(super) struct LaneEnd {
+     pub(super) blocking_call: bool,
++    pub(super) _driver: Arc<dyn DeviceDriver>,
+ }
+ 
+ /// The scheduler's side of a driver thread.
+@@ -150,9 +151,11 @@ impl Worker {
+         runtime.shutdown_timeout(limit);
+         let blocking_call = waiting.elapsed() >= limit;
+         // Every task is gone, so this is the last owner.
+-        let _destroyed = contained(&self.id, "destroying the driver", || drop(driver));
+         let _left = contained(&self.id, "leaving the thread", || drop(guard));
+-        LaneEnd { blocking_call }
++        LaneEnd {
++            blocking_call,
++            _driver: driver,
++        }
+     }
+ 
+     fn start_task(

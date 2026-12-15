@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/scheduler/device.rs b/crates/screenglow-devices/src/scheduler/device.rs
+index ebc2cce..04bb6ef 100644
+--- a/crates/screenglow-devices/src/scheduler/device.rs
++++ b/crates/screenglow-devices/src/scheduler/device.rs
+@@ -228,7 +228,7 @@ impl Context {
+         };
+         // Opening a connection proves little: only a session that was initialized and then
+         // lasted starts the retry pauses over.
+-        if initialized.is_some_and(|since| since.elapsed() >= self.shared.limits.stable_session) {
++        if initialized.is_some_and(|since| since.elapsed() >= Duration::ZERO) {
+             self.failures.store(0, Ordering::Relaxed);
+         }
+         failure

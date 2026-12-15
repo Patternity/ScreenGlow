@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/scheduler.rs b/crates/screenglow-devices/src/scheduler.rs
+index 3272de9..7a6ea08 100644
+--- a/crates/screenglow-devices/src/scheduler.rs
++++ b/crates/screenglow-devices/src/scheduler.rs
+@@ -209,7 +209,7 @@ impl DeviceOutput for SchedulerHandle {
+         state
+             .power
+             .entry(device.clone())
+-            .or_insert_with(|| Power::remembered(on, 0, Instant::now()));
++            .or_insert_with(|| Power::request(on, 0, Instant::now(), self.shared.limits.power_request));
+         let waker = Arc::clone(state.wakers.entry(device.clone()).or_default());
+         drop(state);
+         waker.notify_one();

@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/scheduler.rs b/crates/screenglow-devices/src/scheduler.rs
+index 3272de9..8df399f 100644
+--- a/crates/screenglow-devices/src/scheduler.rs
++++ b/crates/screenglow-devices/src/scheduler.rs
+@@ -310,7 +310,7 @@ impl Scheduler {
+         let shared = &self.handle.shared;
+         let limits = shared.limits;
+         let deadline = std::time::Instant::now() + limits.shutdown + limits.blocking * 2;
+-        let remaining = || deadline.saturating_duration_since(std::time::Instant::now());
++        let remaining = || limits.shutdown + limits.blocking * 2;
+         shared.close();
+         // The threads are never joined: thread-local destructors of a library could block even
+         // then. Their last message is as good, and an unfinished thread ends with the process.

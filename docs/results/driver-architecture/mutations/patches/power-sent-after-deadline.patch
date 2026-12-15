@@ -1,0 +1,16 @@
+diff --git a/crates/screenglow-devices/src/scheduler/device.rs b/crates/screenglow-devices/src/scheduler/device.rs
+index ebc2cce..44b0143 100644
+--- a/crates/screenglow-devices/src/scheduler/device.rs
++++ b/crates/screenglow-devices/src/scheduler/device.rs
+@@ -357,7 +357,10 @@ impl Context {
+                 return Err(DeviceError::Lost);
+             }
+             let Mailbox { frame, queued, power } = mailbox(shared, device);
+-            if let Some(power) = power.filter(|power| power.is_due(Instant::now())) {
++            if let Some(power) = power.filter(|power| {
++                power.is_due(Instant::now())
++                    || (power.is_request() && power.progress(Instant::now()) == PowerProgress::NotSent)
++            }) {
+                 self.carry_out(connection, power).await?;
+                 // The device may have lost its picture, or be ready for one it refused before.
+                 shown = None;

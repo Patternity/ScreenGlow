@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/scheduler/device.rs b/crates/screenglow-devices/src/scheduler/device.rs
+index ebc2cce..aa38403 100644
+--- a/crates/screenglow-devices/src/scheduler/device.rs
++++ b/crates/screenglow-devices/src/scheduler/device.rs
+@@ -254,7 +254,7 @@ impl Context {
+                 shared.set_problem(device, problem);
+             }
+             let quitting = *orders.borrow() == Order::Quit;
+-            let release = caught(async { driver.release(device).await });
++            let release = async { Ok::<_, String>(driver.release(device).await) };
+             let failed = match timeout(shared.limits.release, release).await {
+                 Ok(Ok(Ok(()))) => return Ok(()),
+                 Ok(Ok(Err(error))) => error.to_string(),

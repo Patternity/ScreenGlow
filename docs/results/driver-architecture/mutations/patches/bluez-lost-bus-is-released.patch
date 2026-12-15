@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/surplife/bluez.rs b/crates/screenglow-devices/src/surplife/bluez.rs
+index 3f4dc31..98003ec 100644
+--- a/crates/screenglow-devices/src/surplife/bluez.rs
++++ b/crates/screenglow-devices/src/surplife/bluez.rs
+@@ -602,7 +602,7 @@ async fn end_connection(
+             match device_state(bus, &path).await {
+                 Ok(DeviceState::Disconnected | DeviceState::Gone) => return Ok(()),
+                 Ok(DeviceState::Connected | DeviceState::Unknown) => sleep(STATE_POLL).await,
+-                Err(error) => return Err(transport(&error)),
++                Err(_) => return Ok::<(), LinkError>(()),
+             }
+         }
+     });
