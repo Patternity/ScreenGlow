@@ -7,6 +7,7 @@
 #![allow(dead_code, reason = "each test target uses a part of the simulated world")]
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -14,7 +15,7 @@ use screenglow_core::color::Rgb8;
 use screenglow_core::model::{DeviceId, DriverId, Transport};
 use screenglow_devices::{
     BoxFuture, ConnectionHealth, DeviceCandidate, DeviceCapabilities, DeviceConnection, DeviceDriver,
-    DeviceError, DriverInfo, Endpoint, FrameOutcome, HealthSignal,
+    DeviceError, DriverInfo, Endpoint, FrameOutcome, HealthSignal, PowerControl,
 };
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::sleep;
@@ -48,25 +49,59 @@ pub(crate) enum Ending {
     Hangs,
     /// Keeps a blocking call busy for this long.
     Blocks(Duration),
-    /// Blocks the shared device thread itself, which no driver may do.
+    /// Blocks the driver's thread itself, which no driver may do.
     BlocksThread(Duration),
+    Panics,
+}
+
+/// Blocking calls that run now, and the most that ever ran at once.
+#[derive(Debug, Default)]
+struct BlockingCalls {
+    running: AtomicUsize,
+    most: AtomicUsize,
+}
+
+impl BlockingCalls {
+    fn block(&self, time: Duration) {
+        let running = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+        self.most.fetch_max(running, Ordering::SeqCst);
+        std::thread::sleep(time);
+        self.running.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl Ending {
-    async fn run(self) -> Result<(), DeviceError> {
+    async fn run(self, world: &World) -> Result<(), DeviceError> {
         match self {
             Self::Clean => Ok(()),
             Self::Fails => Err(DeviceError::Communication("the light does not answer".into())),
             Self::Hangs => std::future::pending().await,
-            Self::Blocks(time) => tokio::task::spawn_blocking(move || std::thread::sleep(time))
-                .await
-                .map_err(|error| DeviceError::Communication(error.to_string())),
+            Self::Blocks(time) => {
+                let calls = Arc::clone(&world.blocking);
+                tokio::task::spawn_blocking(move || calls.block(time))
+                    .await
+                    .map_err(|error| DeviceError::Communication(error.to_string()))
+            }
             Self::BlocksThread(time) => {
                 std::thread::sleep(time);
                 Ok(())
             }
+            Self::Panics => panic!("simulated driver fault"),
         }
     }
+}
+
+/// What happens to a power command and its answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum PowerAnswer {
+    #[default]
+    Arrives,
+    /// The light carries the command out, then the connection breaks before the answer.
+    LostAfterExecution,
+    /// The connection breaks before the light gets the command.
+    LostBeforeExecution,
+    /// The light carries the command out and answers much later.
+    Late(Duration),
 }
 
 /// A simulated light.
@@ -77,7 +112,8 @@ pub(crate) struct Light {
     pub(crate) points: Option<u16>,
     pub(crate) reach: Reach,
     pub(crate) powered: bool,
-    pub(crate) power_control: bool,
+    pub(crate) power_control: PowerControl,
+    pub(crate) power_answer: PowerAnswer,
     /// Whether the light can report its power state.
     pub(crate) reports_power: bool,
     pub(crate) connect_delay: Duration,
@@ -88,6 +124,10 @@ pub(crate) struct Light {
     pub(crate) outlives_drop: bool,
     pub(crate) close: Ending,
     pub(crate) release: Ending,
+    /// Whether a new connection can be initialized.
+    pub(crate) initializes: bool,
+    /// How long the destructor of a connection blocks the thread.
+    pub(crate) drop_delay: Duration,
     /// Whether frames are answered with "not ready".
     pub(crate) busy: bool,
     /// Whether the next frame makes the driver panic.
@@ -102,7 +142,8 @@ impl Default for Light {
             points: Some(4),
             reach: Reach::Online,
             powered: true,
-            power_control: true,
+            power_control: PowerControl::Absolute,
+            power_answer: PowerAnswer::Arrives,
             reports_power: true,
             connect_delay: Duration::ZERO,
             frame_delay: Duration::ZERO,
@@ -110,6 +151,8 @@ impl Default for Light {
             outlives_drop: false,
             close: Ending::Clean,
             release: Ending::Clean,
+            initializes: true,
+            drop_delay: Duration::ZERO,
             busy: false,
             panics: false,
             max_rate: None,
@@ -127,7 +170,11 @@ pub(crate) struct History {
     /// Frames offered by the scheduler, whatever became of them.
     pub(crate) offers: u32,
     pub(crate) attempts: u32,
+    /// When each attempt started.
+    pub(crate) attempted: Vec<Instant>,
     pub(crate) releases: u32,
+    /// When nothing held the light any more.
+    pub(crate) released: Option<Instant>,
     /// Connection attempts and open connections that still hold the light.
     pub(crate) holders: u32,
     /// Those of them that only `release` can end.
@@ -137,21 +184,35 @@ pub(crate) struct History {
     pub(crate) controllers: u32,
 }
 
+impl History {
+    fn let_go(&mut self, holders: u32) {
+        self.holders -= holders;
+        if self.holders == 0 {
+            self.released = Some(Instant::now());
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 struct Inner {
     lights: HashMap<String, Light>,
     history: HashMap<String, History>,
     signals: HashMap<String, Arc<HealthSignal>>,
     searches: Vec<(Instant, Instant)>,
+    /// Names of the threads on which drivers and connections were destroyed.
+    destroyed_on: Vec<String>,
 }
 
 /// The simulated lights; clones share them, also between drivers.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct World(Arc<Mutex<Inner>>);
+pub(crate) struct World {
+    state: Arc<Mutex<Inner>>,
+    blocking: Arc<BlockingCalls>,
+}
 
 impl World {
     fn inner(&self) -> MutexGuard<'_, Inner> {
-        self.0.lock().expect("world lock")
+        self.state.lock().expect("world lock")
     }
 
     pub(crate) fn set(&self, name: &str, light: Light) {
@@ -181,6 +242,21 @@ impl World {
         }
     }
 
+    /// The most blocking calls that ever ran at once.
+    pub(crate) fn most_blocking_calls(&self) -> usize {
+        self.blocking.most.load(Ordering::SeqCst)
+    }
+
+    /// The threads on which destructors of drivers and connections ran.
+    pub(crate) fn destroyed_on(&self) -> Vec<String> {
+        self.inner().destroyed_on.clone()
+    }
+
+    fn destroyed_here(&self) {
+        let thread = std::thread::current().name().unwrap_or("unnamed").to_owned();
+        self.inner().destroyed_on.push(thread);
+    }
+
     /// Time spans of the searches so far.
     pub(crate) fn searches(&self) -> Vec<(Instant, Instant)> {
         self.inner().searches.clone()
@@ -199,7 +275,9 @@ impl Hold {
     fn new(world: &World, name: &str, outlives_drop: bool) -> Self {
         world.record(name, |history| {
             history.attempts += 1;
+            history.attempted.push(Instant::now());
             history.holders += 1;
+            history.released = None;
             history.most_holders = history.most_holders.max(history.holders);
         });
         Self {
@@ -216,7 +294,7 @@ impl Drop for Hold {
             if self.outlives_drop {
                 history.left_behind += 1;
             } else {
-                history.holders -= 1;
+                history.let_go(1);
             }
         });
     }
@@ -228,8 +306,32 @@ pub(crate) struct MemoryDriver {
     id: DriverId,
     transport: Transport,
     world: World,
-    /// Result of a search; `None` for hardware that cannot be discovered.
-    discovery: Option<Result<Vec<String>, String>>,
+    discovery: Search,
+    /// How long the destructor of the driver blocks.
+    drop_delay: Duration,
+    /// How long naming an endpoint blocks, which no driver may do.
+    endpoint_delay: Duration,
+}
+
+/// How a search goes.
+#[derive(Debug, Clone, Default)]
+pub(crate) enum Search {
+    /// The hardware cannot be discovered.
+    #[default]
+    Impossible,
+    Finds(Vec<String>),
+    Fails(String),
+    Hangs,
+    Panics,
+    /// Blocks the driver's thread itself.
+    BlocksThread(Duration),
+}
+
+impl Drop for MemoryDriver {
+    fn drop(&mut self) {
+        std::thread::sleep(self.drop_delay);
+        self.world.destroyed_here();
+    }
 }
 
 impl MemoryDriver {
@@ -242,16 +344,32 @@ impl MemoryDriver {
             id: DriverId::new(id),
             transport: Transport::from(transport.to_owned()),
             world: world.clone(),
-            discovery: None,
+            discovery: Search::Impossible,
+            drop_delay: Duration::ZERO,
+            endpoint_delay: Duration::ZERO,
         }
     }
 
     pub(crate) fn discovering(mut self, result: Result<&[&str], &str>) -> Self {
-        self.discovery = Some(
-            result
-                .map(|names| names.iter().map(|name| (*name).to_owned()).collect())
-                .map_err(str::to_owned),
-        );
+        self.discovery = match result {
+            Ok(names) => Search::Finds(names.iter().map(|name| (*name).to_owned()).collect()),
+            Err(problem) => Search::Fails(problem.to_owned()),
+        };
+        self
+    }
+
+    pub(crate) fn searching(mut self, search: Search) -> Self {
+        self.discovery = search;
+        self
+    }
+
+    pub(crate) fn blocking_destructor(mut self, time: Duration) -> Self {
+        self.drop_delay = time;
+        self
+    }
+
+    pub(crate) fn blocking_endpoint(mut self, time: Duration) -> Self {
+        self.endpoint_delay = time;
         self
     }
 
@@ -276,10 +394,12 @@ impl DeviceDriver for MemoryDriver {
             id: self.id.clone(),
             name: "Memory",
             hardware: "Simulated controllers inside this process",
+            discovery_hint: None,
         }
     }
 
     fn endpoint(&self, device: &DeviceId) -> Result<Endpoint, DeviceError> {
+        std::thread::sleep(self.endpoint_delay);
         if device.transport != self.transport {
             return Err(DeviceError::Configuration("unexpected transport".into()));
         }
@@ -339,9 +459,10 @@ impl DeviceDriver for MemoryDriver {
             let name = self.light_name(device);
             self.world.record(&name, |history| history.releases += 1);
             let light = self.world.light(&name).unwrap_or_default();
-            light.release.run().await?;
+            light.release.run(&self.world).await?;
             self.world.record(&name, |history| {
-                history.holders -= std::mem::take(&mut history.left_behind);
+                let left_behind = std::mem::take(&mut history.left_behind);
+                history.let_go(left_behind);
             });
             Ok(())
         })
@@ -351,12 +472,25 @@ impl DeviceDriver for MemoryDriver {
         &self,
         duration: Duration,
     ) -> Option<BoxFuture<'_, Result<Vec<DeviceCandidate>, DeviceError>>> {
-        let result = self.discovery.clone()?;
+        let search = self.discovery.clone();
+        if matches!(search, Search::Impossible) {
+            return None;
+        }
         Some(Box::pin(async move {
             let started = Instant::now();
             sleep(duration.min(Duration::from_millis(30))).await;
+            let found = match search {
+                Search::Impossible | Search::Hangs => std::future::pending().await,
+                Search::Finds(names) => Ok(names),
+                Search::Fails(problem) => Err(DeviceError::Communication(problem)),
+                Search::Panics => panic!("simulated driver fault"),
+                Search::BlocksThread(time) => {
+                    std::thread::sleep(time);
+                    Ok(Vec::new())
+                }
+            };
             self.world.inner().searches.push((started, Instant::now()));
-            let names = result.map_err(DeviceError::Communication)?;
+            let names = found?;
             Ok(names
                 .iter()
                 .map(|name| DeviceCandidate {
@@ -413,6 +547,13 @@ struct MemoryConnection {
     hold: Hold,
 }
 
+impl Drop for MemoryConnection {
+    fn drop(&mut self) {
+        std::thread::sleep(self.live().drop_delay);
+        self.hold.world.destroyed_here();
+    }
+}
+
 impl MemoryConnection {
     /// The light as it is now, rather than when the connection was opened.
     fn live(&self) -> Light {
@@ -452,6 +593,11 @@ impl DeviceConnection for MemoryConnection {
 
     fn initialize(&mut self) -> BoxFuture<'_, Result<(), DeviceError>> {
         Box::pin(async {
+            if !self.live().initializes {
+                return Err(DeviceError::Communication(
+                    "the light does not introduce itself".into(),
+                ));
+            }
             self.power = self.ask(Request::Report).await?;
             Ok(())
         })
@@ -484,7 +630,16 @@ impl DeviceConnection for MemoryConnection {
 
     fn set_power(&mut self, on: bool) -> BoxFuture<'_, Result<Option<bool>, DeviceError>> {
         Box::pin(async move {
+            let answer = self.live().power_answer;
+            if answer == PowerAnswer::LostBeforeExecution {
+                return Err(DeviceError::Lost);
+            }
             self.ask(|done| Request::Power(on, done)).await?;
+            match answer {
+                PowerAnswer::LostAfterExecution => return Err(DeviceError::Lost),
+                PowerAnswer::Late(time) => sleep(time).await,
+                PowerAnswer::Arrives | PowerAnswer::LostBeforeExecution => {}
+            }
             self.power = self.ask(Request::Report).await?;
             Ok(self.power)
         })
@@ -493,7 +648,7 @@ impl DeviceConnection for MemoryConnection {
     fn close(mut self: Box<Self>) -> BoxFuture<'static, Result<(), DeviceError>> {
         Box::pin(async move {
             sleep(self.light.close_delay).await;
-            self.live().close.run().await?;
+            self.live().close.run(&self.hold.world).await?;
             self.hold.outlives_drop = false;
             Ok(())
         })

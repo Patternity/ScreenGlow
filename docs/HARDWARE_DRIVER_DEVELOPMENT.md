@@ -22,17 +22,24 @@ adding a special case.
 - [Endpoints: one connection per device](#endpoints-one-connection-per-device)
 - [Point counts](#point-counts)
 - [Discovery and manual configuration](#discovery-and-manual-configuration)
+- [Who owns what](#who-owns-what)
 - [Connecting and releasing](#connecting-and-releasing)
-- [Blocking calls and shutdown](#blocking-calls-and-shutdown)
-- [Frames](#frames), [Power](#power), [Errors](#errors)
+- [Threads and blocking](#threads-and-blocking)
+- [Shutdown](#shutdown), [Panics](#panics)
+- [Frames](#frames), [Power](#power), [Errors and pauses](#errors-and-pauses)
+- [Not supported](#not-supported)
 - [Diagnostics](#diagnostics), [Testing](#testing), [Common mistakes](#common-mistakes)
 
 ## Who does what
 
 ```text
-spatial engine → compositor → DeviceOutput → Scheduler → DriverRegistry → DeviceDriver
-                                                                             └ DeviceConnection → transport → light
+spatial engine → compositor → DeviceOutput → Scheduler ─┬─ thread of driver A: DeviceDriver → DeviceConnection → light
+                                                         ├─ thread of driver B: …
+                                                         └─ coordinator: searches
 ```
+
+Each driver has its own thread with its own asynchronous runtime, and each light is a task on the thread of
+its driver. A driver that hangs or blocks stops its own lights, not those of other drivers.
 
 | The scheduler owns | The driver owns |
 | --- | --- |
@@ -90,6 +97,7 @@ impl DeviceDriver for WallPanelDriver {
             id: DriverId::new("wall-panel"),
             name: "Wall panel",
             hardware: "Example panels that show RGB datagrams",
+            discovery_hint: None,
         }
     }
 
@@ -185,7 +193,7 @@ let light = settings.room.lights[0].device.clone().expect("device");
 
 // What the application does. A built-in driver is registered in `builtin_drivers` instead.
 let mut registry = DriverRegistry::new();
-registry.register(Arc::new(WallPanelDriver)).expect("unique driver");
+registry.register(WallPanelDriver).expect("unique driver");
 let scheduler = Scheduler::start(registry).expect("scheduler");
 let colors: [Rgb8; 3] = [[255, 0, 0], [0, 255, 0], [0, 0, 255]];
 let frame = OutputFrame { colors: Arc::from(colors), rate: 20 };
@@ -246,6 +254,13 @@ Two rules make this work:
 | USB, serial | `Endpoint::new("usb", …)`, `Endpoint::new("serial", …)` with a stable serial number or path |
 | Emulation | `Endpoint::private(&driver, …)`: never equal to anything of another driver |
 
+`endpoint` is a pure computation on the identity: no I/O, no DNS lookup, no waiting for a lock. It runs often.
+
+**Several outputs on one controller.** Each output that is a light of its own needs its own identity and its
+own endpoint, for example `192.0.2.7:7777/2`. The scheduler then opens one connection per output, at the same
+time. If the controller accepts only one connection, the driver has to share it itself: open it for the first
+output and end it after the last. There is no ready-made support for this.
+
 **Limits.** Equality only works within a namespace. A light that can be reached over Bluetooth and over the
 network, or under a host name and its address, has several endpoints, and ScreenGlow cannot see that they
 belong together. Nor can it see other programs that use the device.
@@ -280,7 +295,15 @@ Three different numbers are involved:
 lights your driver can really operate, each with an identity naming your driver. Fill in `points` and
 `signal` only if the search revealed them.
 
-- Searches run one after another, so yours may use the Bluetooth adapter exclusively.
+- **A search has a deadline.** It is asked to take about 6 seconds and is cancelled after 10. The user then
+  sees that it did not finish, keeps what other drivers found, and the next driver searches. A driver whose
+  cancelled search is still running is not asked again until it has ended.
+- **Cancelling means dropping the future.** Whatever the search started must end with it, without waiting:
+  stop scanners in `Drop`, keep no background task alive. According to its documentation, BlueZ ends a search
+  when the D-Bus connection that started it closes, which is why the SurpLife driver owns one per search.
+- **A search has no exclusive use of the adapter.** Searches never overlap each other. They do overlap with
+  connecting, feeding and releasing lights, of your own and of other drivers. Expect "in progress" answers
+  and lost advertisements, and never reset an adapter you share.
 - A candidate your own `endpoint` refuses is dropped.
 - If two drivers claim the same device, the user sees both with the driver's name and chooses.
 - A candidate that is already in the room is not added twice, whatever its spelling or driver.
@@ -292,6 +315,26 @@ discovery are entered in `config.json` while ScreenGlow is closed, as in the exa
 unique in the room; everything except `id`, `name`, `x`, `y` and `device` has a default. If the hardware
 reports no point count, `zone_count` decides the length of each frame. Afterwards the light can be placed and
 shaped in the room editor like any other.
+
+## Who owns what
+
+| Thing | Owner | Ends |
+| --- | --- | --- |
+| driver object | the application until the scheduler starts, then the driver's thread | dropped on that thread, last of all |
+| endpoint (the right to use a device) | the scheduler, for one light | when the driver confirmed the release |
+| `DeviceConnection` | the task of that light | given to `close` |
+| futures of your driver | the task of that light | dropped when finished or cancelled |
+| tasks, threads and sockets you start | your connection, or your driver | you end them: in `close`, in `Drop`, or in `release` |
+| what a system service or the device keeps for you | nobody inside ScreenGlow | you end it in `close` or `release`, and check that it ended |
+
+The last line is the important one. A Bluetooth service, a vendor daemon or the controller itself can keep a
+connection after every Rust object is gone. Only your driver knows about it, so `release` is called on the
+driver, not on the connection.
+
+A child task must not outlive its owner. Abort it in `Drop`; an aborted task stops at its next `await`. If a
+task has to outlive a cancelled future, because an external request is still open, remember it in the driver
+and wait for it in `release`. The SurpLife driver does this with a `Connect` request that BlueZ has not
+answered yet.
 
 ## Connecting and releasing
 
@@ -318,53 +361,98 @@ most every 60 s. This goes on until it succeeds, also if the light was removed f
 connect to the device meanwhile: not the same entry, another spelling or another driver. Other lights keep
 working. Restarting ScreenGlow ends a quarantine.
 
-So `release` must be honest:
+**What confirms a release.** Return `Ok` only for what you know:
 
-- If dropping your connection and your futures frees everything, return `Ok`, as in the example.
-- If a system service holds the connection, ask it. The SurpLife driver disconnects through BlueZ and waits
-  until BlueZ reports the device as disconnected.
-- If a thread of yours may still use the device, return an error until it has ended.
+- Dropping your connection and your futures frees everything: `Ok`, as in the example.
+- A service reports explicitly that the device is disconnected, or that it no longer exists: `Ok`.
+- A service does not answer, answers without the state, or your monitoring ended: an error. Missing
+  information is not a confirmation.
+- A request that could still connect the device is open: wait for its answer, then end what it did. A
+  "not connected" before that proves nothing.
+- A thread of yours may still use the device: an error until it has ended.
+
+`close` follows the same rules. The SurpLife driver uses one function for both.
 
 **Cancellation.** The scheduler cancels by dropping the future it is waiting for. After a dropped
 `send_frame` or `set_power` it calls `close`; after a dropped `connect` it calls `release`. A dropped future
-stops at its last `await`. It does not stop threads, blocking calls or system services.
-
-**Background work**, such as a keep-alive ping or a reader, runs in a task owned by the connection. Stop it
-in `close` and in `Drop`.
+stops at its last `await`. It does not stop threads, blocking calls, system services or the device.
 
 **Connection loss** is reported through `ConnectionHealth`. The scheduler then closes the connection and
-connects again. Connectionless hardware keeps its `HealthSignal` without using it.
+connects again. Report a loss also when you can no longer observe the connection. Connectionless hardware
+keeps its `HealthSignal` without using it.
 
-## Blocking calls and shutdown
+## Threads and blocking
 
-All lights share one thread, so a driver must never block it. Give every asynchronous wait a timeout.
+| Code | Runs | May block |
+| --- | --- | --- |
+| constructor, `info` | once at startup, on the application's main thread | no |
+| `enter_thread` | once, on the driver's thread, before anything else | briefly |
+| `endpoint` | often, on the driver's thread | no |
+| all futures of the driver and its connections | on the driver's thread | no |
+| `capabilities`, `power`, `health` | several times per second, on the driver's thread | no |
+| `Drop` of futures, connections, the driver and the thread guard | on the driver's thread | briefly |
 
-A blocking library call belongs in `tokio::task::spawn_blocking` or on a thread owned by the connection.
-That keeps other lights running, but **it makes the call neither cancellable nor limited in time**. Neither
-dropping the future, nor `tokio::time::timeout`, nor the limits below stop a call that has started.
-Therefore:
+"No" means that the code returns at once or awaits. Nothing of your driver runs on the interface thread, on
+the engine thread or on the thread that ends the application, and the interface never waits for your driver.
+After the scheduler has started, the driver object never leaves its thread.
+
+**What a blocked thread costs.** Every light of *this* driver stops, including its release. Their displayed
+state freezes. Lights of other drivers, the interface and the search of other drivers go on. A blocked thread
+is not restarted: it may still hold the devices.
+
+**Blocking library calls** belong in `tokio::task::spawn_blocking`. That keeps your other lights running, but
+**it makes the call neither cancellable nor limited in time**. Neither dropping the future, nor
+`tokio::time::timeout`, nor the limits below stop a call that has started. At most 16 such calls run per
+driver; further ones wait. Therefore:
 
 - Use only calls with a time limit of their own, such as a socket or serial read timeout of a second or less.
 - Keep track of running calls in the driver, for example with a counter, and let `release` fail while one can
   still touch the device.
-- If the library offers no limit, do not use it inside ScreenGlow's process.
+- If the library offers no limit, it does not belong into ScreenGlow's process.
 
-When ScreenGlow stops, it asks every light to close, then to confirm the release once more:
+**Thread affinity.** `enter_thread` prepares the driver's thread for platform interfaces bound to a thread,
+such as WinRT. Its guard is dropped there after every connection and the driver itself. A blocking call runs
+on another thread and cannot rely on it.
+
+**What this cannot isolate.** All drivers share one process. A driver can still harm others by crashing or
+corrupting the process, by aborting it, by using up memory or processor time, or by holding a lock of a
+library that another driver needs. Only separate processes would prevent that; ScreenGlow has none.
+
+## Shutdown
+
+When ScreenGlow stops, every driver stops at the same time and on its own: `close` for every open connection,
+`release` where that failed, then the end of its blocking calls, its destructor and its thread guard.
 
 | Step | Limit | If it is exceeded |
 | --- | --- | --- |
-| all `close` and `release` calls together | 30 s | the light is logged as not released |
-| blocking calls still running | 5 s | logged, and the call is left behind |
-| the device thread itself | 5 s | logged, and the thread is left behind |
+| all `close` and `release` calls of the driver | 30 s | the light is reported as not released |
+| its blocking calls | 5 s | reported, and the call is left behind |
+| the rest, including destructors | 5 s | reported, and the thread is left behind |
 
-`Scheduler::close` returns within the sum of these limits and names everything left behind. ScreenGlow does
-not kill threads, because that could corrupt memory. The operating system ends them, and closes their
-handles, when the process exits moments later. What a *device* or *system service* does then is outside its
-control: a Bluetooth connection held by BlueZ, for example, can outlive the process.
+`Scheduler::close` returns after at most 40 seconds, whatever the drivers do, and as soon as all of them have
+finished. A driver that uses its limits delays this answer, but not the release of other drivers' lights.
 
-**Platform thread affinity.** `enter_thread` prepares the device thread, for example for WinRT, and its guard
-is dropped there after the steps above. A blocking call left behind may still run at that moment, so it must
-not rely on that guard.
+The result names every device whose release was not confirmed, and every driver that did not end. It is taken
+from the reservations, so a device that nobody confirmed is never reported as released. In this last phase a
+failed `release` is not repeated: the application is about to end.
+
+ScreenGlow does not kill threads, because that could corrupt memory. The operating system ends them, and
+closes their handles, when the process exits moments later. What a *device* or a *system service* does then is
+outside its control: a connection held by BlueZ, for example, can outlive the process. The 40 seconds are the
+limit of this call, not a promise that the hardware is free.
+
+## Panics
+
+A panic in your code ends the task of one light. The device stays reserved. The scheduler then calls `release`
+on the same driver object, also during shutdown, and only connects again once that succeeded, after a pause
+that grows like after any other failure. So the driver must stay usable: do not keep a mutex that a panic can
+poison, or accept poisoned ones, and do not rely on code after the panic.
+
+A panic in `endpoint` before anything was reserved makes the light unusable until it is changed. A panic while
+searching ends only that search. Panics in `enter_thread` and in the driver's destructor are logged.
+
+Nothing helps against a panic that aborts the process: a panic during another panic's cleanup, one that
+leaves a C callback, or a build with `panic = "abort"`. Then no light is released.
 
 ## Frames
 
@@ -380,9 +468,11 @@ The scheduler offers the newest frame when its colors changed, after every power
 | `Sent { transfer }` | the frame was handed to the light | a new frame, after the rate limit |
 | `Unchanged` | the encoded frame is what the light already shows | a new frame, at once |
 | `Deferred` | nothing was sent: the light had to be woken, or its buffer is full | the newest frame after 2 ms, then 4 ms and so on up to 250 ms while the answer repeats |
-| `Rejected(reason)` | this light cannot show this frame | a *different* frame after the rate limit; the same one only if the capabilities changed or a power request was carried out |
+| `Rejected(reason)` | this light cannot show this frame | a *different* frame after the rate limit; the same one again in a row only if the capabilities changed or a power request was carried out |
 | `Err(error)` | communication failed | the newest frame, on the next connection |
 
+- **Only the last refusal is remembered.** After the frames A, B and A again, the second A is the newest frame
+  and is offered, even if the first one was refused. Answer it the same way.
 - Only `Sent` counts as a delivered frame in the statistics. `transfer` is the time the transfer itself took,
   without preparation or confirmation.
 - **Backpressure** is `Deferred`. Never queue frames and never sleep.
@@ -399,29 +489,52 @@ The scheduler offers the newest frame when its colors changed, after every power
 
 Two things are kept apart: what the user *wants*, and the *command* that brings it about.
 
-- **The wish lasts.** A light the user switched off gets no frames until it is switched on, also after a
-  restart.
-- **The command does not.** It is sent within 8 seconds of the request or never. A light that was unreachable
-  for longer is not switched on or off later, when it comes back or when lighting starts. The user sees "not
-  confirmed".
-- A request that arrives while the link is down is carried out if the light returns within those 8 seconds.
-  If the connection breaks during the command, it is repeated within the same time.
-- **Reconnecting repeats nothing**, with one exception that keeps a wish true: if the light had confirmed
-  "off" in this session and reports "on" after reconnecting, as lamps do after a power cut, it is switched
-  off again. A remembered "off" from an earlier session only holds frames back and never sends a command.
+**The wish lasts.** A light the user switched off gets no frames until it is switched on, also after a restart.
 
-For the driver:
+**The command does not.** The driver is first asked to send it within 8 seconds of the request, or never. A
+light that was unreachable for longer is not switched later, when it comes back or when lighting starts.
 
-- `set_power` is called only with `power_control`. Return the state the light **reported** afterwards, or
-  `None` if it cannot tell. `None` is shown as "not confirmed". Never return the requested state as if it had
-  been confirmed. A late confirmation still counts.
-- `power()` is the last reported state, or `None` if it is unknown.
-- A request for a light without power control is reported as unsupported. The light then keeps its last
-  color, because no frames are sent until the user switches it on again.
+State what your command does:
+
+| `PowerControl` | Meaning | If the outcome is unknown |
+| --- | --- | --- |
+| `None` | there is no power command | the request is reported as unsupported |
+| `Absolute` | "on" and "off" set a state; sending one twice changes nothing more | it is sent again on the next connection, within the 8 seconds |
+| `NotRepeatable` | sending it twice could undo it, like a toggle | it is never sent again |
+
+Prefer `Absolute`. If the protocol offers only a toggle, `set_power` must read the state directly before it
+sends one, send nothing if the light is already as requested, and answer `Unsupported` if the state cannot be
+read.
+
+`set_power` returns the state the light **reported** afterwards, or `None` if it cannot tell. Never return the
+requested state as if it had been confirmed. An error means "I do not know what happened".
+
+| Situation | Result for the user |
+| --- | --- |
+| the light reports the requested state | confirmed |
+| no connection within 8 seconds, nothing was sent | not reached; nothing is sent later |
+| the link broke before or during the command | on the next connection: confirmed if the light already reports the requested state; otherwise `Absolute` is sent again, `NotRepeatable` is "not confirmed" |
+| the command was accepted, but the light cannot report its state | not confirmed |
+| the 8 seconds end while the command is being carried out | it may finish; its result counts |
+| the command takes longer than 10 seconds | the connection is closed; as for a broken link |
+| the user asks again meanwhile | the running command finishes, then the newer one is carried out; only the newer result counts |
+
+A command can therefore reach an `Absolute` light more than once for one request. It is never reported as
+confirmed unless the light said so.
+
+**Reconnecting repeats nothing**, with one exception that keeps a wish true: if an `Absolute` light had
+confirmed "off" in this session and reports "on" after reconnecting, as lamps do after a power cut, it is
+switched off again. A remembered "off" from an earlier session only holds frames back and never sends a
+command.
+
+- `power()` is the last reported state, or `None` if it is unknown. Read it in `initialize`: it settles
+  commands whose answer was lost.
+- A light without power control keeps its last color after "off", because no frames are sent until the user
+  switches it on again.
 - If frames do not wake a sleeping light, wake it inside `send_frame` and return `Deferred`. This is safe:
   frames are never offered after the user switched the light off.
 
-## Errors
+## Errors and pauses
 
 | Error | Use it for | From `connect` | On an open connection |
 | --- | --- | --- | --- |
@@ -433,11 +546,30 @@ For the driver:
 | `Configuration` | the identity cannot work | final | final, after closing |
 | `Permanent` | this light can never work, such as wrong firmware | final | final, after closing |
 
-Retries start after 0.6 s and slow down to every 5 s. A *final* error is shown and not retried until the
-light is changed, removed or added again, or ScreenGlow restarts. An error from `close` or `release` never
-affects retries; it only keeps the device reserved.
+Pauses between attempts grow from 0.6 s to 5 s, doubling each time. Opening a connection does not reset them,
+because a light that connects and then fails would be tried without rest. They start over after a session
+that was initialized and lasted at least 3 seconds.
+
+A *final* error is shown and not retried until the light is changed, removed or added again, or ScreenGlow
+restarts. An error from `close` or `release` never affects retries; it only keeps the device reserved.
 
 Error texts are shown to the user. Do not retry inside the driver beyond a protocol's own immediate repeat.
+
+## Not supported
+
+Plan around these limits, or propose a change first:
+
+- **Driver-specific settings.** The only setting a driver gets is the text in `value`, next to the general
+  ones of the light (rate, layout). There is no place for options such as a color order or a segment.
+- **Credentials.** There is no protected storage for tokens or passwords. Do not put them into `value`: it is
+  stored as plain text, shown in the interface and written to logs.
+- **A dialog for manual lights.** They are entered in `config.json`.
+- **Several outputs behind one connection** and **one device on several transports**: see
+  [Endpoints](#endpoints-one-connection-per-device).
+- **Isolation in a separate process**, and drivers loaded at run time.
+
+None of this concerns the lighting engine: a driver never sees rooms, displays or effects, and the engine never
+sees a protocol.
 
 ## Diagnostics
 
@@ -454,8 +586,10 @@ Tests must not need hardware. Provide:
 - unit tests for encoding and decoding, with byte sequences captured from a real light;
 - a test that all spellings of an address give the same endpoint;
 - scheduler tests against an emulated light: frame order, identical and rejected frames, changed point
-  counts, power, connection loss, removal while connecting, a failing `close` and `release`, and shutdown.
-  `driver_contract.rs` shows all of them. `Scheduler::start_with` takes shorter limits for such tests;
+  counts, power including a lost answer, connection loss, removal while connecting, a failing `close` and
+  `release`, and shutdown. `driver_contract.rs` and `driver_isolation.rs` show all of them.
+  `Scheduler::start_with` takes shorter limits for such tests;
+- checks of what the emulated light says, such as who still holds it, not only of returned results;
 - a run on real hardware, described in the pull request: light model, operating system, what worked.
 
 ```sh
@@ -467,6 +601,9 @@ cargo test --locked --workspace
 ## Common mistakes
 
 - Returning `Ok` from `release` without knowing. Two connections may then compete for the light.
+- Taking an empty answer, or the end of your own monitoring, for "disconnected".
+- Forgetting that a cancelled request can still succeed in a service or in the device.
+- Declaring a toggle as `Absolute`.
 - Believing that a timeout stops a blocking call. It only stops waiting for it.
 - Building an `Endpoint` from the text the user typed.
 - Queueing frames in the driver. The light then lags behind the screen. Send now, defer, or fail.

@@ -87,7 +87,7 @@ fn main() -> io::Result<()> {
     for line in io::stdin().lock().lines() {
         match line?.trim() {
             "scan" => {
-                handle.search();
+                handle.search(Vec::new());
                 sleep(Duration::from_secs(7));
                 let scan = handle.scan_results();
                 println!(

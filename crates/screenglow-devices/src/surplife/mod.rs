@@ -24,7 +24,7 @@ use self::link::{Gatt, LinkError, SurpLifeLink};
 pub use self::simulated::{SimulatedDevice, SimulatedNetwork, state_notification};
 use crate::api::{
     BoxFuture, ConnectionHealth, DeviceCandidate, DeviceCapabilities, DeviceConnection, DeviceDriver,
-    DeviceError, DriverInfo, Endpoint, FrameOutcome,
+    DeviceError, DriverInfo, Endpoint, FrameOutcome, PowerControl,
 };
 
 /// The driver's stable identifier.
@@ -147,6 +147,11 @@ impl DeviceDriver for SurpLifeDriver {
             id: DriverId::new(DRIVER_ID),
             name: "SurpLife",
             hardware: "LunaLight and compatible SurpLife Bluetooth LE lamps",
+            discovery_hint: Some(if self.bluetooth {
+                "Search for nearby SurpLife devices".to_owned()
+            } else {
+                "Bluetooth is disabled; emulated devices remain available".to_owned()
+            }),
         }
     }
 
@@ -197,14 +202,6 @@ impl DeviceDriver for SurpLifeDriver {
             let found = self.scan(duration).await?;
             Ok(found.into_iter().map(candidate).collect())
         }))
-    }
-
-    fn discovery_hint(&self) -> Option<String> {
-        Some(if self.bluetooth {
-            "Search for nearby SurpLife devices".to_owned()
-        } else {
-            "Bluetooth is disabled; emulated devices remain available".to_owned()
-        })
     }
 
     #[cfg(windows)]
@@ -289,7 +286,8 @@ impl DeviceConnection for SurpLifeConnection {
         self.link.drain_notifications();
         DeviceCapabilities {
             points: self.link.points(),
-            power_control: true,
+            // "On" and "off" are separate commands, so repeating one changes nothing.
+            power_control: PowerControl::Absolute,
             max_rate: None,
             refresh_interval: None,
         }

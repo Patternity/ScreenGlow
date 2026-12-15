@@ -1,11 +1,9 @@
 //! Driver registration and lookup.
 
-use std::sync::Arc;
-
 use screenglow_core::model::DriverId;
 use thiserror::Error;
 
-use crate::api::DeviceDriver;
+use crate::api::{DeviceDriver, DriverInfo};
 use crate::surplife::{SimulatedNetwork, SurpLifeDriver};
 
 /// What the built-in drivers may use.
@@ -21,10 +19,7 @@ pub struct DriverOptions {
 pub fn builtin_drivers(options: &DriverOptions) -> DriverRegistry {
     let mut registry = DriverRegistry::new();
     registry
-        .register(Arc::new(SurpLifeDriver::new(
-            options.simulated.clone(),
-            options.bluetooth,
-        )))
+        .register(SurpLifeDriver::new(options.simulated.clone(), options.bluetooth))
         .expect("built-in driver identifiers are valid and unique");
     registry
 }
@@ -43,10 +38,11 @@ pub enum RegisterError {
 /// The registered drivers, in registration order.
 ///
 /// A device always names its driver, so selection is an exact lookup: there is no default
-/// driver and no guessing between drivers that could handle the same hardware.
-#[derive(Debug, Clone, Default)]
+/// driver and no guessing between drivers that could handle the same hardware. The registry is
+/// the only owner of the drivers until the scheduler moves each one to its own thread.
+#[derive(Debug, Default)]
 pub struct DriverRegistry {
-    drivers: Vec<(DriverId, Arc<dyn DeviceDriver>)>,
+    drivers: Vec<(DriverInfo, Box<dyn DeviceDriver>)>,
 }
 
 impl DriverRegistry {
@@ -56,29 +52,25 @@ impl DriverRegistry {
     }
 
     /// Adds a driver under the identifier it reports.
-    pub fn register(&mut self, driver: Arc<dyn DeviceDriver>) -> Result<(), RegisterError> {
-        let id = driver.info().id;
+    pub fn register(&mut self, driver: impl DeviceDriver + 'static) -> Result<(), RegisterError> {
+        let info = driver.info();
         let valid = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-';
-        if id.as_str().is_empty() || !id.as_str().bytes().all(valid) {
-            return Err(RegisterError::InvalidId(id));
+        if info.id.as_str().is_empty() || !info.id.as_str().bytes().all(valid) {
+            return Err(RegisterError::InvalidId(info.id));
         }
-        if self.get(&id).is_some() {
-            return Err(RegisterError::Duplicate(id));
+        if self.drivers().any(|known| known.id == info.id) {
+            return Err(RegisterError::Duplicate(info.id));
         }
-        self.drivers.push((id, driver));
+        self.drivers.push((info, Box::new(driver)));
         Ok(())
     }
 
-    /// The driver with exactly this identifier.
-    pub fn get(&self, id: &DriverId) -> Option<&Arc<dyn DeviceDriver>> {
-        self.drivers
-            .iter()
-            .find(|(candidate, _)| candidate == id)
-            .map(|(_, driver)| driver)
+    /// What every driver reported about itself, in registration order.
+    pub fn drivers(&self) -> impl Iterator<Item = &DriverInfo> {
+        self.drivers.iter().map(|(info, _)| info)
     }
 
-    /// Every driver, in registration order.
-    pub fn drivers(&self) -> impl Iterator<Item = &Arc<dyn DeviceDriver>> {
-        self.drivers.iter().map(|(_, driver)| driver)
+    pub(crate) fn into_drivers(self) -> Vec<(DriverInfo, Box<dyn DeviceDriver>)> {
+        self.drivers
     }
 }

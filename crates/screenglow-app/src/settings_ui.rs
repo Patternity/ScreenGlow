@@ -565,7 +565,7 @@ impl ScreenGlowApp {
         }
         ui.horizontal_wrapped(|ui| {
             if ui.button("Search for lights").clicked() {
-                self.devices.search();
+                self.search_lights();
                 self.dialog = Some(crate::app::Dialog::AddLight);
             }
             if ui.button("Add emulated light").clicked() {

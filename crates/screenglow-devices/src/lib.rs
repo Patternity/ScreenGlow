@@ -3,9 +3,9 @@
 //! - [`api`](DeviceDriver) is the contract between the scheduler and a hardware driver.
 //! - [`DriverRegistry`] holds the registered drivers; [`builtin_drivers`] is the one place
 //!   where the application's drivers are listed.
-//! - [`Scheduler`] runs one task per device on a single Tokio runtime thread. Each device
-//!   keeps only its newest frame, honors its own rate cap and keeps power requests separate
-//!   from frames. It knows no protocol and no transport.
+//! - [`Scheduler`] gives each driver a thread and each device a task on it. Each device keeps
+//!   only its newest frame, honors its own rate cap and keeps power requests separate from
+//!   frames. It knows no protocol and no transport.
 //! - [`surplife`] is the production driver, over BlueZ, WinRT or an emulated GATT link.
 //!
 //! `docs/HARDWARE_DRIVER_DEVELOPMENT.md` explains how to add a driver.
@@ -17,7 +17,7 @@ pub mod surplife;
 
 pub use api::{
     BoxFuture, ConnectionHealth, DeviceCandidate, DeviceCapabilities, DeviceConnection, DeviceDriver,
-    DeviceError, DriverInfo, Endpoint, FrameOutcome, HealthSignal,
+    DeviceError, DriverInfo, Endpoint, FrameOutcome, HealthSignal, PowerControl,
 };
 pub use registry::{DriverOptions, DriverRegistry, RegisterError, builtin_drivers};
 pub use scheduler::{

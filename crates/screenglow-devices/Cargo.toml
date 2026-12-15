@@ -30,6 +30,10 @@ zbus = { workspace = true, features = ["p2p"] }
 name = "scheduler"
 harness = false
 
+[[bench]]
+name = "shutdown"
+harness = false
+
 [lints]
 workspace = true
 

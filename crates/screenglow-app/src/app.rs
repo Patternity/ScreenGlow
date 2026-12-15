@@ -842,6 +842,12 @@ impl ScreenGlowApp {
         self.added(result);
     }
 
+    pub(crate) fn search_lights(&self) {
+        let lights = self.settings.room.lights.iter();
+        self.devices
+            .search(lights.filter_map(|light| light.device.clone()).collect());
+    }
+
     pub(crate) fn add_scanned(&mut self) {
         let Some(device) = self.scan_choice.clone() else {
             return;
@@ -1460,6 +1466,7 @@ impl ScreenGlowApp {
                         let label = match progress {
                             Some(PowerProgress::Pending) => "Power command pending",
                             Some(PowerProgress::Unconfirmed) => "Requested power was not confirmed",
+                            Some(PowerProgress::NotSent) => "The light could not be reached",
                             Some(PowerProgress::Unsupported) => "This light has no power control",
                             Some(PowerProgress::Confirmed) | None if on == Some(true) => "Turn light off",
                             _ => "Turn light on",
@@ -1674,7 +1681,7 @@ impl ScreenGlowApp {
             .show(context, |ui| {
                 widgets::section(ui, "Nearby lights");
                 if ui.button("Search for lights").clicked() {
-                    self.devices.search();
+                    self.search_lights();
                 }
                 let results = self.devices.scan_results();
                 widgets::truncated(ui, RichText::new(&results.message).color(theme::MUTED));

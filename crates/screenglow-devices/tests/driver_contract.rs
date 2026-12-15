@@ -3,107 +3,27 @@
 //! These tests run the independent [`memory_driver`] alone and next to the SurpLife driver.
 //! Adding it took no change outside its own file and a registration.
 
+mod helpers;
 mod memory_driver;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use memory_driver::{Ending, Light, MemoryDriver, Reach, World};
-use screenglow_core::color::Rgb8;
+use helpers::{
+    QUICK, frame, pause, ramp, registry, show, single, single_with, start, start_with, status, wait,
+};
+use memory_driver::{Ending, Light, MemoryDriver, PowerAnswer, Reach, World};
 use screenglow_core::engine::backend::{DeviceOutput, LinkState, LinkStatus, OutputFrame};
 use screenglow_core::model::{DeviceId, DriverId, Transport};
 use screenglow_devices::surplife::{SimulatedNetwork, SurpLifeDriver, emulated_light};
 use screenglow_devices::{
-    DeviceDriver, DriverOptions, DriverRegistry, Endpoint, PowerProgress, RegisterError, Scheduler,
+    DeviceDriver, DriverOptions, Endpoint, PowerControl, PowerProgress, RegisterError, Scheduler,
     SchedulerHandle, SchedulerLimits, builtin_drivers,
 };
 
 /// A Bluetooth address whose spelling depends on case.
 const LAMP: &str = "02:00:00:00:00:0A";
-
-/// Limits that let failing releases and shutdowns be tested quickly.
-const QUICK: SchedulerLimits = SchedulerLimits {
-    release: Duration::from_millis(80),
-    shutdown: Duration::from_millis(400),
-    blocking: Duration::from_millis(200),
-    power_request: Duration::from_millis(250),
-};
-
-fn registry(drivers: Vec<MemoryDriver>) -> DriverRegistry {
-    let mut registry = DriverRegistry::new();
-    for driver in drivers {
-        registry.register(Arc::new(driver)).expect("registered");
-    }
-    registry
-}
-
-fn start(registry: DriverRegistry) -> (Scheduler, SchedulerHandle) {
-    start_with(registry, SchedulerLimits::default())
-}
-
-fn start_with(registry: DriverRegistry, limits: SchedulerLimits) -> (Scheduler, SchedulerHandle) {
-    let scheduler = Scheduler::start_with(registry, limits).expect("scheduler starts");
-    let handle = scheduler.handle();
-    (scheduler, handle)
-}
-
-/// One memory light named `name`, and a scheduler with only that driver.
-fn single(name: &str, light: Light) -> (World, Scheduler, SchedulerHandle, DeviceId) {
-    single_with(name, light, SchedulerLimits::default())
-}
-
-fn single_with(
-    name: &str,
-    light: Light,
-    limits: SchedulerLimits,
-) -> (World, Scheduler, SchedulerHandle, DeviceId) {
-    let world = World::default();
-    world.set(name, light);
-    let driver = MemoryDriver::new(&world);
-    let device = driver.device(name);
-    let (scheduler, handle) = start_with(registry(vec![driver]), limits);
-    (world, scheduler, handle, device)
-}
-
-fn wait(mut condition: impl FnMut() -> bool, what: &str) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline {
-        if condition() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    panic!("timed out waiting for {what}");
-}
-
-fn pause(milliseconds: u64) {
-    std::thread::sleep(Duration::from_millis(milliseconds));
-}
-
-fn ramp(points: u16, seed: u8) -> Vec<Rgb8> {
-    (0..points)
-        .map(|point| {
-            let [high, low] = point.to_be_bytes();
-            [seed, high, low]
-        })
-        .collect()
-}
-
-fn frame(colors: &[Rgb8]) -> OutputFrame {
-    OutputFrame {
-        colors: Arc::from(colors),
-        rate: 60,
-    }
-}
-
-fn show(handle: &SchedulerHandle, device: &DeviceId, colors: &[Rgb8]) {
-    handle.publish(HashMap::from([(device.clone(), frame(colors))]));
-}
-
-fn status(handle: &SchedulerHandle, device: &DeviceId) -> LinkStatus {
-    handle.statuses().get(device).cloned().unwrap_or_default()
-}
 
 // ----- driver independence -------------------------------------------------------------
 
@@ -146,9 +66,7 @@ fn different_drivers_run_side_by_side_and_a_slow_one_blocks_nobody() {
         simulated: network.clone(),
         bluetooth: false,
     });
-    drivers
-        .register(Arc::new(memory))
-        .expect("a second driver needs only this");
+    drivers.register(memory).expect("a second driver needs only this");
     let (scheduler, handle) = start(drivers);
     let publish = |seed| {
         handle.publish(HashMap::from([
@@ -192,7 +110,7 @@ fn the_driver_identifier_alone_selects_between_protocols_on_one_transport() {
     let (one, two) = (a.device("02:00:00:00:00:01"), b.device("02:00:00:00:00:02"));
     let mut drivers = registry(vec![a, b]);
     drivers
-        .register(Arc::new(SurpLifeDriver::new(SimulatedNetwork::new(), false)))
+        .register(SurpLifeDriver::new(SimulatedNetwork::new(), false))
         .expect("registered");
     let (scheduler, handle) = start(drivers);
     handle.publish(HashMap::from([
@@ -224,7 +142,7 @@ fn unknown_drivers_and_invalid_identities_fail_explicitly_and_once() {
     let world = World::default();
     let mut drivers = registry(vec![MemoryDriver::new(&world)]);
     drivers
-        .register(Arc::new(SurpLifeDriver::new(network.clone(), false)))
+        .register(SurpLifeDriver::new(network.clone(), false))
         .expect("registered");
     let (scheduler, handle) = start(drivers);
     let unknown = DeviceId::for_driver(DriverId::new("future-lamp"), Transport::Simulated, "sim-1");
@@ -261,7 +179,7 @@ fn unknown_drivers_and_invalid_identities_fail_explicitly_and_once() {
     assert_eq!(failed(&invalid).as_deref(), Some("invalid light name"));
     assert!(failed(&foreign).is_some_and(|reason| reason.contains("udp")));
     wait(
-        || handle.power_progress(&unknown, true, since) == Some(PowerProgress::Unconfirmed),
+        || handle.power_progress(&unknown, true, since) == Some(PowerProgress::NotSent),
         "the power request to fail at once",
     );
     assert_eq!(network.connections("sim-1"), 0, "never handed to SurpLife");
@@ -277,21 +195,17 @@ fn the_registry_is_ordered_and_refuses_ambiguous_or_malformed_identifiers() {
         MemoryDriver::named(&world, "a", "x"),
     ]);
     assert_eq!(
-        drivers.register(Arc::new(MemoryDriver::named(&world, "a", "y"))),
+        drivers.register(MemoryDriver::named(&world, "a", "y")),
         Err(RegisterError::Duplicate(DriverId::new("a")))
     );
     for id in ["", "With Space", "Upper", "ünï"] {
         assert_eq!(
-            drivers.register(Arc::new(MemoryDriver::named(&world, id, "y"))),
+            drivers.register(MemoryDriver::named(&world, id, "y")),
             Err(RegisterError::InvalidId(DriverId::new(id)))
         );
     }
-    let order: Vec<String> = drivers
-        .drivers()
-        .map(|driver| driver.info().id.to_string())
-        .collect();
+    let order: Vec<String> = drivers.drivers().map(|driver| driver.id.to_string()).collect();
     assert_eq!(order, ["b", "a"]);
-    assert!(drivers.get(&DriverId::new("missing")).is_none());
 }
 
 #[test]
@@ -363,6 +277,14 @@ fn generic_modules_name_no_hardware() {
     ];
     for (name, source) in [
         ("scheduler.rs", include_str!("../src/scheduler.rs")),
+        ("scheduler/device.rs", include_str!("../src/scheduler/device.rs")),
+        (
+            "scheduler/discovery.rs",
+            include_str!("../src/scheduler/discovery.rs"),
+        ),
+        ("scheduler/lane.rs", include_str!("../src/scheduler/lane.rs")),
+        ("scheduler/power.rs", include_str!("../src/scheduler/power.rs")),
+        ("scheduler/state.rs", include_str!("../src/scheduler/state.rs")),
         (
             "engine.rs",
             include_str!("../../screenglow-core/src/engine/engine.rs"),
@@ -594,7 +516,7 @@ fn power_outcomes_follow_what_the_hardware_can_do() {
     world.set(
         "fixed",
         Light {
-            power_control: false,
+            power_control: PowerControl::None,
             reports_power: false,
             ..Light::default()
         },
@@ -704,8 +626,8 @@ fn discovery_combines_drivers_without_overlapping_searches() {
     ];
     let (scheduler, handle) = start(registry(vec![one, two, broken, manual]));
     assert_eq!(handle.scan_results().message, "Search for nearby lights");
-    handle.search();
-    wait(|| !handle.scan_results().devices.is_empty(), "the results");
+    handle.search(Vec::new());
+    wait(|| handle.scan_results().message.contains("found"), "the results");
     let results = handle.scan_results();
     assert_eq!(
         results.message,
@@ -733,7 +655,7 @@ fn surplife_discovery_messages_are_unchanged() {
         handle.scan_results().message,
         "Bluetooth is disabled; emulated devices remain available"
     );
-    handle.search();
+    handle.search(Vec::new());
     wait(
         || handle.scan_results().message == "Bluetooth is disabled",
         "the reason",
@@ -1045,7 +967,8 @@ fn shutdown_is_bounded_and_names_what_could_not_be_released() {
             "{:?}",
             started.elapsed()
         );
-        assert_eq!(error.to_string(), format!("not released: {device}: {problem}"));
+        assert_eq!(error.devices, [(device, problem.to_owned())]);
+        assert!(error.drivers.is_empty(), "{error}");
         assert!(world.history("lamp").releases >= 1);
     }
 }
@@ -1055,11 +978,11 @@ fn a_blocking_call_cannot_hold_up_the_shutdown() {
     for (ending, problem) in [
         (
             Ending::Blocks(Duration::from_secs(4)),
-            "a blocking call of a driver is still running",
+            "a blocking call is still running",
         ),
         (
             Ending::BlocksThread(Duration::from_secs(4)),
-            "a driver blocks the device thread",
+            "its thread is still busy",
         ),
     ] {
         let (world, scheduler, handle, device) = single_with(
@@ -1079,7 +1002,7 @@ fn a_blocking_call_cannot_hold_up_the_shutdown() {
             "{:?}",
             started.elapsed()
         );
-        assert!(error.0.iter().any(|entry| entry == problem), "{error}");
+        assert_eq!(error.drivers, [(device.driver.clone(), problem)]);
     }
 }
 
@@ -1200,7 +1123,7 @@ fn an_expired_power_request_is_never_carried_out_later() {
         let since = Instant::now();
         handle.set_power(&device, on);
         wait(
-            || handle.power_progress(&device, on, since) == Some(PowerProgress::Unconfirmed),
+            || handle.power_progress(&device, on, since) == Some(PowerProgress::NotSent),
             "the request to expire",
         );
         // Lighting starts, and later the light comes back.
@@ -1375,5 +1298,244 @@ fn a_missing_function_during_connecting_is_final() {
     );
     pause(900);
     assert_eq!(world.history("lamp").attempts, 1);
+    scheduler.close().expect("everything released");
+}
+
+// ----- unknown outcomes of power commands -----------------------------------------------
+
+/// Requests "off" from a light that is on and not used for lighting.
+fn switch_off(light: Light) -> (World, Scheduler, SchedulerHandle, DeviceId, Instant) {
+    let limits = SchedulerLimits {
+        power_request: Duration::from_millis(1500),
+        ..QUICK
+    };
+    let (world, scheduler, handle, device) = single_with("lamp", light, limits);
+    let since = Instant::now();
+    handle.set_power(&device, false);
+    (world, scheduler, handle, device, since)
+}
+
+fn outcome(handle: &SchedulerHandle, device: &DeviceId, on: bool, since: Instant) -> PowerProgress {
+    let progress = || handle.power_progress(device, on, since).expect("a request");
+    wait(|| progress() != PowerProgress::Pending, "an outcome");
+    progress()
+}
+
+#[test]
+fn a_lost_answer_is_settled_by_the_reported_state_without_repeating_the_command() {
+    for power_control in [PowerControl::Absolute, PowerControl::NotRepeatable] {
+        let (world, scheduler, handle, device, since) = switch_off(Light {
+            power_control,
+            power_answer: PowerAnswer::LostAfterExecution,
+            ..Light::default()
+        });
+        assert_eq!(
+            outcome(&handle, &device, false, since),
+            PowerProgress::Confirmed,
+            "{power_control:?}"
+        );
+        let history = world.history("lamp");
+        assert_eq!(history.power_commands, [false], "executed once");
+        assert_eq!(history.attempts, 2, "and read back on a new connection");
+        assert_eq!(world.light("lamp").map(|light| light.powered), Some(false));
+        scheduler.close().expect("everything released");
+    }
+}
+
+#[test]
+fn a_lost_answer_without_a_readable_state_is_repeated_only_if_that_is_harmless() {
+    for (power_control, commands) in [
+        (PowerControl::Absolute, &[false, false][..]),
+        (PowerControl::NotRepeatable, &[false]),
+    ] {
+        let (world, scheduler, handle, device, since) = switch_off(Light {
+            power_control,
+            reports_power: false,
+            power_answer: PowerAnswer::LostAfterExecution,
+            ..Light::default()
+        });
+        wait(|| world.history("lamp").power_commands.len() == 1, "the command");
+        world.change("lamp", |light| light.power_answer = PowerAnswer::Arrives);
+        assert_eq!(
+            outcome(&handle, &device, false, since),
+            PowerProgress::Unconfirmed,
+            "never reported as confirmed: {power_control:?}"
+        );
+        assert_eq!(
+            world.history("lamp").power_commands,
+            commands,
+            "{power_control:?}"
+        );
+        scheduler.close().expect("everything released");
+    }
+}
+
+#[test]
+fn a_command_lost_on_the_way_is_sent_again_within_its_time() {
+    let (world, scheduler, handle, device, since) = switch_off(Light {
+        power_answer: PowerAnswer::LostBeforeExecution,
+        ..Light::default()
+    });
+    wait(|| world.history("lamp").attempts >= 1, "the first attempt");
+    pause(100);
+    assert!(world.history("lamp").power_commands.is_empty());
+    world.change("lamp", |light| light.power_answer = PowerAnswer::Arrives);
+    assert_eq!(outcome(&handle, &device, false, since), PowerProgress::Confirmed);
+    assert_eq!(world.history("lamp").power_commands, [false]);
+    scheduler.close().expect("everything released");
+
+    // If it never gets through, the outcome is unknown, and nothing is sent later.
+    let (world, scheduler, handle, device, since) = switch_off(Light {
+        power_answer: PowerAnswer::LostBeforeExecution,
+        ..Light::default()
+    });
+    assert_eq!(
+        outcome(&handle, &device, false, since),
+        PowerProgress::Unconfirmed
+    );
+    world.change("lamp", |light| light.power_answer = PowerAnswer::Arrives);
+    show(&handle, &device, &ramp(4, 1));
+    wait(|| status(&handle, &device).is_connected(), "the light");
+    pause(100);
+    let history = world.history("lamp");
+    assert!(history.power_commands.is_empty() && history.frames.is_empty());
+    scheduler.close().expect("everything released");
+}
+
+#[test]
+fn a_command_that_started_in_time_may_finish_after_the_deadline() {
+    // Nothing but the request needs the connection, and the request expires meanwhile.
+    let limits = SchedulerLimits {
+        power_request: Duration::from_millis(250),
+        power_command: Duration::from_secs(2),
+        ..QUICK
+    };
+    let light = Light {
+        connect_delay: Duration::from_millis(150),
+        power_answer: PowerAnswer::Late(Duration::from_millis(400)),
+        ..Light::default()
+    };
+    let (world, scheduler, handle, device) = single_with("lamp", light, limits);
+    let since = Instant::now();
+    handle.set_power(&device, false);
+    pause(350);
+    assert_eq!(
+        handle.power_progress(&device, false, since),
+        Some(PowerProgress::Pending),
+        "still being carried out"
+    );
+    assert_eq!(outcome(&handle, &device, false, since), PowerProgress::Confirmed);
+    assert_eq!(world.history("lamp").power_commands, [false]);
+    wait(|| world.history("lamp").holders == 0, "the release afterwards");
+    scheduler.close().expect("everything released");
+}
+
+#[test]
+fn a_command_without_an_end_is_given_up() {
+    let (world, scheduler, handle, device, since) = switch_off(Light {
+        power_control: PowerControl::NotRepeatable,
+        reports_power: false,
+        power_answer: PowerAnswer::Late(Duration::from_mins(1)),
+        ..Light::default()
+    });
+    assert_eq!(
+        outcome(&handle, &device, false, since),
+        PowerProgress::Unconfirmed
+    );
+    assert_eq!(world.history("lamp").power_commands, [false]);
+    scheduler.close().expect("everything released");
+}
+
+#[test]
+fn a_newer_request_follows_the_one_being_carried_out() {
+    let (world, scheduler, handle, device, since) = switch_off(Light {
+        power_answer: PowerAnswer::Late(Duration::from_millis(200)),
+        ..Light::default()
+    });
+    wait(
+        || world.history("lamp").power_commands.len() == 1,
+        "the first command",
+    );
+    handle.set_power(&device, true);
+    assert_eq!(
+        handle.power_progress(&device, false, since),
+        None,
+        "the older request no longer counts"
+    );
+    assert_eq!(outcome(&handle, &device, true, since), PowerProgress::Confirmed);
+    assert_eq!(world.history("lamp").power_commands, [false, true]);
+    assert_eq!(world.light("lamp").map(|light| light.powered), Some(true));
+    scheduler.close().expect("everything released");
+}
+
+#[test]
+fn a_light_whose_command_cannot_be_repeated_is_never_switched_by_itself() {
+    let (world, scheduler, handle, device) = single(
+        "lamp",
+        Light {
+            power_control: PowerControl::NotRepeatable,
+            ..Light::default()
+        },
+    );
+    show(&handle, &device, &ramp(4, 1));
+    handle.set_power(&device, false);
+    wait(|| status(&handle, &device).power == Some(false), "power off");
+    world.change("lamp", |light| light.powered = true);
+    world.drop_connection("lamp");
+    wait(|| world.history("lamp").attempts == 2, "a reconnection");
+    wait(
+        || status(&handle, &device).power == Some(true),
+        "the reported state",
+    );
+    pause(100);
+    assert_eq!(world.history("lamp").power_commands, [false]);
+    scheduler.close().expect("everything released");
+}
+
+// ----- pauses between attempts ---------------------------------------------------------
+
+#[test]
+fn pauses_grow_until_a_session_lasts() {
+    let limits = SchedulerLimits {
+        stable_session: Duration::from_millis(200),
+        ..SchedulerLimits::default()
+    };
+    let light = Light {
+        initializes: false,
+        ..Light::default()
+    };
+    let (world, scheduler, handle, device) = single_with("lamp", light, limits);
+    show(&handle, &device, &ramp(4, 1));
+    let pauses = || -> Vec<u128> {
+        let attempted = world.history("lamp").attempted;
+        let pairs = attempted.windows(2);
+        pairs.map(|pair| (pair[1] - pair[0]).as_millis()).collect()
+    };
+    // Connecting works every time; only the initialization fails.
+    wait(|| world.history("lamp").attempts == 3, "three attempts");
+    assert!((590..1000).contains(&pauses()[0]), "{:?}", pauses());
+    assert!((1190..1700).contains(&pauses()[1]), "{:?}", pauses());
+    // The next attempt succeeds, but breaks at once: still not a stable session.
+    world.change("lamp", |light| light.initializes = true);
+    wait(|| status(&handle, &device).is_connected(), "a session");
+    world.drop_connection("lamp");
+    let third = world.history("lamp").attempts;
+    wait(|| world.history("lamp").attempts == third + 1, "the next attempt");
+    assert!(
+        pauses().last().is_some_and(|pause| *pause >= 2300),
+        "{:?}",
+        pauses()
+    );
+    // After a session that lasted, the pauses start over.
+    wait(|| status(&handle, &device).is_connected(), "a session");
+    pause(300);
+    world.drop_connection("lamp");
+    let dropped = Instant::now();
+    wait(|| world.history("lamp").attempts == third + 2, "the next attempt");
+    assert!(
+        dropped.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        dropped.elapsed()
+    );
     scheduler.close().expect("everything released");
 }

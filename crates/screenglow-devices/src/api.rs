@@ -6,10 +6,35 @@
 //! retries, the newest frame, power requests and statistics. A driver must not queue frames,
 //! retry connections or pace frames itself.
 //!
-//! Every method runs on the shared, single-threaded device runtime and must not block it. The
-//! scheduler cancels an operation by dropping its future. That does **not** stop blocking work
+//! # Where driver code runs
+//!
+//! Each driver has a thread of its own, with a single-threaded Tokio runtime. The scheduler moves
+//! the driver object there when it starts, and everything below runs there.
+//!
+//! | Code | Runs | May block |
+//! | --- | --- | --- |
+//! | constructor, [`DeviceDriver::info`] | once at startup, on the application's main thread | no |
+//! | [`DeviceDriver::enter_thread`] | once, on the driver's thread, before anything else | briefly |
+//! | [`DeviceDriver::endpoint`] | often, on the driver's thread | no: pure computation |
+//! | futures of the driver and its connections | on the driver's thread | no |
+//! | `capabilities`, `power`, `health` | several times per second, on the driver's thread | no |
+//! | `Drop` of futures, connections, the driver and the thread guard | on the driver's thread | briefly |
+//!
+//! Code that blocks the thread stops every light of *this* driver, including their release. Other
+//! drivers, the interface and the end of the application are not affected. A driver that has not
+//! finished when the application ends is left behind with whatever it still holds.
+//!
+//! The scheduler cancels an operation by dropping its future. That does **not** stop blocking work
 //! the driver started elsewhere, so such work needs its own time limit: see
 //! [`DeviceDriver::release`] and `docs/HARDWARE_DRIVER_DEVELOPMENT.md`.
+//!
+//! # Panics
+//!
+//! A panic ends the task of one device. Its hardware stays reserved, and
+//! [`DeviceDriver::release`] is called on the same driver object before anything else happens to
+//! it, also while the application stops. A driver must therefore keep its own state usable after a
+//! panic. Panics that abort the process (a panic during unwinding, or in a C callback) end
+//! ScreenGlow without any release.
 
 use std::any::Any;
 use std::fmt;
@@ -107,6 +132,22 @@ impl Endpoint {
     }
 }
 
+/// What a device's power command can do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PowerControl {
+    /// There is no power command.
+    #[default]
+    None,
+    /// The command sets a state: "off" leaves the light off, however often it arrives. If the
+    /// answer is lost, the scheduler repeats the command while the request is still valid.
+    Absolute,
+    /// Sending the command again could undo it, as with a toggle. The scheduler calls
+    /// [`DeviceConnection::set_power`] at most once per request. If the outcome is unknown, it is
+    /// reported as unknown. Such a driver must read the state directly before it sends a toggle,
+    /// and answer [`DeviceError::Unsupported`] if it cannot.
+    NotRepeatable,
+}
+
 /// What a connection reports about its hardware. Values may become known or change while the
 /// connection is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -116,8 +157,8 @@ pub struct DeviceCapabilities {
     /// More than [`MAX_LIGHT_POINTS`](screenglow_core::model::MAX_LIGHT_POINTS) cannot be
     /// operated as one light and ends the connection with a message.
     pub points: Option<u16>,
-    /// Whether the device has a power command.
-    pub power_control: bool,
+    /// What the power command can do.
+    pub power_control: PowerControl,
     /// Most frames per second the device accepts. It only lowers the user's rate.
     pub max_rate: Option<u32>,
     /// Offer an unchanged frame again after this time, for hardware that reverts to its own
@@ -141,8 +182,11 @@ pub enum FrameOutcome {
     /// the answer repeats, up to 250 ms.
     Deferred,
     /// This device cannot show this frame. The connection stays open and the reason is shown to
-    /// the user. The same frame is not offered again until the capabilities change or a power
-    /// request was carried out; a different frame is, at the normal frame rate.
+    /// the user. The same frame is not offered again in a row until the capabilities change or a
+    /// power request was carried out; a different frame is, at the normal frame rate.
+    ///
+    /// Only the last refusal is remembered. After frames A, B and A again, the second A is a new
+    /// newest frame and is offered, even if the first one was refused.
     Rejected(String),
 }
 
@@ -197,6 +241,8 @@ pub struct DriverInfo {
     pub name: &'static str,
     /// Supported hardware or protocol family, in one sentence.
     pub hardware: &'static str,
+    /// Text shown before the first search, such as why searching is unavailable.
+    pub discovery_hint: Option<String>,
 }
 
 /// A device found by a driver's discovery.
@@ -215,13 +261,19 @@ pub struct DeviceCandidate {
 }
 
 /// A hardware driver: one protocol, over any transports it needs.
+///
+/// The object is created by the application, moved to its own thread, used only there and dropped
+/// there. See the [module documentation](self) for what may block.
 pub trait DeviceDriver: fmt::Debug + Send + Sync {
-    /// Identity and description. Must always return the same value.
+    /// Identity and description. Called once, at registration.
     fn info(&self) -> DriverInfo;
 
-    /// Names the hardware behind a configured identity, without any I/O. An error is final until
-    /// the user changes the configuration, so report only what cannot work; unreachable devices
-    /// are reported by [`Self::connect`].
+    /// Names the hardware behind a configured identity.
+    ///
+    /// This is a pure computation on the identity: no I/O, no name resolution, no waiting for a
+    /// lock that an operation may hold. An error is final until the user changes the
+    /// configuration, so report only what cannot work; unreachable devices are reported by
+    /// [`Self::connect`].
     fn endpoint(&self, device: &DeviceId) -> Result<Endpoint, DeviceError>;
 
     /// Opens a connection to a device [`Self::endpoint`] accepted. `found` reports that the
@@ -239,16 +291,26 @@ pub trait DeviceDriver: fmt::Debug + Send + Sync {
     /// Called after [`Self::connect`] failed or was dropped, and after
     /// [`DeviceConnection::close`] failed or ran out of time. Return `Ok` only if the device is
     /// free: until then the scheduler lets nobody connect to it, and it asks again after growing
-    /// pauses of 1 s to 60 s. Other devices are not affected.
+    /// pauses of 1 s to 60 s. Other devices are not affected. "I cannot tell" is an error: an
+    /// empty answer, a lost monitor or a vanished notification is not a confirmation.
+    ///
+    /// Also called after a panic of this device's task, and once more when the application stops.
     ///
     /// A driver whose connections and futures release everything when dropped has nothing left
     /// to do here and returns `Ok`. A driver that hands work to a thread or a system service
     /// must check that this work really ended.
     fn release<'a>(&'a self, device: &'a DeviceId) -> BoxFuture<'a, Result<(), DeviceError>>;
 
-    /// Searches for devices for about `duration`; `None` if the hardware cannot be discovered
-    /// and is always configured by hand. The scheduler never runs two searches at once, so
-    /// drivers may use shared resources such as a Bluetooth adapter.
+    /// Searches for devices for about `duration`; `None` if the hardware cannot be discovered and
+    /// is always configured by hand.
+    ///
+    /// The search ends with an error for the user if it takes more than 10 seconds in total; the
+    /// scheduler then drops the future, keeps what other drivers found and goes on. Whatever the
+    /// search started must end when the future is dropped, without waiting.
+    ///
+    /// Searches of different drivers never overlap. They do overlap with connecting, feeding and
+    /// releasing lights, of this and of other drivers: nothing gives a search exclusive use of a
+    /// Bluetooth adapter.
     fn discover(
         &self,
         duration: Duration,
@@ -257,13 +319,9 @@ pub trait DeviceDriver: fmt::Debug + Send + Sync {
         None
     }
 
-    /// Text shown before the first search, such as why searching is unavailable.
-    fn discovery_hint(&self) -> Option<String> {
-        None
-    }
-
-    /// Prepares the device thread for platform interfaces bound to a thread. Called once on
-    /// that thread; the returned guard is dropped there after every connection closed.
+    /// Prepares the driver's thread for platform interfaces bound to a thread. Called once on
+    /// that thread, first of all. The returned guard is dropped there after every connection and
+    /// the driver itself.
     fn enter_thread(&self) -> Option<Box<dyn Any>> {
         None
     }
@@ -300,8 +358,13 @@ pub trait DeviceConnection: fmt::Debug + Send {
 
     /// Switches the device on or off and returns the state it then reported, or `None` if the
     /// device accepted the command but cannot confirm it. Called only with
-    /// [`DeviceCapabilities::power_control`], for a request the user made within the last
-    /// seconds, or to switch off a device that came back on after the user had switched it off.
+    /// [`DeviceCapabilities::power_control`].
+    ///
+    /// The scheduler first calls this within 8 seconds of the user's request, or never, and waits
+    /// at most 10 seconds for it. An error means that the outcome is unknown, whether or not
+    /// anything was sent: the connection is closed, and an [`PowerControl::Absolute`] command is
+    /// repeated on the next one if the request is still valid. Never return a state the device
+    /// did not report. Also called to switch off a light that had confirmed "off" and came back on.
     fn set_power(&mut self, on: bool) -> BoxFuture<'_, Result<Option<bool>, DeviceError>> {
         let _ = on;
         Box::pin(async {
@@ -312,7 +375,7 @@ pub trait DeviceConnection: fmt::Debug + Send {
     }
 
     /// Closes the connection and leaves the light as it is. `Ok` confirms that the device is
-    /// free for another connection. After an error, or after 30 seconds, the scheduler treats
+    /// free for another connection, by the same rules as [`DeviceDriver::release`]. After an error, or after 30 seconds, the scheduler treats
     /// the device as still in use until [`DeviceDriver::release`] confirms otherwise.
     fn close(self: Box<Self>) -> BoxFuture<'static, Result<(), DeviceError>>;
 }
