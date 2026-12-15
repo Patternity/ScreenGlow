@@ -378,6 +378,42 @@ fn compatible_configuration_edits_survive_a_rollback() {
     assert_eq!(fs::read_to_string(&setup.profile.config).expect("config"), edited);
 }
 
+/// Version 0.1.0 and this version write configuration format 4, so a rollback keeps the newer
+/// document. Lights of drivers that 0.1.0 does not know are stored in a form it keeps and never
+/// operates; `screenglow-core/tests/v0_1_0_compatibility.rs` checks that part.
+#[test]
+fn a_rollback_to_v0_1_0_keeps_lights_of_newer_drivers() {
+    const CORE: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../screenglow-core/tests/fixtures/v0.1.0"
+    );
+    let fixture = |name: &str| fs::read_to_string(Path::new(CORE).join(name)).expect("fixture");
+    for room in ["", "newer-drivers/"] {
+        let setup = setup(&format!("drivers {}", room.len()), true);
+        let path = setup.transaction.clone();
+        let mut transaction = Transaction::load(&path).expect("load");
+        transaction.profile.config_format = 4;
+        fs::write(&setup.profile.config, fixture("config.json")).expect("config before the update");
+        fs::write(&setup.profile.state, fixture("state.json")).expect("state before the update");
+        snapshot_profile(&transaction, &path).expect("snapshot");
+        // The new version ran, the user may have added lights, and then it failed.
+        let (config, state) = (
+            fixture(&format!("{room}config.json")),
+            fixture(&format!("{room}state.json")),
+        );
+        fs::write(&setup.profile.config, &config).expect("config");
+        fs::write(&setup.profile.state, &state).expect("state");
+        rollback(&mut transaction, &path, "test");
+        assert!(fs::read_to_string(&setup.profile.config).expect("config") == config);
+        assert_eq!(fs::read_to_string(&setup.profile.state).expect("state"), state);
+        assert_eq!(
+            fs::read_dir(&setup.profile.backups).expect("backups").count(),
+            0,
+            "nothing had to be set aside"
+        );
+    }
+}
+
 #[test]
 fn preconditions_leave_everything_unchanged() {
     for (label, configure) in [

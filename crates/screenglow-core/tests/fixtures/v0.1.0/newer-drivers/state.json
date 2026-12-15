@@ -1,0 +1,14 @@
+{
+  "format_version": 1,
+  "lighting_running": true,
+  "powered_off": [
+    {
+      "transport": "ble",
+      "value": "02:00:00:00:00:0A"
+    },
+    {
+      "transport": "other-lamp/ble",
+      "value": "02:00:00:00:00:0B"
+    }
+  ]
+}

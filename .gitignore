@@ -14,6 +14,9 @@ __pycache__/
 sglp-token*
 config.json
 config.json.*
+# Made-up rooms used as test fixtures.
+!/crates/screenglow-core/tests/fixtures/v0.1.0/**/config.json
+!/crates/screenglow-core/tests/fixtures/v0.1.0/config.json
 /docs/results/source-switching/desktop-profile.txt
 /docs/screenshots/stress-test/
 # Release signing keys and local maintainer notes never enter the repository.
