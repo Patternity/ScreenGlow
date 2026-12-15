@@ -139,8 +139,9 @@ impl SchedulerHandle {
 
     /// Whether two identities name the same hardware, whatever their spelling or driver.
     ///
-    /// Drivers name the hardware of found and known devices during a search. Before that, only
-    /// equal identities are recognized; the scheduler still never connects one device twice.
+    /// Drivers name the hardware of found and known devices during a search, and these names are
+    /// kept. Before that, only equal identities are recognized; the scheduler still never connects
+    /// one device twice.
     pub fn same_hardware(&self, a: &DeviceId, b: &DeviceId) -> bool {
         let state = self.shared.state();
         let endpoint = |device| state.endpoints.get(device);

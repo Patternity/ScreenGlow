@@ -138,11 +138,9 @@ pub(super) async fn coordinate(shared: Arc<Shared>, links: Vec<SearchLink>) {
 /// Asks every driver to search, one after another. A driver that does not answer in time is
 /// reported and skipped; what the others found is kept.
 async fn search_all(shared: Arc<Shared>, links: Arc<Vec<SearchLink>>, known: Vec<DeviceId>) {
-    {
-        let mut state = shared.state();
-        state.endpoints.clear();
-        "Scanning…".clone_into(&mut state.scan.message);
-    }
+    // The candidates of the last search stay selectable until new ones replace them, so what their
+    // drivers said about their identity stays as well.
+    "Scanning…".clone_into(&mut shared.state().scan.message);
     let mut searched = 0_usize;
     let mut devices = Vec::new();
     let mut errors = Vec::new();

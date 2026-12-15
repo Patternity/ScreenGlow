@@ -322,6 +322,8 @@ pub(crate) enum Search {
     Finds(Vec<String>),
     Fails(String),
     Hangs,
+    /// Finds nothing the first time and hangs from then on.
+    HangsLater,
     Panics,
     /// Blocks the driver's thread itself.
     BlocksThread(Duration),
@@ -480,7 +482,8 @@ impl DeviceDriver for MemoryDriver {
             let started = Instant::now();
             sleep(duration.min(Duration::from_millis(30))).await;
             let found = match search {
-                Search::Impossible | Search::Hangs => std::future::pending().await,
+                Search::HangsLater if self.world.searches().is_empty() => Ok(Vec::new()),
+                Search::Impossible | Search::Hangs | Search::HangsLater => std::future::pending().await,
                 Search::Finds(names) => Ok(names),
                 Search::Fails(problem) => Err(DeviceError::Communication(problem)),
                 Search::Panics => panic!("simulated driver fault"),

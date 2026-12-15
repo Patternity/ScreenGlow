@@ -40,7 +40,9 @@ pub(super) struct State {
     pub(super) wakers: HashMap<DeviceId, Arc<Notify>>,
     pub(super) statuses: HashMap<DeviceId, LinkStatus>,
     pub(super) reservations: HashMap<Endpoint, Reservation>,
-    /// Endpoints the drivers named during the last search.
+    /// Endpoints the drivers named during searches. Never outdated, because an endpoint depends on
+    /// the identity alone, and never removed, because any of these devices may be in the room or
+    /// selectable.
     pub(super) endpoints: HashMap<DeviceId, Endpoint>,
     pub(super) scan: ScanResults,
     /// A requested search, with the devices that are already in the room.

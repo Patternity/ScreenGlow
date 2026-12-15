@@ -552,3 +552,43 @@ fn results_are_shown_while_a_later_driver_still_searches() {
     assert_eq!(handle.scan_results().devices.len(), 1);
     scheduler.close().expect("everything released");
 }
+
+#[test]
+fn a_candidate_keeps_its_identity_while_a_new_search_stalls() {
+    let world = World::default();
+    let (stored, advertised) = ("02:00:00:00:00:0A", "02:00:00:00:00:0a");
+    let first = MemoryDriver::named(&world, "first", "one").searching(Search::HangsLater);
+    let second = MemoryDriver::named(&world, "second", "ble").discovering(Ok(&[advertised]));
+    let (known, candidate) = (second.device(stored), second.device(advertised));
+    assert_ne!(known, candidate, "two spellings of one address");
+    let (scheduler, handle) = start_with(registry(vec![first, second]), QUICK);
+    let selectable = || -> Vec<DeviceId> {
+        let found = handle.scan_results().devices.into_iter();
+        found.map(|candidate| candidate.device).collect()
+    };
+    handle.search(vec![known.clone()]);
+    wait(
+        || selectable() == std::slice::from_ref(&candidate),
+        "the candidate",
+    );
+    wait(|| handle.scan_results().message != "Scanning…", "the end");
+    assert!(handle.same_hardware(&known, &candidate));
+
+    // The first driver hangs now, so the second one is not asked for a while. Its old result
+    // stays selectable, and must still be recognized as the light that is in the room.
+    handle.search(vec![known.clone()]);
+    wait(|| handle.scan_results().message == "Scanning…", "the start");
+    let mut checks = 0;
+    while handle.scan_results().message == "Scanning…" {
+        assert_eq!(selectable(), std::slice::from_ref(&candidate));
+        assert!(
+            handle.same_hardware(&known, &candidate),
+            "still the same hardware while searching"
+        );
+        checks += 1;
+        pause(10);
+    }
+    assert!(checks > 5, "the search stalled for a while: {checks}");
+    assert!(handle.same_hardware(&known, &candidate));
+    scheduler.close().expect("everything released");
+}
