@@ -1,8 +1,9 @@
 # ScreenGlow on macOS
 
-**State: complete in the source, never started on a Mac.** The code compiles for `aarch64-apple-darwin` without
-warnings, and its platform-independent parts are tested. Whether capture, sound, Bluetooth and the window behave as
-intended has to be found out on real hardware. The checklist is at the end.
+**State: builds, passes the tests and starts on macOS 26, not used with lights yet.** This was checked on a virtual Mac
+of GitHub Actions: the window is drawn, the display is recognized, the item in the menu bar appears, and the program
+ends cleanly. Whether capture, sound, Bluetooth and the permission dialogs work as intended has to be found out on real
+hardware. The checklist is at the end.
 
 ## Requirements
 
