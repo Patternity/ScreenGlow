@@ -1283,6 +1283,25 @@ fn a_rejected_frame_is_offered_again_only_for_a_reason() {
 }
 
 #[test]
+fn only_the_last_refusal_is_remembered() {
+    let (world, scheduler, handle, device) = single("lamp", Light::default());
+    for (offers, seed) in [(1, 1), (2, 2), (3, 1)] {
+        for _ in 0..5 {
+            show(&handle, &device, &ramp(6, seed));
+            pause(20);
+        }
+        wait(
+            || world.history("lamp").offers == offers,
+            "the newest frame to be offered",
+        );
+    }
+    pause(100);
+    assert_eq!(world.history("lamp").offers, 3, "A, B and A again, once each");
+    assert!(world.history("lamp").frames.is_empty());
+    scheduler.close().expect("everything released");
+}
+
+#[test]
 fn a_missing_function_during_connecting_is_final() {
     let (world, scheduler, handle, device) = single(
         "lamp",

@@ -323,7 +323,8 @@ user has not confirmed yet.
   slot (newest frame + rate + pending timestamp); replacing a pending frame increments its
   coalesced counter. Power is a separate revisioned slot: the newest desired state replaces
   an unsent one but never interrupts one in flight. The wish ("off") lasts and holds frames back; the
-  command is sent within 8 s or never, and is not repeated on later connections.
+  command is first sent within 8 s or never. If its answer is lost, the state the device reports on the next
+  connection decides; it is sent again only within that time and only if repeating it is harmless.
 - Every driver moves to a thread of its own when the scheduler starts. All of its code, including its
   destructor, runs there (`scheduler::lane`). A driver that blocks stops its own devices only. The
   interface, the engine and `Scheduler::close` exchange data with it through `scheduler::state` and never

@@ -185,6 +185,46 @@ fn a_driver_that_blocks_its_thread_delays_only_the_answer() {
 }
 
 #[test]
+fn all_faulty_drivers_share_one_deadline() {
+    let world = World::default();
+    world.set("good", held(Light::default()));
+    let blocking = Light {
+        close: Ending::BlocksThread(LONG),
+        ..Light::default()
+    };
+    let mut drivers = Vec::new();
+    for id in ["first", "second", "third"] {
+        world.set(id, held(blocking.clone()));
+        drivers.push(MemoryDriver::named(&world, id, id));
+    }
+    drivers.push(MemoryDriver::named(&world, "healthy", "healthy"));
+    let mut lights: Vec<DeviceId> = ["first", "second", "third", "good"]
+        .into_iter()
+        .zip(&drivers)
+        .map(|(name, driver)| driver.device(name))
+        .collect();
+    let (scheduler, handle) = start_with(registry(drivers), QUICK);
+    handle.publish(
+        lights
+            .iter()
+            .map(|light| (light.clone(), frame(&ramp(4, 1))))
+            .collect(),
+    );
+    wait(
+        || lights.iter().all(|light| status(&handle, light).is_connected()),
+        "all lights",
+    );
+    let started = Instant::now();
+    let error = scheduler.close().expect_err("three drivers are blocked");
+    assert!(started.elapsed() < QUICK_CLOSE, "{:?}", started.elapsed());
+    assert!(world.history("good").released.expect("released") - started < AT_ONCE);
+    lights.pop();
+    let unreleased: Vec<DeviceId> = error.devices.iter().map(|(device, _)| device.clone()).collect();
+    assert_eq!(unreleased, lights);
+    assert_eq!(error.drivers.len(), 3);
+}
+
+#[test]
 fn a_blocking_connection_destructor_delays_only_the_answer() {
     let light = Light {
         drop_delay: LONG,
