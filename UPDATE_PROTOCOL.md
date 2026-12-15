@@ -162,6 +162,11 @@ Sequence:
      `backups/config.rollback-from-<version>.json` and restores the snapshot (compatible edits are kept);
    - records the version as failed in `history.json`. It is never installed automatically again.
 
+   Going back to 0.1.0, by rollback or by hand, keeps `config.json` and `state.json` as they are: both
+   versions use configuration format 4. Lights of hardware drivers that 0.1.0 does not know stay in the
+   room but are not operated (see [ARCHITECTURE.md](ARCHITECTURE.md)).
+   `tools/check-v0.1.0-compatibility.sh` checks this with the code of that release.
+
 Behaviour around the update:
 
 - Only manifest-listed files are ever written in the program folder. Other files, user data,

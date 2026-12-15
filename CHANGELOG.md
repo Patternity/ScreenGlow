@@ -8,13 +8,24 @@ All notable changes to ScreenGlow are documented here. Versions follow
 ### Added
 
 - A hardware driver interface: light protocols are independent drivers selected by an identifier
-  stored with each light. Existing configurations are used unchanged.
+  stored with each light. Existing configurations are used unchanged, and version 0.1.0 can still open
+  configurations with lights of newer drivers.
 - A developer guide for hardware drivers, [docs/HARDWARE_DRIVER_DEVELOPMENT.md](docs/HARDWARE_DRIVER_DEVELOPMENT.md).
 
 ### Changed
 
 - A light that cannot work as configured (unknown driver, invalid address, Bluetooth disabled with
   `--no-bluetooth`) shows the reason instead of retrying forever.
+- A power request that could not be carried out within 8 seconds is dropped instead of being sent when the
+  light returns later. Reconnecting no longer repeats earlier power commands, except to keep a light off.
+- The number of points follows what the hardware reports, also when it is lower than before.
+
+### Fixed
+
+- A light whose disconnect failed or timed out is not connected again before it is confirmed free.
+- Two spellings of one Bluetooth address are recognized as the same light.
+- A discovered light that could not be saved no longer blocks saving the room; it is not added.
+- Closing the application no longer waits without limit for a light that does not answer.
 
 ## [0.1.0] - 2026-12-15
 

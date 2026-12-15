@@ -303,9 +303,15 @@ A `DeviceDriver` knows one hardware protocol and opens `DeviceConnection`s; the 
 through these traits. `DeviceId` names the driver, the transport and an address, so several protocols
 can share a transport. Selection is an exact lookup in the `DriverRegistry`, whose content is listed in
 one place, `builtin_drivers`. An unknown driver or an identity the driver refuses is shown as a failure
-and not retried. Records stored without a driver belong to `surplife`, the only protocol before drivers
-had identifiers; they are read and written unchanged. The engine publishes frames for every driver
-alike, except for imported identities the user has not confirmed yet.
+and not retried. The engine publishes frames for every driver alike, except for imported identities the
+user has not confirmed yet.
+
+- **Stored identity.** SurpLife lights are stored as version 0.1.0 wrote them. Other drivers are part of
+  the transport name (`wall-panel/udp`), which 0.1.0 keeps and never operates, so going back to it is safe.
+- **Endpoint.** The driver turns an identity into a canonical `Endpoint`. Different spellings and drivers
+  that name the same hardware share one endpoint, and one endpoint has one owner.
+- **Point counts.** The stored layout has 1 to 256 points. A count the hardware confirms decides the length
+  of its frames, up or down, and never changes the layout. Lights that could not be saved are not added.
 
 [docs/HARDWARE_DRIVER_DEVELOPMENT.md](docs/HARDWARE_DRIVER_DEVELOPMENT.md) specifies the contract.
 `devices/tests/memory_driver` is a second implementation that shares nothing with SurpLife.
@@ -315,16 +321,19 @@ alike, except for imported identities the user has not confirmed yet.
 - `publish(map)` replaces the whole device set under one short lock. Each device has one
   slot (newest frame + rate + pending timestamp); replacing a pending frame increments its
   coalesced counter. Power is a separate revisioned slot: the newest desired state replaces
-  an unsent one but never interrupts one in flight.
-- The manager task reconciles one task per published device, moves removed devices to a
-  closing set and starts a replacement only after the previous task finished its
-  disconnect. It also keeps two drivers from operating the same physical light. It wakes on
-  `Notify` (publish, search, task exit) with a 1 s fallback.
+  an unsent one but never interrupts one in flight. The wish ("off") lasts and holds frames back; the
+  command is sent within 8 s or never, and is not repeated on later connections.
+- The manager task reconciles one task per published device. A device task owns its endpoint until it
+  ends, and it ends only when the driver confirmed the release. If that fails, the device stays
+  reserved and the driver is asked again after 1 s, doubling to 60 s. The manager wakes on `Notify`
+  (publish, search, task exit) with a 1 s fallback.
 - A device task connects (retry 0.6 s doubling to 5 s), initializes the connection, then loops:
-  apply power changes; offer the newest frame when its colors changed (or the hardware asks for a
-  refresh) and the rate gate allows; set `next_send = max(start + 1/rate, finish)`. It sleeps on
-  its `Notify`, the rate or refresh deadline or link loss — no polling. Cancellation drops the
-  in-flight operation and then always awaits the disconnect.
+  carry out power commands; offer the newest frame when its colors changed (or the hardware asks for a
+  refresh) and the rate gate allows; set `next_offer = max(start + 1/rate, finish)`. It sleeps on
+  its `Notify`, the rate or refresh deadline or link loss — no polling. A deferred frame is offered
+  again after 2 ms doubling to 250 ms, a rejected one only when something changed.
+- Shutdown is bounded: 30 s for all devices, 5 s for blocking driver calls, 5 s for the thread. What
+  is left is logged and ends with the process.
 - The SurpLife driver skips identical payloads and wakes a confirmed-off lamp before a multi-point
   picture.
 - Writes count host-side completion only.
