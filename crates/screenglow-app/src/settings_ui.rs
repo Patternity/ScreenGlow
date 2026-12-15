@@ -333,7 +333,8 @@ impl ScreenGlowApp {
         });
         widgets::hint(
             ui,
-            "Lights you switched off stay off after a restart; screen capture starts only with lighting.",
+            "Lights you switched off stay off after a restart, unless automatic power (Lights & Power) turns \
+             them on. Screen capture starts only with lighting.",
         );
         if changed {
             self.changed();
