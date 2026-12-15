@@ -78,9 +78,25 @@ impl Page {
 pub(crate) struct SettingsWindow {
     open: bool,
     pub(crate) page: Page,
-    /// The size to open with. Fixed while the window is open, or it would fight the user.
-    opening_size: Option<egui::Vec2>,
+    /// Where and how large to open. Fixed while the window is open, or it would fight the user.
+    opening: Opening,
     last_size: Option<egui::Vec2>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Opening {
+    size: egui::Vec2,
+    /// Left to the window manager if the place of the main window is unknown.
+    position: Option<egui::Pos2>,
+}
+
+impl Default for Opening {
+    fn default() -> Self {
+        Self {
+            size: egui::vec2(900.0, 700.0),
+            position: None,
+        }
+    }
 }
 
 impl SettingsWindow {
@@ -92,12 +108,18 @@ impl SettingsWindow {
         self.open
     }
 
-    /// Opens the window, on `page` if one is given. Returns whether it was already open.
-    pub(crate) fn open(&mut self, page: Option<Page>) -> bool {
+    /// Opens the window in the middle of the `main` window, on `page` if one is given. Returns
+    /// whether it was already open.
+    pub(crate) fn open(&mut self, page: Option<Page>, main: Option<egui::Rect>) -> bool {
         if let Some(page) = page {
             self.page = page;
         }
-        self.keep_size();
+        if !self.open {
+            // The next window gets the size the user gave the last one.
+            let size = self.last_size.unwrap_or(self.opening.size);
+            let position = main.map(|main| (main.center() - size / 2.0).round());
+            self.opening = Opening { size, position };
+        }
         std::mem::replace(&mut self.open, true)
     }
 
@@ -105,26 +127,27 @@ impl SettingsWindow {
         self.open = false;
     }
 
-    /// The next time the window is created, it gets the size the user gave it.
-    fn keep_size(&mut self) {
-        if !self.open {
-            self.opening_size = self.last_size;
-        }
-    }
-
     fn builder(&self) -> ViewportBuilder {
-        ViewportBuilder::default()
+        let builder = ViewportBuilder::default()
             .with_title("ScreenGlow Settings")
             .with_app_id(icon::APP_ID)
-            .with_inner_size(self.opening_size.unwrap_or(egui::vec2(900.0, 700.0)))
-            .with_min_inner_size([620.0, 420.0])
+            .with_inner_size(self.opening.size)
+            .with_min_inner_size([620.0, 420.0]);
+        match self.opening.position {
+            Some(position) => builder.with_position(position),
+            None => builder,
+        }
     }
 }
 
 impl ScreenGlowApp {
     /// Opens the settings window or brings it to the front.
     pub(crate) fn open_settings(&mut self, context: &egui::Context, page: Option<Page>) {
-        if self.settings_window.open(page) {
+        let main = context.input(|input| {
+            let window = input.raw.viewports.get(&ViewportId::ROOT);
+            window.and_then(|window| window.outer_rect)
+        });
+        if self.settings_window.open(page, main) {
             let id = SettingsWindow::id();
             context.send_viewport_cmd_to(id, ViewportCommand::Minimized(false));
             context.send_viewport_cmd_to(id, ViewportCommand::Focus);
@@ -287,17 +310,24 @@ mod tests {
     #[test]
     fn the_window_reopens_on_the_same_page_and_with_the_size_it_had() {
         let mut window = SettingsWindow::default();
-        assert!(!window.open(Some(Page::Audio)));
-        window.last_size = Some(egui::vec2(700.0, 500.0));
-        assert!(window.open(None), "already open");
+        let main = egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(1300.0, 800.0));
+        assert!(!window.open(Some(Page::Audio), Some(main)));
         assert_eq!(
-            window.opening_size, None,
-            "an open window keeps the size the user gives it"
+            window.opening.position,
+            Some(egui::pos2(300.0, 100.0)),
+            "centered"
+        );
+        window.last_size = Some(egui::vec2(700.0, 500.0));
+        let opening = window.opening;
+        assert!(window.open(None, None), "already open");
+        assert_eq!(
+            window.opening, opening,
+            "an open window stays as the user left it"
         );
         window.close();
         assert!(!window.is_open());
-        assert!(!window.open(None));
+        assert!(!window.open(None, None));
         assert_eq!(window.page, Page::Audio);
-        assert_eq!(window.opening_size, Some(egui::vec2(700.0, 500.0)));
+        assert_eq!(window.opening.size, egui::vec2(700.0, 500.0));
     }
 }
