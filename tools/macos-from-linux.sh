@@ -39,8 +39,9 @@ exec "$zig" $tool -target aarch64-macos.14.0-none "\${arguments[@]}"
 WRAPPER
 done
 printf '#!/usr/bin/env bash\nexec "%s" ar "$@"\n' "$zig" > "$cross/bin/ar"
+# Not just "link": from that name Cargo's compiler concludes that it runs a bare linker.
 printf '#!/usr/bin/env bash\nexec "%s/bin/cc" "$@" -F"%s/stubs" -L"%s/stubs" -Wl,-undefined,dynamic_lookup\n' \
-    "$cross" "$cross" "$cross" > "$cross/bin/link"
+    "$cross" "$cross" "$cross" > "$cross/bin/ziglink"
 chmod +x "$cross/bin/"*
 
 stub() { # FILE INSTALL_NAME
@@ -61,7 +62,7 @@ stub "$cross/stubs/libiconv.tbd" /usr/lib/libiconv.2.dylib
 
 export SDKROOT=$cross/empty-sdk MACOSX_DEPLOYMENT_TARGET=14.0
 export CC_aarch64_apple_darwin=$cross/bin/cc CXX_aarch64_apple_darwin=$cross/bin/c++
-export AR_aarch64_apple_darwin=$cross/bin/ar CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=$cross/bin/link
+export AR_aarch64_apple_darwin=$cross/bin/ar CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=$cross/bin/ziglink
 export ZIG_GLOBAL_CACHE_DIR=$cross/cache ZIG_LOCAL_CACHE_DIR=$cross/cache
 if [[ "$mode" == check ]]; then
     cargo clippy --locked --target "$target" --workspace --all-targets -- -D warnings
