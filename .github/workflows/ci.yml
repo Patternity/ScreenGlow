@@ -62,6 +62,14 @@ jobs:
         run: cargo fmt --all --check
       - name: Strict Clippy
         run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Accuracy of short pauses
+        # Explains failures of tests that measure time: shared computers may sleep far too long.
+        run: |
+          python3 -c '
+          import time
+          start = time.monotonic()
+          for _ in range(100): time.sleep(0.01)
+          print(f"a pause of 10 ms takes {(time.monotonic() - start) * 10:.1f} ms")'
       - name: Tests
         run: cargo test --locked --workspace --no-fail-fast
 
