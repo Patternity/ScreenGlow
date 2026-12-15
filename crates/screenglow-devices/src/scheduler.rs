@@ -458,15 +458,7 @@ async fn manage(shared: Arc<Shared>, registry: Arc<DriverRegistry>) {
             .collect();
         starting.sort();
         for device in starting {
-            // Two drivers must never talk to one device, whether the configuration names both
-            // or has just replaced one by the other.
-            if closing.keys().any(|other| same_endpoint(other, &device)) {
-                continue;
-            }
-            let operating = |other: &&DeviceId| same_endpoint(other, &device) && !shared.has_failed(other);
-            if let Some(other) = tasks.keys().find(operating) {
-                let reason = format!("Driver {:?} already controls this light", other.driver.as_str());
-                shared.report_state(&device, LinkState::Failed(reason));
+            if held_by_another_driver(&shared, &device, tasks.keys(), closing.keys()) {
                 continue;
             }
             let (cancel, cancelled) = watch::channel(false);
@@ -512,6 +504,25 @@ async fn cancelled(cancel: &mut watch::Receiver<bool>) {
 /// only inside their own driver.
 fn same_endpoint(a: &DeviceId, b: &DeviceId) -> bool {
     a.driver != b.driver && a.transport == b.transport && a.value == b.value && a.is_physical()
+}
+
+/// Whether another driver still operates the hardware `device` names, because the configuration
+/// names both or has just replaced one by the other. Two drivers must never talk to one device.
+fn held_by_another_driver<'a>(
+    shared: &Shared,
+    device: &DeviceId,
+    mut running: impl Iterator<Item = &'a DeviceId>,
+    mut closing: impl Iterator<Item = &'a DeviceId>,
+) -> bool {
+    if closing.any(|other| same_endpoint(other, device)) {
+        return true;
+    }
+    let Some(other) = running.find(|other| same_endpoint(other, device) && !shared.has_failed(other)) else {
+        return false;
+    };
+    let reason = format!("Driver {:?} already controls this light", other.driver.as_str());
+    shared.report_state(device, LinkState::Failed(reason));
+    true
 }
 
 /// Waits for `release`, but not forever.
