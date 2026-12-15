@@ -1466,6 +1466,27 @@ fn a_command_without_an_end_is_given_up() {
 }
 
 #[test]
+fn a_command_without_an_end_does_not_stop_the_frames() {
+    let (world, scheduler, handle, device) = single_with("lamp", Light::default(), QUICK);
+    show(&handle, &device, &ramp(4, 1));
+    wait(|| !world.history("lamp").frames.is_empty(), "the first frame");
+    world.change("lamp", |light| {
+        light.power_answer = PowerAnswer::Late(Duration::from_mins(1));
+    });
+    handle.set_power(&device, true);
+    wait(|| world.history("lamp").power_commands.len() == 1, "the command");
+    world.change("lamp", |light| light.power_answer = PowerAnswer::Arrives);
+    // The connection is closed after the limit, and the next one shows the newest frame.
+    show(&handle, &device, &ramp(4, 2));
+    wait(
+        || world.history("lamp").frames.last() == Some(&ramp(4, 2)),
+        "the newest frame",
+    );
+    assert_eq!(world.history("lamp").attempts, 2);
+    scheduler.close().expect("everything released");
+}
+
+#[test]
 fn a_newer_request_follows_the_one_being_carried_out() {
     let (world, scheduler, handle, device, since) = switch_off(Light {
         power_answer: PowerAnswer::Late(Duration::from_millis(200)),
