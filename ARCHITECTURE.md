@@ -223,7 +223,8 @@ UI thread (egui)                 engine thread                      device threa
 - **Engine** (`core::engine::Engine`, hosted by `runner::EngineHandle`) sleeps on a condvar
   until the earliest deadline or a message. With nothing due (stopped, hidden) it blocks
   without a timeout.
-- **Devices** (`devices::Scheduler`) run on one current-thread Tokio runtime.
+- **Devices** (`devices::Scheduler`): one thread with a current-thread Tokio runtime per hardware driver, one
+  task per device on it, and a coordinator thread for searches.
 
 ## Independent update rates
 
@@ -323,17 +324,25 @@ user has not confirmed yet.
   coalesced counter. Power is a separate revisioned slot: the newest desired state replaces
   an unsent one but never interrupts one in flight. The wish ("off") lasts and holds frames back; the
   command is sent within 8 s or never, and is not repeated on later connections.
-- The manager task reconciles one task per published device. A device task owns its endpoint until it
-  ends, and it ends only when the driver confirmed the release. If that fails, the device stays
-  reserved and the driver is asked again after 1 s, doubling to 60 s. The manager wakes on `Notify`
-  (publish, search, task exit) with a 1 s fallback.
-- A device task connects (retry 0.6 s doubling to 5 s), initializes the connection, then loops:
+- Every driver moves to a thread of its own when the scheduler starts. All of its code, including its
+  destructor, runs there (`scheduler::lane`). A driver that blocks stops its own devices only. The
+  interface, the engine and `Scheduler::close` exchange data with it through `scheduler::state` and never
+  run driver code.
+- On each thread a manager reconciles one task per published device. It wakes on `Notify` (publish, power,
+  task end) with a 1 s fallback.
+- Hardware in use is a reservation in the shared state, keyed by endpoint. Only the driver's confirmation
+  removes it, so it outlives a panicked task and a blocked thread. If a release fails, the driver is asked
+  again after 1 s, doubling to 60 s.
+- A device task connects (retry 0.6 s doubling to 5 s; a session that was initialized and lasted 3 s starts
+  the pauses over), initializes the connection, then loops:
   carry out power commands; offer the newest frame when its colors changed (or the hardware asks for a
   refresh) and the rate gate allows; set `next_offer = max(start + 1/rate, finish)`. It sleeps on
   its `Notify`, the rate or refresh deadline or link loss — no polling. A deferred frame is offered
   again after 2 ms doubling to 250 ms, a rejected one only when something changed.
-- Shutdown is bounded: 30 s for all devices, 5 s for blocking driver calls, 5 s for the thread. What
-  is left is logged and ends with the process.
+- Drivers stop independently. Each has 30 s for its devices, 5 s for blocking calls and 5 s for the rest;
+  `close` returns within 40 s. What was not confirmed is taken from the reservations, logged, and ends with
+  the process.
+- The coordinator (`scheduler::discovery`) lets one driver after another search, each for at most 10 s.
 - The SurpLife driver skips identical payloads and wakes a confirmed-off lamp before a multi-point
   picture.
 - Writes count host-side completion only.

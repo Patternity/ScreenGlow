@@ -19,6 +19,8 @@ All notable changes to ScreenGlow are documented here. Versions follow
 - A power request that could not be carried out within 8 seconds is dropped instead of being sent when the
   light returns later. Reconnecting no longer repeats earlier power commands, except to keep a light off.
 - The number of points follows what the hardware reports, also when it is lower than before.
+- A power command whose answer was lost is checked against what the light reports after reconnecting.
+- Found lights appear while other drivers are still searching, and a search ends after 10 seconds per driver.
 
 ### Fixed
 
@@ -26,6 +28,9 @@ All notable changes to ScreenGlow are documented here. Versions follow
 - Two spellings of one Bluetooth address are recognized as the same light.
 - A discovered light that could not be saved no longer blocks saving the room; it is not added.
 - Closing the application no longer waits without limit for a light that does not answer.
+- A lamp is only treated as disconnected when BlueZ says so explicitly. A cancelled connection that BlueZ
+  completes later is ended before the lamp is used again.
+- One light that hangs while it is searched for, connected or closed no longer affects lights of other drivers.
 
 ## [0.1.0] - 2026-12-15
 
