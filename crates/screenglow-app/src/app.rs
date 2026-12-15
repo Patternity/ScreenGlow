@@ -146,6 +146,8 @@ pub(crate) struct ScreenGlowApp {
     /// The Dock and the activation of the application.
     #[cfg(target_os = "macos")]
     dock: crate::macos::Dock,
+    #[cfg(target_os = "macos")]
+    _activity: crate::macos::Activity,
     /// Hide to the tray at the first opportunity (`--tray` or a login launch).
     pub(crate) pending_tray_start: bool,
     /// A login launch minimized the window while waiting for the tray host.
@@ -216,6 +218,8 @@ impl ScreenGlowApp {
             hidden: false,
             #[cfg(target_os = "macos")]
             dock: crate::macos::Dock::new(context),
+            #[cfg(target_os = "macos")]
+            _activity: crate::macos::Activity::begin(),
             pending_tray_start,
             waiting_for_tray: false,
             update_notified: None,

@@ -1,5 +1,5 @@
 //! What the window toolkit leaves to the application on macOS: the Dock icon while the window is
-//! hidden, and opening the running application again.
+//! hidden, opening the running application again, and full speed while nothing is visible.
 #![expect(unsafe_code, reason = "registers an observer with the notification center")]
 
 use std::ptr::NonNull;
@@ -13,7 +13,7 @@ use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSApplicationDidBecomeActiveNotification};
-use objc2_foundation::{NSNotification, NSNotificationCenter};
+use objc2_foundation::{NSActivityOptions, NSNotification, NSNotificationCenter, NSProcessInfo, ns_string};
 
 /// Hiding the window and starting hidden also activate the application; that is not a request.
 const SETTLING: Duration = Duration::from_secs(1);
@@ -75,6 +75,27 @@ impl Drop for Dock {
     fn drop(&mut self) {
         // SAFETY: the observer was returned by this center and is removed once.
         unsafe { NSNotificationCenter::defaultCenter().removeObserver(self.observer.as_ref()) };
+    }
+}
+
+/// Keeps macOS from slowing down the timers ("App Nap") while the window is hidden: the lights still
+/// follow the screen then. The computer may go to sleep as usual.
+#[derive(Debug)]
+pub(crate) struct Activity(Retained<ProtocolObject<dyn NSObjectProtocol>>);
+
+impl Activity {
+    pub(crate) fn begin() -> Self {
+        Self(NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+            NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
+            ns_string!("Lights follow the screen"),
+        ))
+    }
+}
+
+impl Drop for Activity {
+    fn drop(&mut self) {
+        // SAFETY: this is the object that began the activity, and it is ended once.
+        unsafe { NSProcessInfo::processInfo().endActivity(&self.0) };
     }
 }
 

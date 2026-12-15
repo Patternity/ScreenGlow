@@ -48,7 +48,7 @@ tray-icon = { version = "0.28", default-features = false }
 block2.workspace = true
 objc2.workspace = true
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication"] }
-objc2-foundation = { workspace = true, features = ["block2", "NSNotification", "NSObject", "NSOperation", "NSString"] }
+objc2-foundation = { workspace = true, features = ["block2", "NSNotification", "NSObject", "NSOperation", "NSProcessInfo", "NSString"] }
 
 [lints]
 workspace = true

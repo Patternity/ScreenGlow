@@ -65,4 +65,6 @@ target/aarch64-apple-darwin/release` packs it.
 7. Reaction to music, also after the output changed, for example to headphones.
 8. Hiding and showing from the menu bar, the Dock icon, and opening ScreenGlow again while it is hidden.
 9. Start at login, with and without **Start minimized**.
-10. CPU and memory in Activity Monitor while visible, hidden and for an hour with **Follow active window**.
+10. With the window hidden for several minutes the lights follow the screen as smoothly as before. Activity Monitor
+    shows "No" in the column "App Nap".
+11. CPU and memory in Activity Monitor while visible, hidden and for an hour with **Follow active window**.
