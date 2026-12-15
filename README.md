@@ -177,8 +177,10 @@ kept in [docs/development](docs/development/).
 
 ## Adding support for new lighting hardware
 
-New light protocols are welcome. Hardware support lives in `crates/screenglow-devices` (transports and
-the latest-state scheduler) and `crates/screenglow-core` (protocol encoding and point layouts).
+New light protocols are welcome. Each protocol is a self-contained driver behind a small internal
+interface, over any transport it needs: adding one does not change the lighting engine, the device
+scheduler or other drivers. [Writing a hardware driver](docs/HARDWARE_DRIVER_DEVELOPMENT.md) explains
+the contract with a complete example.
 
 ScreenGlow's development contributed to [EngiScrolls](https://patternity.github.io/engiscrolls/), an
 open platform for reproducible engineering methods written for developers and AI coding agents. An

@@ -181,7 +181,7 @@ See [PHYSICAL_SAMPLING_CORRECTION_REPORT.md](docs/development/PHYSICAL_SAMPLING_
 crates/
   screenglow-core      portable: model, config, geometry, sampling, projection, spatial,
                        masks, routing, compositor, events, audio, protocol, scenario, engine
-  screenglow-devices   latest-state scheduler, SurpLife link, emulated + BlueZ transports
+  screenglow-devices   driver contract and registry, latest-state scheduler, SurpLife driver
   screenglow-platform  Linux backends: X11 capture, PipeWire monitor, procfs metrics
   screenglow-app       the `screenglow` binary: bootstrap, CLI, egui room editor
 ```
@@ -223,7 +223,7 @@ UI thread (egui)                 engine thread                      device threa
 - **Engine** (`core::engine::Engine`, hosted by `runner::EngineHandle`) sleeps on a condvar
   until the earliest deadline or a message. With nothing due (stopped, hidden) it blocks
   without a timeout.
-- **Devices** (`devices::Driver`) run on one current-thread Tokio runtime.
+- **Devices** (`devices::Scheduler`) run on one current-thread Tokio runtime.
 
 ## Independent update rates
 
@@ -297,7 +297,20 @@ coalesce during the pulse plus 0.2 s; duration is at least two device update int
 disconnects drop pulses; events expire after 2 s and are only delivered to connected,
 powered devices and planned emitters. Effects never reach a transport directly.
 
-## Device scheduling (`devices::driver`)
+## Hardware drivers (`devices::api`, `devices::registry`)
+
+A `DeviceDriver` knows one hardware protocol and opens `DeviceConnection`s; the scheduler works only
+through these traits. `DeviceId` names the driver, the transport and an address, so several protocols
+can share a transport. Selection is an exact lookup in the `DriverRegistry`, whose content is listed in
+one place, `builtin_drivers`. An unknown driver or an identity the driver refuses is shown as a failure
+and not retried. Records stored without a driver belong to `surplife`, the only protocol before drivers
+had identifiers; they are read and written unchanged. The engine publishes frames for every driver
+alike, except for imported identities the user has not confirmed yet.
+
+[docs/HARDWARE_DRIVER_DEVELOPMENT.md](docs/HARDWARE_DRIVER_DEVELOPMENT.md) specifies the contract.
+`devices/tests/memory_driver` is a second implementation that shares nothing with SurpLife.
+
+## Device scheduling (`devices::scheduler`)
 
 - `publish(map)` replaces the whole device set under one short lock. Each device has one
   slot (newest frame + rate + pending timestamp); replacing a pending frame increments its
@@ -305,16 +318,18 @@ powered devices and planned emitters. Effects never reach a transport directly.
   an unsent one but never interrupts one in flight.
 - The manager task reconciles one task per published device, moves removed devices to a
   closing set and starts a replacement only after the previous task finished its
-  disconnect. It wakes on `Notify` (publish, search, task exit) with a 1 s fallback.
-- A device task connects (retry 0.6 s doubling to 5 s), queries state, then loops: apply
-  power changes; encode the newest frame when the rate gate allows; skip identical payloads;
-  wake a confirmed-off lamp before a multi-point picture; send; set
-  `next_send = max(start + 1/rate, finish)`. It sleeps on its `Notify`, the rate deadline or
-  link loss — no polling. Cancellation drops the in-flight operation and then always awaits
-  the disconnect.
+  disconnect. It also keeps two drivers from operating the same physical light. It wakes on
+  `Notify` (publish, search, task exit) with a 1 s fallback.
+- A device task connects (retry 0.6 s doubling to 5 s), initializes the connection, then loops:
+  apply power changes; offer the newest frame when its colors changed (or the hardware asks for a
+  refresh) and the rate gate allows; set `next_send = max(start + 1/rate, finish)`. It sleeps on
+  its `Notify`, the rate or refresh deadline or link loss — no polling. Cancellation drops the
+  in-flight operation and then always awaits the disconnect.
+- The SurpLife driver skips identical payloads and wakes a confirmed-off lamp before a multi-point
+  picture.
 - Writes count host-side completion only.
 
-## SurpLife protocol (`core::protocol`, `devices::link`)
+## SurpLife protocol (`core::protocol`, `devices::surplife`)
 
 `00 seq 80 00 00 len len+1 kind payload`, sequence incremented before each write and wrapped.
 State query `0A 81 8A 8B 96`; power `0B 71 23 0F A3` / `71 24 0F A4`; single color
@@ -329,7 +344,7 @@ record gives native points (1–61). Rounding is ties-to-even throughout. The li
 `DisplayBackend` (outputs, reduced 128×72 capture, cursor), `AudioMonitor` (playback
 loopback of the default output with route-aware recording and a generation counter) and
 `DeviceOutput` (publish, set_power, statuses). Linux implements them in
-`screenglow-platform` (X11, PipeWire) and `screenglow-devices` (BlueZ). The X11 backend
+`screenglow-platform` (X11, PipeWire) and `screenglow-devices` (hardware drivers). The X11 backend
 composites the output into a private pixmap on the server and reads back only that pixmap.
 The PipeWire backend uses the same `pw-metadata`/`pw-record` subprocesses as the reference
 because libpipewire headers are unavailable here; a native binding can replace it behind the

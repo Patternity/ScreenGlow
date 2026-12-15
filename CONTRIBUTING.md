@@ -28,6 +28,8 @@ in [SECURITY.md](SECURITY.md).
   cargo test --locked --workspace
   ```
 
+- New lights are added as hardware drivers; follow
+  [docs/HARDWARE_DRIVER_DEVELOPMENT.md](docs/HARDWARE_DRIVER_DEVELOPMENT.md).
 - Tests must not require real hardware. Use the emulated lights and isolated profiles
   (`--config-root <dir> --no-bluetooth`).
 - New dependencies must use a license compatible with `GPL-3.0-only` and be pinned in `Cargo.lock`.

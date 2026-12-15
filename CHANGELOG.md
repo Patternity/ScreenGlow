@@ -3,6 +3,19 @@
 All notable changes to ScreenGlow are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- A hardware driver interface: light protocols are independent drivers selected by an identifier
+  stored with each light. Existing configurations are used unchanged.
+- A developer guide for hardware drivers, [docs/HARDWARE_DRIVER_DEVELOPMENT.md](docs/HARDWARE_DRIVER_DEVELOPMENT.md).
+
+### Changed
+
+- A light that cannot work as configured (unknown driver, invalid address, Bluetooth disabled with
+  `--no-bluetooth`) shows the reason instead of retrying forever.
+
 ## [0.1.0] - 2026-12-15
 
 First public release.
