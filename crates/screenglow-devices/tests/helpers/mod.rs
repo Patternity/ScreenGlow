@@ -70,8 +70,15 @@ pub(crate) fn wait(mut condition: impl FnMut() -> bool, what: &str) {
     panic!("timed out waiting for {what}");
 }
 
+/// Sleeps at least this long. A busy or virtual computer may take several times as long, so tests
+/// compare counts with [`periods`] of the measured time, not with the sum of the pauses.
 pub(crate) fn pause(milliseconds: u64) {
     std::thread::sleep(Duration::from_millis(milliseconds));
+}
+
+/// How many whole periods of this length fit into `time`.
+pub(crate) fn periods(time: Duration, milliseconds: u128) -> usize {
+    usize::try_from(time.as_millis() / milliseconds).expect("a short test")
 }
 
 pub(crate) fn ramp(points: u16, seed: u8) -> Vec<Rgb8> {

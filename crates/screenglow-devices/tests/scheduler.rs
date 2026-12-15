@@ -14,6 +14,9 @@ use screenglow_core::protocol::{POWER_OFF, POWER_ON, STATE_QUERY, color_payload,
 use screenglow_devices::surplife::{SimulatedDevice, SimulatedNetwork};
 use screenglow_devices::{DriverOptions, Scheduler, SchedulerHandle, builtin_drivers};
 
+/// Between two frames of a 60 FPS producer.
+const PRODUCER_PAUSE: Duration = Duration::from_millis(1000 / 60);
+
 fn device(name: &str) -> DeviceId {
     DeviceId::new(Transport::Simulated, name)
 }
@@ -141,21 +144,27 @@ fn rate_cap_coalesces_a_faster_producer_and_skips_identical_payloads() {
     wait(|| !color_writes(&network, "lamp").is_empty(), "the first frame");
     let started = Instant::now();
     let mut value = 1_u8;
+    let mut produced = 0_u32;
     while started.elapsed() < Duration::from_secs(1) {
         value = value.wrapping_add(1).max(1);
         handle.publish(HashMap::from([(device("lamp"), frame(&[[value, 10, 10]], 20))]));
-        std::thread::sleep(Duration::from_millis(1000 / 60));
+        std::thread::sleep(PRODUCER_PAUSE);
+        produced += 1;
     }
-    let writes = color_writes(&network, "lamp").len();
+    let written = color_writes(&network, "lamp").len();
+    let writes = f64::from(u32::try_from(written).expect("a short test"));
+    let took = started.elapsed().as_secs_f64();
+    // Sleeping takes longer than asked on a busy or virtual computer, for the scheduler as well.
+    let late = took / f64::from(produced) - PRODUCER_PAUSE.as_secs_f64();
+    let reachable = f64::from(produced).min(took / (0.05 + late));
     assert!(
-        (15..=24).contains(&writes),
-        "a 20 Hz cap under a 60 FPS producer, got {writes} writes"
+        writes >= 0.75 * reachable && writes <= 20.0 * took + 4.0,
+        "a 20 Hz cap: {writes} writes of {produced} frames in {took:.2} s, sleeping {late:.3} s too long"
     );
-    let status = &handle.statuses()[&device("lamp")];
+    let coalesced = handle.statuses()[&device("lamp")].coalesced;
     assert!(
-        status.coalesced > 10,
-        "replaced frames are counted: {}",
-        status.coalesced
+        coalesced + u64::try_from(written).expect("a short test") + 5 >= u64::from(produced),
+        "replaced frames are counted: {coalesced} of {produced} with {writes} writes"
     );
     let before = color_writes(&network, "lamp").len();
     for _ in 0..10 {

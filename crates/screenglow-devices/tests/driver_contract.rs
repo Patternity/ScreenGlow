@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use helpers::{
-    QUICK, frame, pause, ramp, registry, show, single, single_with, start, start_with, status, wait,
+    QUICK, frame, pause, periods, ramp, registry, show, single, single_with, start, start_with, status, wait,
 };
 use memory_driver::{Ending, Light, MemoryDriver, PowerAnswer, Reach, World};
 use screenglow_core::engine::backend::{DeviceOutput, LinkState, LinkStatus, OutputFrame};
@@ -75,10 +75,12 @@ fn different_drivers_run_side_by_side_and_a_slow_one_blocks_nobody() {
             (lamp.clone(), frame(&[[seed, 0, 0]; 18])),
         ]));
     };
+    let started = Instant::now();
     for seed in 1..=20 {
         publish(seed * 10);
         pause(20);
     }
+    let published = started.elapsed();
     let newest = ramp(4, 200);
     wait(
         || world.history("quick").frames.last() == Some(&newest),
@@ -91,8 +93,8 @@ fn different_drivers_run_side_by_side_and_a_slow_one_blocks_nobody() {
     );
     let shown = world.history("slow").frames.len();
     assert!(
-        shown <= 5,
-        "the slow light skipped obsolete frames, showed {shown}"
+        shown <= 3 + periods(published, 200),
+        "the slow light skipped obsolete frames, showed {shown} in {published:?}"
     );
     assert!(
         world.history("quick").frames.len() > 10,
@@ -436,15 +438,17 @@ fn unchanged_frames_are_sent_once_unless_the_hardware_needs_refreshing() {
         },
     );
     let frames = HashMap::from([(device, frame(&ramp(4, 1))), (fading.clone(), frame(&ramp(4, 1)))]);
+    let started = Instant::now();
     for _ in 0..30 {
         handle.publish(frames.clone());
         pause(20);
     }
     assert_eq!(world.history("static").frames.len(), 1);
     let refreshed = world.history("fading").frames.len();
+    let took = started.elapsed();
     assert!(
-        (5..=12).contains(&refreshed),
-        "600 ms at 60 ms, got {refreshed} frames"
+        (5..=2 + periods(took, 60)).contains(&refreshed),
+        "every 60 ms for {took:?}, got {refreshed} frames"
     );
     // A light the user switched off is not refreshed.
     handle.set_power(&fading, false);
@@ -468,12 +472,17 @@ fn the_hardware_rate_limit_lowers_the_configured_rate() {
             ..Light::default()
         },
     );
+    let started = Instant::now();
     for seed in 0..100 {
         show(&handle, &device, &ramp(4, seed));
         pause(10);
     }
     let shown = world.history("lamp").frames.len();
-    assert!((8..=14).contains(&shown), "10 Hz for about a second, got {shown}");
+    let took = started.elapsed();
+    assert!(
+        (8..=4 + periods(took, 100)).contains(&shown),
+        "10 Hz for {took:?}, got {shown}"
+    );
     scheduler.close().expect("everything released");
 }
 
@@ -1229,12 +1238,18 @@ fn endless_deferral_backs_off_and_recovers_with_the_newest_frame() {
             ..Light::default()
         },
     );
+    let started = Instant::now();
     for seed in 0..60 {
         show(&handle, &device, &ramp(4, seed));
         pause(16);
     }
     let offers = world.history("lamp").offers;
-    assert!((5..=13).contains(&offers), "about a second, got {offers} offers");
+    let took = started.elapsed();
+    // The pauses double up to 250 ms, which they reach within eight offers.
+    assert!(
+        (5..=10 + periods(took, 250)).contains(&usize::try_from(offers).expect("a short test")),
+        "{offers} offers in {took:?}"
+    );
     assert!(world.history("lamp").frames.is_empty());
     world.change("lamp", |light| light.busy = false);
     wait(

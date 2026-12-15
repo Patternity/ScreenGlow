@@ -483,11 +483,20 @@ fn searching(search: Search) -> (World, Scheduler, SchedulerHandle, DeviceId) {
     (world, scheduler, handle, found)
 }
 
+/// A refused search is over after a few milliseconds, which a sleeping test can miss.
+fn wait_for_search(handle: &SchedulerHandle) {
+    let started = Instant::now();
+    while handle.scan_results().message != "Scanning…" {
+        assert!(started.elapsed() < Duration::from_secs(5), "the search starts");
+        std::thread::yield_now();
+    }
+}
+
 /// Runs a search to its end and returns its message and how long it took.
 fn search(handle: &SchedulerHandle) -> (String, Duration) {
     let started = Instant::now();
     handle.search(Vec::new());
-    wait(|| handle.scan_results().message == "Scanning…", "the start");
+    wait_for_search(handle);
     wait(|| handle.scan_results().message != "Scanning…", "the end");
     (handle.scan_results().message, started.elapsed())
 }
@@ -577,7 +586,7 @@ fn a_candidate_keeps_its_identity_while_a_new_search_stalls() {
     // The first driver hangs now, so the second one is not asked for a while. Its old result
     // stays selectable, and must still be recognized as the light that is in the room.
     handle.search(vec![known.clone()]);
-    wait(|| handle.scan_results().message == "Scanning…", "the start");
+    wait_for_search(&handle);
     let mut checks = 0;
     while handle.scan_results().message == "Scanning…" {
         assert_eq!(selectable(), std::slice::from_ref(&candidate));
