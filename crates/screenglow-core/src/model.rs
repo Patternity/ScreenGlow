@@ -272,6 +272,29 @@ impl Default for StartupSettings {
     }
 }
 
+/// Whether ScreenGlow switches the lamps in the room on and off by itself. Everything is off by
+/// default: without the user's consent ScreenGlow never sends a power command of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PowerSettings {
+    /// Switch the lamps on when the application starts.
+    pub on_at_start: bool,
+    /// Switch the lamps off when the application exits.
+    pub off_at_exit: bool,
+    /// Switch the lamps on and off together with the lighting.
+    pub follow_lighting: bool,
+}
+
+impl PowerSettings {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde calls this with a reference"
+    )]
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// Stable identifier of a light in the room.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Default)]
 #[serde(transparent)]
@@ -1200,6 +1223,9 @@ pub struct Settings {
     pub close_to_tray: bool,
     /// Login autostart and the initial lighting state.
     pub startup: StartupSettings,
+    /// Automatic power of the lamps.
+    #[serde(skip_serializing_if = "PowerSettings::is_default")]
+    pub power: PowerSettings,
     /// Software updates.
     pub updates: UpdateSettings,
     /// Slow decorative tint layer.
@@ -1263,6 +1289,7 @@ impl Default for Settings {
             minimize_to_tray: true,
             close_to_tray: false,
             startup: StartupSettings::default(),
+            power: PowerSettings::default(),
             updates: UpdateSettings::default(),
             decorative: false,
             capture_rate: 30,

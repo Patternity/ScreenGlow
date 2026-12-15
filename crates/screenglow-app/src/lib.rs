@@ -30,6 +30,9 @@ mod launcher;
 mod logging;
 mod names;
 mod neon;
+mod power_sync;
+#[cfg(test)]
+mod power_tests;
 mod room;
 mod sampling_ui;
 mod settings_ui;
@@ -608,9 +611,6 @@ fn run(
                 &settings.game,
                 Arc::new(move || notify.request_repaint_after(Duration::from_micros(1))),
             )?;
-            if start {
-                handle.send(Command::SetRunning(true))?;
-            }
             let wake_context = context.clone();
             let tray = tray::Tray::start(
                 Arc::new(move || wake_context.request_repaint()),
@@ -640,6 +640,7 @@ fn run(
                 autostart,
                 state_path,
                 updates,
+                start_lighting: start,
                 update_confirm,
                 launch_flags,
             };

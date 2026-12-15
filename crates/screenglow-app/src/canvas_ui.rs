@@ -464,10 +464,11 @@ impl ScreenGlowApp {
         } = look;
         let (center, radius) = (places.power, places.power_radius);
         let running = self.view.running;
-        let label = if running {
-            "Lighting is on. Stop lighting"
-        } else {
-            "Lighting is off. Start lighting"
+        let label = match (running, self.settings.power.follow_lighting) {
+            (true, false) => "Lighting is on. Stop lighting",
+            (false, false) => "Lighting is off. Start lighting",
+            (true, true) => "Lighting is on. Stop it and switch the lights off",
+            (false, true) => "Lighting is off. Start it and switch the lights on",
         };
         let area = Rect::from_center_size(center, Vec2::splat(2.0 * radius + 34.0));
         let response = control(ui, "power", area, label);

@@ -570,34 +570,9 @@ impl ScreenGlowApp {
         }
     }
 
+    /// The lights of the room, their automatic power and their confirmations.
     pub(crate) fn devices_section(&mut self, ui: &mut Ui) {
-        let mut changed = ui
-            .checkbox(
-                &mut self.settings.lamp_confirmations,
-                "Confirm connections and audio output changes",
-            )
-            .changed();
-        egui::Grid::new("confirmations").num_columns(2).show(ui, |ui| {
-            ui.label("Connection color");
-            changed |= color_setting(ui, &mut self.settings.connection_color);
-            ui.end_row();
-            ui.label("Audio output change color");
-            changed |= color_setting(ui, &mut self.settings.audio_output_color);
-            ui.end_row();
-        });
-        if changed {
-            self.changed();
-        }
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Search for lights").clicked() {
-                self.search_lights();
-                self.open_dialog(ui.ctx(), crate::app::Dialog::AddLight);
-            }
-            if ui.button("Add emulated light").clicked() {
-                self.add_emulated();
-            }
-        });
-        widgets::section(ui, "Connected lights");
+        widgets::section(ui, "Lights in the room");
         let lights: Vec<(String, Option<LinkStatus>)> = self
             .settings
             .room
@@ -628,6 +603,71 @@ impl ScreenGlowApp {
                 RichText::new(format!("{} · {}{power}", shorten(&name, 30), status.state)).color(color),
             )
             .on_hover_text(name);
+        }
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Search for lights").clicked() {
+                self.search_lights();
+                self.open_dialog(ui.ctx(), crate::app::Dialog::AddLight);
+            }
+            if ui.button("Add emulated light").clicked() {
+                self.add_emulated();
+            }
+        });
+        self.automatic_power(ui);
+        widgets::section(ui, "Confirmations");
+        let mut changed = ui
+            .checkbox(
+                &mut self.settings.lamp_confirmations,
+                "Confirm connections and audio output changes",
+            )
+            .changed();
+        egui::Grid::new("confirmations").num_columns(2).show(ui, |ui| {
+            ui.label("Connection color");
+            changed |= color_setting(ui, &mut self.settings.connection_color);
+            ui.end_row();
+            ui.label("Audio output change color");
+            changed |= color_setting(ui, &mut self.settings.audio_output_color);
+            ui.end_row();
+        });
+        if changed {
+            self.changed();
+        }
+    }
+
+    /// Consent to switching the lamps themselves, not only the lighting.
+    fn automatic_power(&mut self, ui: &mut Ui) {
+        widgets::section(ui, "Automatic power");
+        let power = &mut self.settings.power;
+        let mut changed = false;
+        for (value, label, hint) in [
+            (
+                &mut power.on_at_start,
+                "Turn on lights when ScreenGlow starts",
+                "Lights that cannot be reached yet are switched on as soon as they answer",
+            ),
+            (
+                &mut power.off_at_exit,
+                "Turn off lights when ScreenGlow exits",
+                "Quitting waits up to 8 seconds for the lights. Hiding or minimizing the window is not \
+                 an exit, and neither is the restart of an update",
+            ),
+            (
+                &mut power.follow_lighting,
+                "Synchronize light power with the master lighting control",
+                "Starting the lighting also switches the lights on, stopping it switches them off",
+            ),
+        ] {
+            changed |= ui.checkbox(value, label).on_hover_text(hint).changed();
+        }
+        widgets::hint(
+            ui,
+            "Without these options ScreenGlow switches no light by itself. They apply to the real lights in \
+             the room. An automatic \u{201c}on\u{201d} includes lights you switched off yourself; a light you switch \
+             by hand afterwards stays that way until the next automatic action.",
+        );
+        if changed {
+            self.changed();
         }
     }
 

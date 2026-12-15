@@ -408,3 +408,41 @@ page of the settings window (`settings_window`, with `inspector`, `settings_ui`,
   belongs to the window it was opened in.
 - `Settings::controls_expanded` and `inspector_visible` belonged to the panels of v0.1.0. They are no longer used
   but still read and written, so that v0.1.0 finds its layout again.
+
+## Automatic power (`screenglow-app::power_sync`)
+
+`Settings::power` (`PowerSettings { on_at_start, off_at_exit, follow_lighting }`) holds the user's consent to
+three kinds of automatic power requests. All are false by default and the object is stored only when one is true,
+so untouched profiles do not change. v0.1.0 ignores the object and drops it when it saves.
+
+Automatic requests use `Command::SetAllPower`, `Command::SetPower` and `DeviceOutput::set_power` like requests by
+hand. The driver contract and the scheduler know nothing about them. They apply to the physical lights placed in
+the room: never to emulated, virtual, merely found or unconfirmed imported ones.
+
+**Precedence: the latest request decides**, automatic or not.
+
+| Event | Lamps | Remembered "off" (`AppState::powered_off`) |
+| --- | --- | --- |
+| start with `on_at_start`, or with `follow_lighting` if the lighting starts too | all on | cleared |
+| lighting started, `follow_lighting` | all on | cleared |
+| lighting stopped, `follow_lighting` | all off | unchanged: the next start does not hold these lamps back |
+| exit, `off_at_exit` | all off | unchanged |
+| a light or all lights switched by hand | as asked | set or cleared, as in v0.1.0 |
+| option disabled | nothing is sent | obeyed, as in v0.1.0 |
+
+- Only a change of the lighting counts: a second "start" while it runs sends nothing. It does not matter whether
+  the change comes from the canvas, the tray, a Glow Event test or the startup preference.
+- A request not delivered within 8 seconds is dropped by the scheduler. Only the one at start is made again
+  (`StartupPower`): for two minutes while the lighting is stopped, then whenever the lamp gets connected. A
+  delivered request is never repeated, whatever its outcome. Any later power request for the lamp replaces it.
+- A lamp that was unreachable when the lighting started is not asked again. Once it connects, frames reach it, and
+  a driver whose hardware needs waking does so, as without the option.
+- After an automatic "off", a light stays dark until it is switched on. If the user disables `follow_lighting`
+  while the lighting is stopped, starting it does not switch the lights on again in this session.
+- Exit (`ExitPower`): "off" is requested before the engine releases the lamps, so it uses the open connections.
+  After the engine ended, ScreenGlow waits until every lamp has an outcome, at most 8 seconds, and then calls
+  `Scheduler::close` with its own limits (30 s + 2 × 5 s). The outcome goes to the log; only a state the lamp
+  reported counts as done.
+- Hiding in the tray and minimizing are not an exit. "Update & Restart" is not one either: it neither switches off
+  nor, in the new process (`--update-confirm`), on. An update installed on quit is an exit.
+- `--headless` ignores these options like the other startup preferences.

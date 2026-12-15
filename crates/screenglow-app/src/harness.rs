@@ -90,6 +90,7 @@ impl TestApp {
             autostart: None,
             state_path: Some(paths.state_file()),
             updates: None,
+            start_lighting: false,
             update_confirm: None,
             launch_flags: Vec::new(),
             paths,

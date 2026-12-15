@@ -498,6 +498,30 @@ mod tests {
     }
 
     #[test]
+    fn automatic_power_needs_consent_and_leaves_other_profiles_unchanged() {
+        use crate::model::PowerSettings;
+
+        // A profile of v0.1.0 has no such setting: nothing is switched automatically.
+        let old: Settings = serde_json::from_str(r#"{"brightness": 0.5}"#).expect("older settings");
+        assert_eq!(old.power, PowerSettings::default());
+        let text = serde_json::to_string(&old).expect("settings");
+        assert!(
+            !text.contains("\"power\""),
+            "not stored before the user decides: {text}"
+        );
+        // Each option stands alone, also in a file written by hand.
+        let one: Settings = serde_json::from_str(r#"{"power": {"off_at_exit": true}}"#).expect("settings");
+        let expected = PowerSettings {
+            off_at_exit: true,
+            ..PowerSettings::default()
+        };
+        assert_eq!(one.power, expected);
+        let text = serde_json::to_string(&one).expect("settings");
+        let again: Settings = serde_json::from_str(&text).expect("stored settings");
+        assert_eq!(again, one);
+    }
+
+    #[test]
     fn version_two_display_binding_preserves_spatial_identity_and_geometry() {
         let path = Path::new("config.json");
         let text = r#"{"format_version":2,"active":"DP-2","room":{"screens":[

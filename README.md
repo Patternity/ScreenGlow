@@ -40,6 +40,8 @@ the nearest screen edge to each LED. ScreenGlow treats the room as the display:
 - A main window that is a lighting canvas: the room glows in the colors your lights show, with the modes,
   the power symbol and the view controls drawn into it. Everything technical has its own settings window.
 - A system tray icon; hidden, ScreenGlow draws nothing and the lighting goes on.
+- Optional power control: switch the lights on when ScreenGlow starts, off when it exits, or together with
+  the lighting. All of it is off until you turn it on.
 - Login autostart, single-instance launch and installer-free use: unpack and run.
 - Signed software updates from this repository's GitHub releases, installed transactionally with
   automatic rollback.
@@ -132,7 +134,7 @@ developers.
 | --- | --- |
 | "ScreenGlow requires a native X11 session" on Linux | Log in to an X11 session ("GNOME on Xorg" or similar). |
 | The light is not found | Check that Bluetooth is on, close other apps connected to the light, move closer, search again. |
-| The light connects but stays dark | Check the light's power state from the tray menu (**Turn All Lights On**) and that lighting is started. |
+| The light connects but stays dark | Check that the lighting is started and that the light is not marked "off" in the room. Right-click it to switch it on, or use **Turn All Lights On** in the tray menu. |
 | Colors appear on the wrong points | Use **Settings → Calibration** and adjust the light's position, rotation or point order. |
 | No audio effects on Linux | Install `pipewire-bin` (`pw-record`, `pw-metadata`). |
 | No tray icon | Install a StatusNotifier host, for example the GNOME AppIndicator extension. Without one the window minimizes normally. |
@@ -144,7 +146,10 @@ Windows. Run `screenglow-cli --metrics` to log capture, composition, CPU and dev
 
 - Only SurpLife-protocol Bluetooth LE lights are supported, and only one model has been tested.
 - Linux requires X11; Wayland and macOS are not supported.
-- Stopping the lighting leaves the last color on a light; it does not power the light off.
+- Stopping the lighting leaves the last color on a light. It switches the light off only with **Settings →
+  Lights & Power → Synchronize light power with the master lighting control**.
+- Lights are switched off at exit, if you chose that, only when ScreenGlow itself ends: by quitting or a
+  termination signal. If the system shuts down and ends it at once, the lights stay on.
 - Game integration needs games or mods that speak SGLP; none ship yet.
 - Windows executables are not Authenticode-signed. Release archives are verified by ScreenGlow's own
   signed release manifest instead.

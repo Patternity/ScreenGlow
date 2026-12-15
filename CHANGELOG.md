@@ -10,6 +10,9 @@ All notable changes to ScreenGlow are documented here. Versions follow
 - A hardware driver interface: light protocols are independent drivers selected by an identifier
   stored with each light. Existing configurations are used unchanged, and version 0.1.0 can still open
   configurations with lights of newer drivers.
+- Optional automatic power in **Settings → Lights & Power**: turn the lights on when ScreenGlow starts, off when
+  it exits, and together with the master lighting control. All three are off by default, also in existing
+  profiles.
 - A developer guide for hardware drivers, [docs/HARDWARE_DRIVER_DEVELOPMENT.md](docs/HARDWARE_DRIVER_DEVELOPMENT.md).
 
 ### Changed

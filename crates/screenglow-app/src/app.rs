@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, RichText, TextEdit, Ui};
 use screenglow_core::config::{self, ConfigPaths};
-use screenglow_core::engine::backend::{LinkState, LinkStatus};
+use screenglow_core::engine::backend::{DeviceOutput as _, LinkState, LinkStatus};
 use screenglow_core::engine::runner::EngineHandle;
 use screenglow_core::engine::{Command, EngineView, Presence};
 use screenglow_core::model::{DeviceId, Light, LightId, Screen, Settings};
@@ -25,6 +25,7 @@ use crate::canvas_ui::{ObjectIcon, object_button};
 use crate::events_ui::{EditorContext, EventEditor};
 use crate::names::{self, display_title, output_name_title, shorten};
 use crate::neon::Neon;
+use crate::power_sync::{self, ExitPower, PowerCount, PowerReport, StartupPower};
 use crate::room::{self, CanvasState, Drag, ObjectActions, PlanView, Selection};
 use crate::settings_window::{Page, SettingsWindow};
 use crate::theme;
@@ -46,6 +47,14 @@ pub(crate) enum Dialog {
     AddDisplay { choice: usize },
     AddLight,
     CustomPoints { light: LightId, text: String },
+}
+
+/// Who asked for the power of the lamps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cause {
+    User,
+    /// One of the options in [`screenglow_core::model::PowerSettings`].
+    Automatic,
 }
 
 pub(crate) type ExitCleanup = Box<dyn FnOnce() + Send>;
@@ -72,6 +81,8 @@ pub(crate) struct Services {
     pub(crate) state_path: Option<PathBuf>,
     /// The background update checker (absent if its thread could not start).
     pub(crate) updates: Option<crate::updates::UpdateService>,
+    /// Start the lighting together with the application.
+    pub(crate) start_lighting: bool,
     /// Started by the updater: confirm the update once the window runs.
     pub(crate) update_confirm: Option<PathBuf>,
     /// Command-line switches a restart after an update keeps.
@@ -94,7 +105,12 @@ pub(crate) struct ScreenGlowApp {
     pub(crate) settings: Settings,
     pub(crate) services: Option<Services>,
     exit_cleanup: std::sync::mpsc::Sender<ExitCleanup>,
-    tray_power: Option<(bool, Vec<DeviceId>, Instant)>,
+    /// The latest power request for all lamps in the room.
+    power_report: Option<PowerReport>,
+    /// Lamps that still have to be switched on because the application started.
+    pub(crate) startup_power: StartupPower,
+    /// Whether the lighting was last asked to run. The view follows a moment later.
+    lighting_wish: bool,
     pub(crate) devices: SchedulerHandle,
     pub(crate) view: EngineView,
     pub(crate) settings_window: SettingsWindow,
@@ -159,11 +175,16 @@ impl ScreenGlowApp {
         let pending_tray_start = services.start_in_tray;
         let devices = services.scheduler.handle();
         let view = services.engine.view();
-        Self {
+        let start_lighting = services.start_lighting;
+        // An update replaces the program in the middle of a session: the lamps stay as they are.
+        let resumed = services.update_confirm.is_some();
+        let mut app = Self {
             settings,
             services: Some(services),
             exit_cleanup,
-            tray_power: None,
+            power_report: None,
+            startup_power: StartupPower::default(),
+            lighting_wish: false,
             devices,
             view,
             settings_window: SettingsWindow::default(),
@@ -198,6 +219,25 @@ impl ScreenGlowApp {
             quitting: false,
             frames: 0,
             frames_since: Instant::now(),
+        };
+        app.begin(start_lighting, resumed);
+        app
+    }
+
+    /// The automatic actions at start: the lighting, then the power of the lamps.
+    fn begin(&mut self, lighting: bool, resumed: bool) {
+        if lighting && let Some(engine) = self.engine() {
+            match engine.send(Command::SetRunning(true)) {
+                Ok(()) => self.lighting_wish = true,
+                Err(error) => self.notify(error.to_string()),
+            }
+        }
+        let power = self.settings.power;
+        if !resumed && (power.on_at_start || (lighting && power.follow_lighting)) {
+            self.switch_lamps(true, Cause::Automatic);
+            if let Some(report) = &self.power_report {
+                self.startup_power = StartupPower::begin(&report.devices, report.since);
+            }
         }
     }
 
@@ -225,6 +265,17 @@ impl ScreenGlowApp {
             Command::SetPower(device, on) => Some((*on, Some(device.clone()))),
             _ => None,
         };
+        let power = match command {
+            Command::SetRunning(running) if running != self.lighting_wish => {
+                self.settings.power.follow_lighting.then_some(running)
+            }
+            _ => None,
+        };
+        // "Off" comes before the end of the lighting and "on" after its start, so both use the
+        // connection that the lighting needs anyway.
+        if power == Some(false) {
+            self.switch_lamps(false, Cause::Automatic);
+        }
         let Some(engine) = self.engine() else {
             return;
         };
@@ -233,9 +284,15 @@ impl ScreenGlowApp {
             return;
         }
         match record {
-            Some((running, None)) => self.record_lighting(running),
+            Some((running, None)) => {
+                self.lighting_wish = running;
+                self.record_lighting(running);
+            }
             Some((on, Some(device))) => self.record_power(&[device], on),
             None => {}
+        }
+        if power == Some(true) {
+            self.switch_lamps(true, Cause::Automatic);
         }
     }
 
@@ -249,6 +306,7 @@ impl ScreenGlowApp {
 
     /// Remembers explicit power requests so a light switched off stays off after a restart.
     pub(crate) fn record_power(&mut self, devices: &[DeviceId], on: bool) {
+        self.startup_power.forget(devices);
         if self.state.record_power(devices, on) {
             self.save_state();
         }
@@ -359,6 +417,14 @@ impl ScreenGlowApp {
     }
 
     pub(crate) fn shutdown(&mut self) {
+        // "Update & Restart" continues the session in the new version: the lamps stay as they are.
+        let restarting = self.pending_update.is_some();
+        let switch_off = if self.settings.power.off_at_exit && !restarting {
+            power_sync::lamps(&self.settings.room)
+        } else {
+            Vec::new()
+        };
+        let lamps = self.devices.clone();
         let pending = self.pending_update.take().or_else(|| self.install_on_quit());
         if let Some(Services {
             engine,
@@ -377,8 +443,12 @@ impl ScreenGlowApp {
                 if let Err(error) = config::save(&settings, &paths.config) {
                     tracing::error!(%error, "configuration save failed on exit");
                 }
+                let power = (!switch_off.is_empty()).then(|| ExitPower::request(lamps, switch_off));
                 engine.shutdown();
                 game_server.shutdown();
+                if let Some(power) = power {
+                    power.finish();
+                }
                 // Lamps are released before the updater can start the next version.
                 if let Err(error) = scheduler.close() {
                     tracing::error!(%error, "stopping the device scheduler");
@@ -492,56 +562,97 @@ impl ScreenGlowApp {
         }
     }
 
-    fn tray_power_status(&self, context: &egui::Context) -> String {
-        use screenglow_devices::PowerProgress;
+    // ----- power of the lamps ---------------------------------------------------------
 
-        let Some((on, devices, started)) = &self.tray_power else {
-            return String::new();
+    /// Requests a power state for every lamp in the room.
+    fn switch_lamps(&mut self, on: bool, cause: Cause) {
+        let devices = power_sync::lamps(&self.settings.room);
+        if devices.is_empty() {
+            return;
+        }
+        let Some(engine) = self.engine() else {
+            return;
         };
-        let mut pending = 0;
-        let mut confirmed = 0;
-        for device in devices {
-            match self.devices.power_progress(device, *on, *started) {
-                Some(PowerProgress::Confirmed) => confirmed += 1,
-                Some(PowerProgress::Pending) => pending += 1,
-                None if started.elapsed() < Duration::from_secs(2) => pending += 1,
-                _ => {}
+        let since = Instant::now();
+        if let Err(error) = engine.send(Command::SetAllPower(on)) {
+            self.notify(error.to_string());
+            return;
+        }
+        // An automatic "off" belongs to the lighting, not to the lamps, so a new session does not
+        // remember it.
+        if on || cause == Cause::User {
+            self.record_power(&devices, on);
+        }
+        self.startup_power.forget(&devices);
+        self.object_power = None;
+        self.power_report = Some(PowerReport {
+            on,
+            devices,
+            since,
+            announce: cause == Cause::Automatic,
+        });
+    }
+
+    /// Carries on the automatic "on" at start and reports automatic requests that failed.
+    fn follow_power(&mut self, context: &egui::Context) {
+        let now = Instant::now();
+        let lighting = self.lighting_wish;
+        if self.startup_power.is_waiting() {
+            self.startup_power.keep_only(&self.settings.room);
+            let statuses = self.devices.statuses();
+            let due = self.startup_power.due(
+                now,
+                lighting,
+                |device, since| self.devices.power_progress(device, true, since),
+                |device| statuses.get(device).is_some_and(LinkStatus::is_connected),
+            );
+            for device in due {
+                // Sent past `Self::send`, which would take it for a request by the user.
+                let command = Command::SetPower(device, true);
+                if let Some(Err(error)) = self.engine().map(|engine| engine.send(command)) {
+                    tracing::warn!(%error, "a light is not switched on yet");
+                }
+            }
+            if let Some(delay) = self.startup_power.next_check(now, lighting) {
+                context.request_repaint_after(delay);
             }
         }
-        let desired = if *on { "On" } else { "Off" };
-        let unconfirmed = devices.len() - pending - confirmed;
+        let Some(report) = self.power_report.as_mut().filter(|report| report.announce) else {
+            return;
+        };
+        let (on, since) = (report.on, report.since);
+        let count = report.count(|device| self.devices.power_progress(device, on, since));
+        if count.pending > 0 {
+            context.request_repaint_after(Duration::from_millis(250));
+        } else if !self.startup_power.is_waiting() {
+            report.announce = false;
+            if count.unconfirmed > 0 {
+                let total = report.devices.len();
+                let state = if on { "on" } else { "off" };
+                self.notify(format!(
+                    "Switching the lights {state}: {} of {total} confirmed",
+                    count.confirmed
+                ));
+            }
+        }
+    }
+
+    fn tray_power_status(&self, context: &egui::Context) -> String {
+        let Some(report) = &self.power_report else {
+            return String::new();
+        };
+        let count = report.count(|device| self.devices.power_progress(device, report.on, report.since));
+        let desired = if report.on { "On" } else { "Off" };
+        let PowerCount {
+            pending,
+            confirmed,
+            unconfirmed,
+        } = count;
         if pending > 0 {
             context.request_repaint_after(Duration::from_millis(250));
             format!("Power {desired}: {confirmed} confirmed, {pending} pending, {unconfirmed} unconfirmed")
         } else {
             format!("Power {desired}: {confirmed} confirmed, {unconfirmed} unconfirmed")
-        }
-    }
-
-    fn set_tray_power(&mut self, on: bool) {
-        let mut devices: Vec<_> = self
-            .settings
-            .room
-            .lights
-            .iter()
-            .filter_map(|light| light.device.as_ref())
-            .filter(|device| device.is_physical())
-            .cloned()
-            .collect();
-        devices.sort();
-        devices.dedup();
-        if devices.is_empty() {
-            return;
-        }
-        if let Some(engine) = self.engine() {
-            let started = Instant::now();
-            match engine.send(Command::SetAllPower(on)) {
-                Ok(()) => {
-                    self.record_power(&devices, on);
-                    self.tray_power = Some((on, devices, started));
-                }
-                Err(error) => self.notify(error.to_string()),
-            }
         }
     }
 
@@ -594,7 +705,7 @@ impl ScreenGlowApp {
                 TrayAction::ToggleWindow if self.hidden => self.show_from_tray(context),
                 TrayAction::ToggleWindow => self.hide_to_tray(context),
                 TrayAction::SetLighting(running) => self.send(Command::SetRunning(running)),
-                TrayAction::SetPower(on) => self.set_tray_power(on),
+                TrayAction::SetPower(on) => self.switch_lamps(on, Cause::User),
                 TrayAction::Quit => {
                     self.quitting = true;
                     context.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -1615,6 +1726,7 @@ impl ScreenGlowApp {
         }
         self.follow_updates(context);
         self.handle_tray(context);
+        self.follow_power(context);
         self.update_presence(context);
         self.flush_changes(context);
     }
