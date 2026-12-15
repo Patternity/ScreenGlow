@@ -307,6 +307,23 @@ fn one_light_is_never_operated_by_two_drivers() {
     scheduler.close();
 }
 
+#[test]
+fn an_unusable_record_does_not_block_the_driver_that_works() {
+    let world = World::default();
+    let memory = MemoryDriver::named(&world, "works", "ble");
+    let working = memory.device("x");
+    // Sorts before the working driver, so it is started first.
+    let unknown = DeviceId::for_driver(DriverId::new("absent"), Transport::Ble, "x");
+    let (scheduler, handle) = start(registry(vec![memory]));
+    handle.publish(HashMap::from([
+        (unknown.clone(), frame(&ramp(4, 1))),
+        (working.clone(), frame(&ramp(4, 2))),
+    ]));
+    wait(|| status(&handle, &working).is_connected(), "the working driver");
+    assert!(matches!(status(&handle, &unknown).state, LinkState::Failed(_)));
+    scheduler.close();
+}
+
 /// The generic modules must not learn about a protocol or transport again.
 #[test]
 fn generic_modules_name_no_hardware() {

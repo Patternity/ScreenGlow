@@ -136,6 +136,14 @@ impl Shared {
         self.report(device, LinkStatus::new(state));
     }
 
+    /// Whether the device was given up, so its task no longer touches any hardware.
+    fn has_failed(&self, device: &DeviceId) -> bool {
+        self.state()
+            .statuses
+            .get(device)
+            .is_some_and(|status| matches!(status.state, LinkState::Failed(_)))
+    }
+
     /// Records the outcome of the power request with this revision (of any pending request
     /// without one) and lets the manager release a connection opened only for it.
     fn finish_power(&self, device: &DeviceId, revision: Option<u64>, progress: PowerProgress) {
@@ -455,7 +463,8 @@ async fn manage(shared: Arc<Shared>, registry: Arc<DriverRegistry>) {
             if closing.keys().any(|other| same_endpoint(other, &device)) {
                 continue;
             }
-            if let Some(other) = tasks.keys().find(|other| same_endpoint(other, &device)) {
+            let operating = |other: &&DeviceId| same_endpoint(other, &device) && !shared.has_failed(other);
+            if let Some(other) = tasks.keys().find(operating) {
                 let reason = format!("Driver {:?} already controls this light", other.driver.as_str());
                 shared.report_state(&device, LinkState::Failed(reason));
                 continue;
