@@ -10,7 +10,9 @@
 //! connect to the same lamp.
 //!
 //! A manual second launch asks the running instance to show its window: over a Unix socket
-//! next to the lock on Linux, through a named event in the session namespace on Windows.
+//! next to the lock on Linux and macOS, through a named event in the session namespace on Windows.
+//! Unix limits the path of a socket to about a hundred bytes. In a profile with a longer path the
+//! second launch still ends, but the window does not come to the front.
 //! Login and tray launches exit without taking focus.
 
 use std::fs::{File, TryLockError};
@@ -205,7 +207,13 @@ mod tests {
     use super::*;
 
     fn profile(name: &str) -> (PathBuf, ConfigPaths) {
-        let root = std::env::temp_dir().join(format!("sg-instance-{name}-{}", std::process::id()));
+        // The user's temporary directory on macOS is too long for a socket.
+        let temporary = if cfg!(target_os = "macos") {
+            PathBuf::from("/tmp")
+        } else {
+            std::env::temp_dir()
+        };
+        let root = temporary.join(format!("sg-instance-{name}-{}", std::process::id()));
         let _removed = std::fs::remove_dir_all(&root);
         let paths = ConfigPaths::under(&root);
         (root, paths)
