@@ -374,3 +374,42 @@ impl DeviceConnection for SurpLifeConnection {
         Box::pin(async move { self.link.close().await.map_err(DeviceError::from) })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const UUID: &str = "68753a44-4d6f-1226-9c60-0050e4c00067";
+
+    #[test]
+    fn an_address_names_the_same_endpoint_on_every_system() {
+        let endpoint = ble_endpoint("02:00:00:00:00:0a").expect("an address");
+        assert_eq!(Some(endpoint), Endpoint::bluetooth("02:00:00:00:00:0A"));
+        assert_eq!(ble_endpoint("lamp"), None);
+    }
+
+    #[test]
+    fn only_macos_accepts_the_uuid_it_assigned() {
+        let endpoint = ble_endpoint(UUID);
+        if cfg!(target_os = "macos") {
+            assert_eq!(endpoint, ble_endpoint(&UUID.to_ascii_uppercase()));
+            assert!(endpoint.is_some());
+        } else {
+            assert_eq!(endpoint, None);
+        }
+    }
+
+    #[test]
+    fn uuids_are_recognized_by_their_groups() {
+        assert!(is_uuid(UUID));
+        for text in [
+            "",
+            "68753a444d6f12269c600050e4c00067",
+            "68753a44-4d6f-1226-9c60-0050e4c0006",
+            "68753a44-4d6f-1226-9c60-0050e4c00067-00",
+            "68753a4g-4d6f-1226-9c60-0050e4c00067",
+        ] {
+            assert!(!is_uuid(text), "{text:?}");
+        }
+    }
+}
