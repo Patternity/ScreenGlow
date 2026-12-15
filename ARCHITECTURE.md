@@ -399,7 +399,7 @@ page of the settings window (`settings_window`, with `inspector`, `settings_ui`,
 - `theme::mood` gives every mode its color, starting from the two accents. Transitions are `egui` animations;
   the mode, the engine command and the settings change at the click, not at the end of an animation.
 - `ScreenGlowApp::tick` runs in every pass of the event loop, `draw` only paints. `draw` asks for a frame every
-  33 ms while the canvas is visible (`canvas_visible`: not hidden in the tray, minimized or reported as covered).
+  40 ms while the canvas is visible (`canvas_visible`: not hidden in the tray, minimized or reported as covered).
   Otherwise it asks for none. The engine and the scheduler run on their own threads and never wait for a frame;
   `Presence` tells the engine which previews somebody can see.
 - The settings window is an immediate `egui` viewport: a native window that is drawn during the pass of the main

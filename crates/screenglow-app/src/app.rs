@@ -38,9 +38,10 @@ const SAVE_DEBOUNCE: Duration = Duration::from_millis(350);
 pub(crate) const MESSAGE_TIME: Duration = Duration::from_secs(8);
 /// Palette bands assumed for the mapping before a frame was analyzed.
 const DEFAULT_BANDS: usize = 9;
-/// Pause between frames of the slow decorative movements of a visible canvas. Transitions and live
-/// colors repaint sooner by themselves.
-const DECORATION_FRAME: Duration = Duration::from_millis(33);
+/// Pause between frames of the slow decorative movements of a visible canvas. Longer than the pause
+/// between live colors at the usual 30 Hz, so that those frames carry the decoration along instead of
+/// adding to it. Transitions repaint sooner by themselves.
+const DECORATION_FRAME: Duration = Duration::from_millis(40);
 
 #[derive(Debug)]
 pub(crate) enum Dialog {
@@ -307,6 +308,10 @@ impl ScreenGlowApp {
     /// Remembers explicit power requests so a light switched off stays off after a restart.
     pub(crate) fn record_power(&mut self, devices: &[DeviceId], on: bool) {
         self.startup_power.forget(devices);
+        // The user decided anew about these: an automatic request has nothing to report about them.
+        if let Some(report) = self.power_report.as_mut().filter(|report| report.announce) {
+            report.devices.retain(|device| !devices.contains(device));
+        }
         if self.state.record_power(devices, on) {
             self.save_state();
         }
@@ -394,10 +399,11 @@ impl ScreenGlowApp {
 
     /// Whether the main window is on the screen: neither hidden in the tray nor minimized.
     fn canvas_visible(&self, context: &egui::Context) -> bool {
-        let window = |input: &egui::InputState| input.raw.viewports.get(&egui::ViewportId::ROOT).cloned();
         !self.hidden
-            && context.input(window).and_then(|window| window.visible()) != Some(false)
-            && !context.input(|input| input.viewport().minimized.unwrap_or(false))
+            && context.input(|input| {
+                let window = input.raw.viewports.get(&egui::ViewportId::ROOT);
+                window.and_then(egui::ViewportInfo::visible) != Some(false)
+            })
     }
 
     /// Tells the engine what somebody can see, so that it computes nothing for hidden windows.

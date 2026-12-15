@@ -637,9 +637,12 @@ fn draw_screens(painter: &egui::Painter, geometry: &Geometry, view: &PlanView<'_
         } else {
             theme::UNLIT
         };
-        // The picture: its left, center and right colors along the bright front.
+        // The picture: its left, center and right colors along the bright front. A display that does
+        // not light the room, because the mode has another source, stays quiet.
+        let palette = view.palette.get(..3).filter(|_| active);
+        let lit = if palette.is_some() { lit } else { 0.0 };
         let picture = |part: f32| {
-            let palette = view.palette.get(..3).filter(|_| active && lit > 0.0)?;
+            let palette = palette?;
             let (from, to, t) = if part < 0.5 {
                 (palette[0], palette[1], part * 2.0)
             } else {
@@ -714,8 +717,8 @@ fn vivid(color: Color32) -> Color32 {
     mix(color, Color32::from_rgb(red, green, blue), 0.6)
 }
 
-/// Colors of a light in hardware order; like an unlit glass tube when unknown, and almost so while
-/// the lighting is stopped.
+/// Colors of a light in hardware order. A point that is dark looks like unlit glass, and so does the
+/// whole light, almost, while the lighting is stopped.
 fn light_colors(view: &PlanView<'_>, light: &Light, count: usize) -> Vec<Color32> {
     const GLASS: Color32 = Color32::from_rgb(44, 52, 66);
     let preview = view.preview.get(&light.id);
@@ -723,8 +726,13 @@ fn light_colors(view: &PlanView<'_>, light: &Light, count: usize) -> Vec<Color32
         .map(|index| {
             preview
                 .and_then(|colors| colors.get(index))
-                .map_or(GLASS, |color| {
-                    mix(GLASS, rgb(*color), 0.25 + 0.75 * view.look.lit)
+                .map_or(GLASS, |[red, green, blue]| {
+                    let shown = Color32::from_rgb(
+                        (*red).max(GLASS.r() / 2),
+                        (*green).max(GLASS.g() / 2),
+                        (*blue).max(GLASS.b() / 2),
+                    );
+                    mix(GLASS, shown, 0.25 + 0.75 * view.look.lit)
                 })
         })
         .collect()
@@ -780,6 +788,10 @@ fn draw_lights(painter: &egui::Painter, geometry: &Geometry, view: &PlanView<'_>
                     .iter()
                     .map(|position| position.y)
                     .fold(center.y, f32::min);
+                // Light between the points, as through a diffuser.
+                neon.line(painter, &positions, false, 3.2, |index| {
+                    glow(colors[index], 0.5 * bloom)
+                });
                 for (position, color) in positions.iter().zip(&colors) {
                     painter.circle_filled(*position, 3.4, mix(*color, vivid(*color), bloom));
                     neon.disc(painter, *position, 3.2, glow(vivid(*color), 0.55 * bloom));
@@ -842,6 +854,9 @@ fn draw_tube(
     (bloom, selected): (f32, bool),
 ) {
     const RADIUS: f32 = 6.0;
+    /// Half the width of the light inside.
+    const HALF: f32 = 4.0;
+    const ROWS: usize = 40;
     let top = center.y - height / 2.0 + RADIUS;
     let length = height - 2.0 * RADIUS;
     let steps = colors.len().max(2) - 1;
@@ -858,19 +873,22 @@ fn draw_tube(
     });
     let body = Rect::from_center_size(center, Vec2::new(2.0 * RADIUS, height));
     painter.rect_filled(body.expand(2.0), RADIUS + 2.0, Color32::from_rgb(13, 17, 25));
+    // The light inside: the colors run into each other, and the ends are round.
+    let inner = body.shrink2(Vec2::new(RADIUS - HALF, 2.0));
     let mut light = egui::Mesh::default();
-    let shade = |index: usize| mix(color_at(index), vivid(color_at(index)), 0.8 * bloom);
-    for (index, point) in spine.iter().enumerate() {
-        let y = match index {
-            0 => body.top() + 2.0,
-            _ if index == steps => body.bottom() - 2.0,
-            _ => point.y,
-        };
-        let half = if index == 0 || index == steps { 2.4 } else { 4.0 };
-        light.colored_vertex(Pos2::new(center.x - half, y), shade(index));
-        light.colored_vertex(Pos2::new(center.x + half, y), shade(index));
-        if index > 0 {
-            let first = 2 * (index as u32 - 1);
+    for row in 0..=ROWS {
+        let part = row as f32 / ROWS as f32;
+        let y = inner.top() + part * inner.height();
+        let to_end = (y - inner.top()).min(inner.bottom() - y).min(HALF);
+        let half = (HALF * HALF - (HALF - to_end) * (HALF - to_end)).max(0.0).sqrt();
+        let place = row * (colors.len() - 1);
+        let (from, t) = (place / ROWS, (place % ROWS) as f32 / ROWS as f32);
+        let color = mix(color_at(from), color_at(from + 1), t);
+        let shade = mix(color, vivid(color), 0.8 * bloom);
+        light.colored_vertex(Pos2::new(center.x - half, y), shade);
+        light.colored_vertex(Pos2::new(center.x + half, y), shade);
+        if row > 0 {
+            let first = 2 * (row as u32 - 1);
             light.add_triangle(first, first + 1, first + 2);
             light.add_triangle(first + 1, first + 3, first + 2);
         }

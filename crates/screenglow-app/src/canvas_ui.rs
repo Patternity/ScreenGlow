@@ -116,7 +116,7 @@ fn focus_frame(ui: &Ui, rect: Rect) {
 type Strokes = Vec<(Vec<Pos2>, bool)>;
 
 fn arc(center: Pos2, radius: f32, from: f32, sweep: f32) -> Vec<Pos2> {
-    const STEPS: usize = 28;
+    const STEPS: usize = 48;
     (0..=STEPS)
         .map(|step| center + Vec2::angled(from + sweep * step as f32 / STEPS as f32) * radius)
         .collect()
