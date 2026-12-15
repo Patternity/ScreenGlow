@@ -1,20 +1,28 @@
-//! Device output for ScreenGlow: latest-state scheduling and the SurpLife transports.
+//! Device output for ScreenGlow: hardware drivers and their latest-state scheduler.
 //!
-//! [`Driver`] runs one task per device on a single Tokio runtime thread. Each device keeps
-//! only its newest frame, honors its own rate cap, skips byte-identical payloads and keeps
-//! power requests separate from color frames. Links are SurpLife sessions over either an
-//! emulated transport ([`SimulatedNetwork`]) or BlueZ on Linux. A Windows transport would add
-//! one more [`link`] backend without changing the scheduler.
+//! - [`api`](DeviceDriver) is the contract between the scheduler and a hardware driver.
+//! - [`DriverRegistry`] holds the registered drivers; [`builtin_drivers`] is the one place
+//!   where the application's drivers are listed.
+//! - [`Scheduler`] runs one task per device on a single Tokio runtime thread. Each device
+//!   keeps only its newest frame, honors its own rate cap and keeps power requests separate
+//!   from frames. It knows no protocol and no transport.
+//! - [`surplife`] is the production driver, over BlueZ, WinRT or an emulated GATT link.
+//!
+//! `docs/HARDWARE_DRIVER_DEVELOPMENT.md` explains how to add a driver.
 
-#[cfg(target_os = "linux")]
-mod bluez;
-mod driver;
-mod link;
-mod simulated;
+mod api;
+mod registry;
+mod scheduler;
+pub mod surplife;
 
-pub use driver::{Driver, DriverHandle, DriverOptions, PowerProgress, ScanResults};
-pub use link::LinkError;
-pub use simulated::{SimulatedDevice, SimulatedNetwork, state_notification};
+pub use api::{
+    BoxFuture, ConnectionHealth, DeviceCandidate, DeviceCapabilities, DeviceConnection, DeviceDriver,
+    DeviceError, DriverInfo, FrameOutcome, HealthSignal,
+};
+pub use registry::{DriverOptions, DriverRegistry, RegisterError, builtin_drivers};
+pub use scheduler::{PowerProgress, ScanResults, Scheduler, SchedulerHandle};
 
-#[cfg(windows)]
-mod winrt;
+// Compiles and runs the examples of the driver guide with the documentation tests.
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/HARDWARE_DRIVER_DEVELOPMENT.md")]
+struct DriverGuide;

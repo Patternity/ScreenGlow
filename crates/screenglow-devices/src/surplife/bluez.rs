@@ -22,7 +22,7 @@ use zbus::connection::Builder;
 use zbus::message::Type as MessageType;
 use zbus::{Connection, MatchRule, MessageStream, OwnedObjectPath, OwnedVariant, Variant};
 
-use crate::link::{GattChannels, LinkError};
+use super::link::{GattChannels, LinkError};
 
 const BLUEZ: &str = "org.bluez";
 const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";

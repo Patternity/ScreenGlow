@@ -12,7 +12,7 @@ use screenglow_core::protocol::{HEADER_LEN, KIND_COMMAND, KIND_QUERY, POWER_OFF,
 use tokio::sync::{mpsc, watch};
 use tokio::time::sleep;
 
-use crate::link::{GattChannels, LinkError};
+use super::link::{GattChannels, LinkError};
 
 /// Frames kept per emulated device for inspection.
 const LOG_CAPACITY: usize = 1024;

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use screenglow_core::engine::backend::{DeviceOutput, LinkState, OutputFrame};
 use screenglow_core::model::{DeviceId, Transport};
-use screenglow_devices::{Driver, DriverOptions};
+use screenglow_devices::{DriverOptions, Scheduler, builtin_drivers};
 
 /// How long to wait for a connection before giving up on a light.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(45);
@@ -39,10 +39,10 @@ fn main() -> std::process::ExitCode {
         eprintln!("usage: power_off BLE_ADDRESS [BLE_ADDRESS ...]");
         return std::process::ExitCode::from(2);
     }
-    let driver = match Driver::start(DriverOptions {
+    let driver = match Scheduler::start(builtin_drivers(&DriverOptions {
         bluetooth,
         ..DriverOptions::default()
-    }) {
+    })) {
         Ok(driver) => driver,
         Err(error) => {
             eprintln!("cannot start the device driver: {error}");

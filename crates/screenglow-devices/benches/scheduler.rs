@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 
 use screenglow_core::engine::backend::{DeviceOutput, OutputFrame};
 use screenglow_core::model::{DeviceId, Transport};
-use screenglow_devices::{Driver, DriverOptions, SimulatedDevice, SimulatedNetwork};
+use screenglow_devices::surplife::{SimulatedDevice, SimulatedNetwork};
+use screenglow_devices::{DriverOptions, Scheduler, builtin_drivers};
 #[cfg(target_os = "linux")]
 use screenglow_platform::linux::resource_usage;
 #[cfg(windows)]
@@ -28,10 +29,10 @@ fn run(devices: usize, producer_fps: u32, seconds: f64, write_delay: Duration) {
             },
         );
     }
-    let driver = Driver::start(DriverOptions {
+    let driver = Scheduler::start(builtin_drivers(&DriverOptions {
         simulated: network.clone(),
         bluetooth: false,
-    })
+    }))
     .expect("driver starts");
     let handle = driver.handle();
     let ids: Vec<DeviceId> = (0..devices)

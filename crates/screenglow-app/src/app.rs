@@ -11,12 +11,12 @@ use screenglow_core::config::{self, ConfigPaths};
 use screenglow_core::engine::backend::{LinkState, LinkStatus};
 use screenglow_core::engine::runner::EngineHandle;
 use screenglow_core::engine::{Command, EngineView, Presence};
-use screenglow_core::model::{DeviceId, Light, LightId, Screen, Settings, Transport};
-use screenglow_core::protocol::room_name;
+use screenglow_core::model::{DeviceId, Light, LightId, Screen, Settings};
 use screenglow_core::scenario::Scenario;
 use screenglow_core::spatial::{PointMapping, light_mapping};
 use screenglow_core::state::AppState;
-use screenglow_devices::{Driver, DriverHandle};
+use screenglow_devices::surplife::{EMULATED_POINTS, emulated_light};
+use screenglow_devices::{Scheduler, SchedulerHandle};
 
 use crate::alignment;
 use crate::bootstrap::{default_screen, new_id};
@@ -70,7 +70,7 @@ pub(crate) type ExitCleanup = Box<dyn FnOnce() + Send>;
 pub(crate) struct Services {
     pub(crate) engine: EngineHandle,
     pub(crate) game_server: screenglow_sglp::GameServer,
-    pub(crate) driver: Driver,
+    pub(crate) scheduler: Scheduler,
     pub(crate) paths: ConfigPaths,
     pub(crate) close_requested: Arc<AtomicBool>,
     pub(crate) log_path: Option<PathBuf>,
@@ -111,7 +111,7 @@ pub(crate) struct ScreenGlowApp {
     pub(crate) services: Option<Services>,
     exit_cleanup: std::sync::mpsc::Sender<ExitCleanup>,
     tray_power: Option<(bool, Vec<DeviceId>, Instant)>,
-    pub(crate) devices: DriverHandle,
+    pub(crate) devices: SchedulerHandle,
     pub(crate) view: EngineView,
     pub(crate) tab: Tab,
     pub(crate) selection: Option<Selection>,
@@ -126,7 +126,7 @@ pub(crate) struct ScreenGlowApp {
     pub(crate) message: Option<(String, Instant)>,
     pub(crate) buffers: HashMap<String, String>,
     pub(crate) dialog: Option<Dialog>,
-    pub(crate) scan_choice: Option<String>,
+    pub(crate) scan_choice: Option<DeviceId>,
     pub(crate) events: EventEditor,
     pub(crate) calibration: CalibrationPanel,
     pub(crate) mapping: MappingCache,
@@ -171,7 +171,7 @@ impl ScreenGlowApp {
         let mut services = services;
         let tray = services.tray.take();
         let pending_tray_start = services.start_in_tray;
-        let devices = services.driver.handle();
+        let devices = services.scheduler.handle();
         let view = services.engine.view();
         Self {
             settings,
@@ -372,7 +372,7 @@ impl ScreenGlowApp {
         if let Some(Services {
             engine,
             game_server,
-            driver,
+            scheduler,
             paths,
             updates,
             ..
@@ -389,7 +389,7 @@ impl ScreenGlowApp {
                 engine.shutdown();
                 game_server.shutdown();
                 // Lamps are released before the updater can start the next version.
-                driver.close();
+                scheduler.close();
                 if let Some(pending) = pending {
                     pending.launch();
                 }
@@ -532,7 +532,7 @@ impl ScreenGlowApp {
             .lights
             .iter()
             .filter_map(|light| light.device.as_ref())
-            .filter(|device| device.transport == Transport::Ble)
+            .filter(|device| device.is_physical())
             .cloned()
             .collect();
         devices.sort();
@@ -652,12 +652,12 @@ impl ScreenGlowApp {
         let state = TrayState {
             window_shown: !self.hidden,
             running: self.view.running,
-            has_physical_lights: self.settings.room.lights.iter().any(|light| {
-                light
-                    .device
-                    .as_ref()
-                    .is_some_and(|device| device.transport == Transport::Ble)
-            }),
+            has_physical_lights: self
+                .settings
+                .room
+                .lights
+                .iter()
+                .any(|light| light.device.as_ref().is_some_and(DeviceId::is_physical)),
             power_status: self.tray_power_status(context),
         };
         if let Some(tray) = &mut self.tray {
@@ -826,27 +826,26 @@ impl ScreenGlowApp {
     }
 
     pub(crate) fn add_emulated(&mut self) {
+        let lights = &self.settings.room.lights;
+        let unused = |device: &DeviceId| !lights.iter().any(|light| light.device.as_ref() == Some(device));
         let mut number = 1;
-        let used = |number: u32, lights: &[Light]| {
-            lights.iter().any(|light| {
-                light.device.as_ref().is_some_and(|device| {
-                    device.transport == Transport::Simulated && device.value == format!("sim-{number}")
-                })
-            })
-        };
-        while used(number, &self.settings.room.lights) {
+        let mut device = emulated_light(number);
+        while !unused(&device) {
             number += 1;
+            device = emulated_light(number);
         }
-        let device = DeviceId::new(Transport::Simulated, format!("sim-{number}"));
-        self.send(Command::ProvisionalCapacity(device.clone(), 18));
-        self.add_light(format!("Emulated {number}"), Some(device), 18);
+        self.send(Command::ProvisionalCapacity(device.clone(), EMULATED_POINTS));
+        self.add_light(
+            format!("Emulated {number}"),
+            Some(device),
+            u32::from(EMULATED_POINTS),
+        );
     }
 
     pub(crate) fn add_scanned(&mut self) {
-        let Some(address) = self.scan_choice.clone() else {
+        let Some(device) = self.scan_choice.clone() else {
             return;
         };
-        let device = DeviceId::new(Transport::Ble, address.clone());
         if let Some(existing) = self
             .settings
             .room
@@ -861,10 +860,11 @@ impl ScreenGlowApp {
         if let Some(found) = results
             .devices
             .iter()
-            .find(|candidate| candidate.address == address)
+            .find(|candidate| candidate.device == device)
         {
-            self.send(Command::ProvisionalCapacity(device.clone(), found.zones));
-            self.add_light(room_name(&found.name), Some(device), u32::from(found.zones));
+            let points = found.points.unwrap_or(1);
+            self.send(Command::ProvisionalCapacity(device.clone(), points));
+            self.add_light(found.name.clone(), Some(device), u32::from(points));
         }
     }
 
@@ -1462,6 +1462,7 @@ impl ScreenGlowApp {
                         let label = match progress {
                             Some(PowerProgress::Pending) => "Power command pending",
                             Some(PowerProgress::Unconfirmed) => "Requested power was not confirmed",
+                            Some(PowerProgress::Unsupported) => "This light has no power control",
                             Some(PowerProgress::Confirmed) | None if on == Some(true) => "Turn light off",
                             _ => "Turn light on",
                         };
@@ -1673,7 +1674,7 @@ impl ScreenGlowApp {
             .default_width(380.0)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(context, |ui| {
-                widgets::section(ui, "Bluetooth lights");
+                widgets::section(ui, "Nearby lights");
                 if ui.button("Search for lights").clicked() {
                     self.devices.search();
                 }
@@ -1682,22 +1683,23 @@ impl ScreenGlowApp {
                 if self
                     .scan_choice
                     .as_ref()
-                    .is_none_or(|choice| !results.devices.iter().any(|device| &device.address == choice))
+                    .is_none_or(|choice| !results.devices.iter().any(|found| &found.device == choice))
                 {
-                    self.scan_choice = results.devices.first().map(|device| device.address.clone());
+                    self.scan_choice = results.devices.first().map(|found| found.device.clone());
                 }
-                for device in &results.devices {
-                    let label = format!(
-                        "{} · {} points · {} dBm",
-                        shorten(&room_name(&device.name), 24),
-                        device.zones,
-                        device.rssi
-                    );
-                    ui.radio_value(&mut self.scan_choice, Some(device.address.clone()), label)
-                        .on_hover_text(&device.address);
+                for found in &results.devices {
+                    ui.radio_value(
+                        &mut self.scan_choice,
+                        Some(found.device.clone()),
+                        names::candidate_label(found, &results.devices),
+                    )
+                    .on_hover_text(&found.device.value);
                 }
                 if ui
-                    .add_enabled(self.scan_choice.is_some(), egui::Button::new("Add selected light"))
+                    .add_enabled(
+                        self.scan_choice.is_some(),
+                        egui::Button::new("Add selected light"),
+                    )
                     .clicked()
                 {
                     self.add_scanned();
@@ -1707,7 +1709,7 @@ impl ScreenGlowApp {
                 widgets::section(ui, "Emulated light");
                 widgets::hint(
                     ui,
-                    "An 18-point light that runs the full protocol without Bluetooth: useful to try layouts and events.",
+                    "An 18-point light without hardware: useful to try layouts and events.",
                 );
                 if ui.button("Add emulated light").clicked() {
                     self.add_emulated();

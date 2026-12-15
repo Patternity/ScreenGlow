@@ -1,4 +1,4 @@
-//! Native WinRT BLE transport for the shared SurpLife scheduler.
+//! Native WinRT BLE transport of the SurpLife driver.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -23,7 +23,7 @@ use windows::Storage::Streams::{DataReader, DataWriter, IBuffer};
 use windows::core::{GUID, RuntimeType};
 use windows_future::IAsyncOperation;
 
-use crate::link::{GattChannels, LinkError};
+use super::link::{GattChannels, LinkError};
 
 const SERVICE: GUID = GUID::from_u128(0x0000_ffff_0000_1000_8000_0080_5f9b_34fb);
 const WRITE: GUID = GUID::from_u128(0x0000_ff01_0000_1000_8000_0080_5f9b_34fb);
@@ -86,7 +86,7 @@ fn status(result: GattCommunicationStatus) -> Result<(), LinkError> {
     Err(LinkError::Transport(format!("WinRT GATT status {}", result.0)))
 }
 
-fn parse_address(address: &str) -> Option<u64> {
+pub(crate) fn parse_address(address: &str) -> Option<u64> {
     let mut value = 0;
     let mut count = 0;
     for octet in address.split(':') {

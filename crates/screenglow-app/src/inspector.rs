@@ -149,7 +149,7 @@ impl ScreenGlowApp {
         }
         widgets::section(ui, "Lights");
         if self.settings.room.lights.is_empty() {
-            widgets::hint(ui, "No lights yet. Add a Bluetooth or emulated light.");
+            widgets::hint(ui, "No lights yet. Add a nearby or an emulated light.");
         }
         for light in &self.settings.room.lights {
             let text = format!("{}  ·  {}", shorten(&light_title(light), 28), light_kind(light));
@@ -832,25 +832,22 @@ impl ScreenGlowApp {
             });
     }
 
-    /// Enables an imported Bluetooth identity once Windows has discovered the device.
+    /// Enables an imported identity once its driver has discovered the device.
     #[cfg(windows)]
     fn imported_binding(&mut self, ui: &mut Ui, light: &Light, edited: &mut Light) {
         if let Some(device) = &light.device
-            && device.transport.as_str() == "imported-ble"
+            && device.is_imported()
         {
             ui.label("Search for this light under Add > Light before enabling its imported binding.");
-            let visible = self
-                .devices
-                .scan_results()
-                .devices
-                .iter()
-                .any(|candidate| candidate.address.eq_ignore_ascii_case(&device.value));
+            let found = self.devices.scan_results().devices.into_iter().find(|found| {
+                found.device.driver == device.driver && found.device.value.eq_ignore_ascii_case(&device.value)
+            });
             if ui
-                .add_enabled(visible, egui::Button::new("Enable discovered device"))
+                .add_enabled(found.is_some(), egui::Button::new("Enable discovered device"))
                 .clicked()
-                && let Some(target) = &mut edited.device
+                && let (Some(target), Some(found)) = (&mut edited.device, found)
             {
-                target.transport = screenglow_core::model::Transport::Ble;
+                target.transport = found.device.transport;
             }
         }
     }

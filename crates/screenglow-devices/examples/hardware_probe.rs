@@ -1,4 +1,4 @@
-//! Interactive, opt-in probe using the production device scheduler.
+//! Interactive, opt-in probe of a SurpLife lamp using the production device scheduler.
 use std::collections::HashMap;
 use std::io::{self, BufRead};
 use std::sync::Arc;
@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 use screenglow_core::color::Rgb8;
 use screenglow_core::engine::backend::{DeviceOutput, OutputFrame};
 use screenglow_core::model::{DeviceId, Transport};
-use screenglow_devices::{Driver, DriverHandle, DriverOptions};
+use screenglow_devices::{DriverOptions, Scheduler, SchedulerHandle, builtin_drivers};
 
-fn frame(handle: &DriverHandle, device: &DeviceId, colors: Vec<Rgb8>) {
+fn frame(handle: &SchedulerHandle, device: &DeviceId, colors: Vec<Rgb8>) {
     handle.publish(HashMap::from([(
         device.clone(),
         OutputFrame {
@@ -20,7 +20,7 @@ fn frame(handle: &DriverHandle, device: &DeviceId, colors: Vec<Rgb8>) {
     )]));
 }
 
-fn visual(handle: &DriverHandle, device: &DeviceId) {
+fn visual(handle: &SchedulerHandle, device: &DeviceId) {
     for color in [[72, 0, 0], [0, 72, 0], [0, 0, 72], [60; 3], [18, 68, 64]] {
         println!("color {color:?}");
         frame(handle, device, vec![color; 18]);
@@ -47,7 +47,7 @@ fn visual(handle: &DriverHandle, device: &DeviceId) {
     sleep(Duration::from_secs(3));
 }
 
-fn throughput(handle: &DriverHandle, device: &DeviceId, fps: u32) {
+fn throughput(handle: &SchedulerHandle, device: &DeviceId, fps: u32) {
     let start = Instant::now();
     for index in 0..(fps * 4) {
         let v = u8::try_from(index % 100).unwrap_or_default();
@@ -78,10 +78,10 @@ fn main() -> io::Result<()> {
         .nth(1)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "usage: hardware_probe BLE_ADDRESS"))?;
     let device = DeviceId::new(Transport::Ble, address);
-    let driver = Driver::start(DriverOptions {
+    let driver = Scheduler::start(builtin_drivers(&DriverOptions {
         bluetooth: true,
         ..DriverOptions::default()
-    })?;
+    }))?;
     let handle = driver.handle();
     println!("Commands: scan, connect, status, visual, 15, 30, 60, off, on, release, quit");
     for line in io::stdin().lock().lines() {
@@ -95,7 +95,7 @@ fn main() -> io::Result<()> {
                     scan.message,
                     scan.devices
                         .iter()
-                        .any(|entry| entry.address.eq_ignore_ascii_case(&device.value))
+                        .any(|entry| entry.device.value.eq_ignore_ascii_case(&device.value))
                 );
             }
             "connect" => frame(&handle, &device, vec![]),

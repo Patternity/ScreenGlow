@@ -564,7 +564,7 @@ impl ScreenGlowApp {
             self.changed();
         }
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Search for Bluetooth lights").clicked() {
+            if ui.button("Search for lights").clicked() {
                 self.devices.search();
                 self.dialog = Some(crate::app::Dialog::AddLight);
             }

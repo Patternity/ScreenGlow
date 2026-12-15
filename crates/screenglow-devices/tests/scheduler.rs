@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 use screenglow_core::engine::backend::{DeviceOutput, LinkState, LinkStatus, OutputFrame};
 use screenglow_core::model::{DeviceId, Transport};
 use screenglow_core::protocol::{POWER_OFF, POWER_ON, STATE_QUERY, color_payload, to_hex};
-use screenglow_devices::{Driver, DriverHandle, DriverOptions, SimulatedDevice, SimulatedNetwork};
+use screenglow_devices::surplife::{SimulatedDevice, SimulatedNetwork};
+use screenglow_devices::{DriverOptions, Scheduler, SchedulerHandle, builtin_drivers};
 
 fn device(name: &str) -> DeviceId {
     DeviceId::new(Transport::Simulated, name)
@@ -28,11 +29,11 @@ fn single(value: u8) -> OutputFrame {
     frame(&[[value, 0, 0]], 40)
 }
 
-fn start(network: &SimulatedNetwork) -> (Driver, DriverHandle) {
-    let driver = Driver::start(DriverOptions {
+fn start(network: &SimulatedNetwork) -> (Scheduler, SchedulerHandle) {
+    let driver = Scheduler::start(builtin_drivers(&DriverOptions {
         simulated: network.clone(),
         bluetooth: false,
-    })
+    }))
     .expect("driver starts");
     let handle = driver.handle();
     (driver, handle)

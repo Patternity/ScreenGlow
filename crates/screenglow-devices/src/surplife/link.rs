@@ -15,8 +15,8 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 #[cfg(target_os = "linux")]
-use crate::bluez::BluezGatt;
-use crate::simulated::SimulatedGatt;
+use super::bluez::BluezGatt;
+use super::simulated::SimulatedGatt;
 
 /// Time allowed for one write to complete on the host.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -75,7 +75,7 @@ pub(crate) enum Gatt {
     #[cfg(target_os = "linux")]
     Bluez(BluezGatt),
     #[cfg(windows)]
-    WinRt(crate::winrt::WinGatt),
+    WinRt(super::winrt::WinGatt),
 }
 
 impl Gatt {
@@ -142,7 +142,7 @@ pub(crate) struct SurpLifeLink {
     gatt: Gatt,
     channels: Option<GattChannels>,
     sequence: u8,
-    points: u16,
+    points: Option<u16>,
     capacity: usize,
 }
 
@@ -153,7 +153,7 @@ impl SurpLifeLink {
             gatt,
             channels: None,
             sequence: 0,
-            points: 1,
+            points: None,
             capacity: 20,
         }
     }
@@ -168,25 +168,14 @@ impl SurpLifeLink {
         Ok(())
     }
 
-    /// Native point count (1 until the device reports more).
-    pub(crate) fn points(&self) -> u16 {
+    /// Native point count, once the device reported it.
+    pub(crate) fn points(&self) -> Option<u16> {
         self.points
     }
 
-    /// Whether the connection is still up.
-    pub(crate) fn is_connected(&self) -> bool {
-        self.channels
-            .as_ref()
-            .is_some_and(|channels| *channels.connected.borrow())
-    }
-
-    /// Resolves when the connection drops.
-    pub(crate) async fn disconnected(&mut self) {
-        let Some(channels) = self.channels.as_mut() else {
-            return;
-        };
-        // An error means the transport dropped its sender, which is also a disconnect.
-        let _closed = channels.connected.wait_for(|connected| !connected).await;
+    /// The transport's connection state, which becomes `false` when the connection drops.
+    pub(crate) fn connected(&self) -> Option<watch::Receiver<bool>> {
+        self.channels.as_ref().map(|channels| channels.connected.clone())
     }
 
     /// Ensures the write capacity, negotiating the ATT MTU if needed.
@@ -226,7 +215,7 @@ impl SurpLifeLink {
         };
         while let Ok(data) = channels.notifications.try_recv() {
             if let Some(points) = protocol::parse_notification(&data).and_then(|state| state.points) {
-                self.points = points;
+                self.points = Some(points);
             }
         }
     }
@@ -243,8 +232,8 @@ impl SurpLifeLink {
                 .map_err(|_| LinkError::Timeout("state query"))?
                 .ok_or(LinkError::Lost)?;
             if let Some(state) = protocol::parse_notification(&data) {
-                if let Some(points) = state.points {
-                    self.points = points;
+                if state.points.is_some() {
+                    self.points = state.points;
                 }
                 return Ok(state.power);
             }
@@ -268,9 +257,9 @@ impl SurpLifeLink {
         Ok(None)
     }
 
-    /// Encodes a device frame for this link's native point count.
+    /// Encodes a device frame for this link's native point count (one until reported).
     pub(crate) fn picture_payload(&self, colors: &[Rgb8]) -> Result<Vec<u8>, EncodeError> {
-        protocol::picture_payload(colors, self.points)
+        protocol::picture_payload(colors, self.points.unwrap_or(1))
     }
 
     /// Disconnects; completes even if the session is being cancelled by its owner.

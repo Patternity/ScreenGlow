@@ -45,7 +45,8 @@ use screenglow_core::engine::runner::EngineHandle;
 use screenglow_core::engine::{Command, Engine, Presence};
 use screenglow_core::model::{StartupLighting, StartupSettings};
 use screenglow_core::state::{AppState, StateLoad};
-use screenglow_devices::{Driver, DriverOptions, SimulatedNetwork};
+use screenglow_devices::surplife::SimulatedNetwork;
+use screenglow_devices::{DriverOptions, Scheduler, builtin_drivers};
 #[cfg(target_os = "linux")]
 use screenglow_platform::linux::{PipeWireMonitor as PlaybackMonitor, resource_usage};
 #[cfg(windows)]
@@ -209,7 +210,7 @@ fn enable_physical_desktop_coordinates() {
 struct Startup {
     settings: screenglow_core::model::Settings,
     engine: Engine,
-    driver: Driver,
+    scheduler: Scheduler,
     paths: ConfigPaths,
     message: Option<String>,
     /// State restored from the previous session.
@@ -301,15 +302,15 @@ fn prepare(options: &Options, paths: ConfigPaths, migration: Option<String>) -> 
     }
     let mut settings = loaded.settings;
     bootstrap::seed(&mut settings, &outputs);
-    let driver = Driver::start(DriverOptions {
+    let scheduler = Scheduler::start(builtin_drivers(&DriverOptions {
         simulated: SimulatedNetwork::new(),
         bluetooth: !options.no_bluetooth,
-    })
-    .context("starting the device driver")?;
+    }))
+    .context("starting the device scheduler")?;
     let backends = Backends {
         display,
         audio: Some(Box::new(PlaybackMonitor::new())),
-        devices: Box::new(driver.handle()),
+        devices: Box::new(scheduler.handle()),
         resources: Some(resource_usage),
     };
     let mut engine = Engine::new(Arc::new(settings.clone()), backends, outputs, 0.0);
@@ -351,7 +352,7 @@ fn prepare(options: &Options, paths: ConfigPaths, migration: Option<String>) -> 
     Ok(Startup {
         settings,
         engine,
-        driver,
+        scheduler,
         paths,
         message,
         state,
@@ -583,7 +584,7 @@ fn run(
             let Startup {
                 settings,
                 engine,
-                driver,
+                scheduler,
                 paths,
                 message,
                 state,
@@ -619,7 +620,7 @@ fn run(
             let services = app::Services {
                 engine: handle,
                 game_server,
-                driver,
+                scheduler,
                 paths,
                 close_requested,
                 log_path,
@@ -656,7 +657,7 @@ fn run_headless(startup: Startup, options: &Options, close_requested: &AtomicBoo
     let Startup {
         settings,
         engine,
-        driver,
+        scheduler,
         paths,
         ..
     } = startup;
@@ -679,7 +680,7 @@ fn run_headless(startup: Startup, options: &Options, close_requested: &AtomicBoo
     }
     handle.shutdown();
     game_server.shutdown();
-    driver.close();
+    scheduler.close();
     if options.save {
         config::save(&settings, &paths.config).context("saving the configuration")?;
     }
