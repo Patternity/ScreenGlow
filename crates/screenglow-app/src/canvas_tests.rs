@@ -275,6 +275,20 @@ fn decoration_rests_while_nobody_can_see_it() {
 }
 
 #[test]
+fn a_minimized_canvas_rests_but_hosts_the_settings() {
+    let mut test = start(room());
+    let context = test.context.clone();
+    test.app.open_settings(&context, Some(Page::Audio));
+    test.idle(3);
+    test.minimized = true;
+    let minimized = test.idle(4);
+    assert!(minimized.settings_window);
+    assert_eq!(minimized.shapes, 0, "the canvas is not painted");
+    assert!(minimized.repaint_after > STILL, "{:?}", minimized.repaint_after);
+    assert!(test.app.presence.window_visible && test.app.presence.audio_tab_visible);
+}
+
+#[test]
 fn the_tray_hides_both_windows_and_brings_them_back() {
     let mut test = start(room());
     let (tray, desktop, _host) = Tray::detached();

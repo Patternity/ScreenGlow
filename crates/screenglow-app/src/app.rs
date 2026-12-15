@@ -1740,13 +1740,9 @@ impl ScreenGlowApp {
     /// Draws the canvas and hosts the settings window.
     pub(crate) fn draw(&mut self, ui: &mut Ui) {
         self.count_frame();
-        // A window hidden in the tray still gets passes for its logic. It shows nothing, so nothing
-        // is laid out or painted, and the settings window is put away with it.
-        if self.hidden {
-            return;
-        }
         let context = ui.ctx().clone();
-        // A minimized main window still hosts the settings window.
+        // A window hidden in the tray still gets passes for its logic, and a minimized one hosts the
+        // settings window. Neither shows the canvas, so it is not laid out, painted or animated.
         if self.canvas_visible(&context) {
             egui::CentralPanel::no_frame().show(ui, |ui| self.room_canvas(ui));
             self.show_object_actions(&context);
