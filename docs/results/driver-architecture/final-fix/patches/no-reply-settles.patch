@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/surplife/bluez.rs b/crates/screenglow-devices/src/surplife/bluez.rs
+index 5e1735c..9df3334 100644
+--- a/crates/screenglow-devices/src/surplife/bluez.rs
++++ b/crates/screenglow-devices/src/surplife/bluez.rs
+@@ -446,7 +446,7 @@ fn verdict(reply: &zbus::Message) -> Answer {
+         return Answer::Given(Ok(()));
+     }
+     let error = zbus::Error::from(reply.clone());
+-    if is_missing_answer(&error) {
++    if is_missing_answer(&error) && false {
+         Answer::Unknown(error.to_string())
+     } else {
+         Answer::Given(Err(error.to_string()))

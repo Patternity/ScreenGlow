@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/surplife/bluez.rs b/crates/screenglow-devices/src/surplife/bluez.rs
+index 5e1735c..3e1f0a9 100644
+--- a/crates/screenglow-devices/src/surplife/bluez.rs
++++ b/crates/screenglow-devices/src/surplife/bluez.rs
+@@ -391,7 +391,7 @@ impl Attempt {
+ 
+     /// Whether BlueZ has finished with the request.
+     fn is_settled(&self) -> bool {
+-        matches!(*self.answer.borrow(), Answer::Given(_))
++        *self.answer.borrow() != Answer::Awaited || self.answer.has_changed().is_err()
+     }
+ }
+ 

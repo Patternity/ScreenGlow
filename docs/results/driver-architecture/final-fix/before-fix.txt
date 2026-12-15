@@ -1,0 +1,61 @@
+# The two regression tests on the production code of the reviewed revision 4aee1bc,
+# before the corrections. Only the time limit of the link connection was made adjustable.
+
+diff --git a/crates/screenglow-devices/src/surplife/bluez.rs b/crates/screenglow-devices/src/surplife/bluez.rs
+index 3f4dc31..024ff47 100644
+--- a/crates/screenglow-devices/src/surplife/bluez.rs
++++ b/crates/screenglow-devices/src/surplife/bluez.rs
+@@ -342,6 +342,8 @@ pub(crate) struct Bluez {
+     held: Held,
+     /// Time allowed for a disconnect to be confirmed.
+     patience: Duration,
++    /// Time BlueZ has to answer a request on the connection of a link.
++    answer: Duration,
+ }
+ 
+ impl Bluez {
+@@ -350,6 +352,7 @@ impl Bluez {
+             bus: Bus::System,
+             held: Held::default(),
+             patience: DISCONNECT_TIMEOUT,
++            answer: ATTEMPT_TIMEOUT,
+         }
+     }
+ 
+@@ -370,7 +373,7 @@ impl Bluez {
+         found();
+         // A dedicated connection per link, as Bleak uses, so BlueZ does not restore the
+         // notification subscriptions of a previous session on reconnect.
+-        let connection = self.bus.connect(ATTEMPT_TIMEOUT).await?;
++        let connection = self.bus.connect(self.answer).await?;
+         // From here on BlueZ may hold a connection, whatever happens to this future. If this
+         // fails or is dropped, `release` ends the connection and confirms it.
+         let requested = |attempt| {
+
+$ cargo test --locked --offline -p screenglow-devices --lib -- a_local_timeout_does_not_settle_the_request
+running 1 test
+test surplife::bluez::tests::a_local_timeout_does_not_settle_the_request ... FAILED
+failures:
+---- surplife::bluez::tests::a_local_timeout_does_not_settle_the_request stdout ----
+thread 'surplife::bluez::tests::a_local_timeout_does_not_settle_the_request' (130203) panicked at crates/screenglow-devices/src/surplife/bluez/tests.rs:563:9:
+released while BlueZ may still connect
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    surplife::bluez::tests::a_local_timeout_does_not_settle_the_request
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.36s
+error: test failed, to rerun pass `-p screenglow-devices --lib`
+exit status 101
+
+$ cargo test --locked --offline -p screenglow-devices --test driver_isolation -- a_candidate_keeps_its_identity_while_a_new_search_stalls
+running 1 test
+test a_candidate_keeps_its_identity_while_a_new_search_stalls ... FAILED
+failures:
+---- a_candidate_keeps_its_identity_while_a_new_search_stalls stdout ----
+thread 'a_candidate_keeps_its_identity_while_a_new_search_stalls' (130278) panicked at crates/screenglow-devices/tests/driver_isolation.rs:584:9:
+still the same hardware while searching
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    a_candidate_keeps_its_identity_while_a_new_search_stalls
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.07s
+error: test failed, to rerun pass `-p screenglow-devices --test driver_isolation`
+exit status 101

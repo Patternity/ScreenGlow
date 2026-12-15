@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/surplife/bluez.rs b/crates/screenglow-devices/src/surplife/bluez.rs
+index 5e1735c..0a92ce7 100644
+--- a/crates/screenglow-devices/src/surplife/bluez.rs
++++ b/crates/screenglow-devices/src/surplife/bluez.rs
+@@ -761,8 +761,6 @@ async fn end_connection(
+             if let Some(device) = held.table().get_mut(address) {
+                 device.attempt = None;
+             }
+-            // The request may have connected the device in the meantime.
+-            disconnect().await;
+         }
+         loop {
+             match device_state(bus, path).await? {

@@ -1,0 +1,12 @@
+diff --git a/crates/screenglow-devices/src/scheduler/discovery.rs b/crates/screenglow-devices/src/scheduler/discovery.rs
+index 94613a8..260526e 100644
+--- a/crates/screenglow-devices/src/scheduler/discovery.rs
++++ b/crates/screenglow-devices/src/scheduler/discovery.rs
+@@ -140,6 +140,7 @@ pub(super) async fn coordinate(shared: Arc<Shared>, links: Vec<SearchLink>) {
+ async fn search_all(shared: Arc<Shared>, links: Arc<Vec<SearchLink>>, known: Vec<DeviceId>) {
+     // The candidates of the last search stay selectable until new ones replace them, so what their
+     // drivers said about their identity stays as well.
++    shared.state().endpoints.clear();
+     "Scanning…".clone_into(&mut shared.state().scan.message);
+     let mut searched = 0_usize;
+     let mut devices = Vec::new();

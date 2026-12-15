@@ -1,0 +1,13 @@
+diff --git a/crates/screenglow-devices/src/surplife/bluez.rs b/crates/screenglow-devices/src/surplife/bluez.rs
+index 5e1735c..2795d41 100644
+--- a/crates/screenglow-devices/src/surplife/bluez.rs
++++ b/crates/screenglow-devices/src/surplife/bluez.rs
+@@ -723,7 +723,7 @@ async fn device_state(bus: &Connection, device: &OwnedObjectPath) -> zbus::Resul
+ async fn settle(bus: &Connection, path: &OwnedObjectPath, attempt: &Attempt) -> zbus::Result<()> {
+     while !attempt.is_settled()
+         && device_state(bus, path).await? != DeviceState::Gone
+-        && current_service(bus).await?.as_ref() == Some(&attempt.service)
++        && current_service(bus).await?.is_some()
+     {
+         sleep(STATE_POLL).await;
+     }

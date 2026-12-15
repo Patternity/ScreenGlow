@@ -1,0 +1,106 @@
+# Revision 7fceeabd68f3fb936da286f49dd8768a08caac5b
+# The working tree differed from it only in docs/results/driver-architecture/mutations/run.sh.
+
+## Verification
+commit 7fceeabd68f3fb936da286f49dd8768a08caac5b dirty=1
+fmt rc=0 0s
+clippy-linux rc=0 6s
+test-linux rc=0 173s
+vectors rc=0 0s
+clippy-windows rc=0 13s
+compat rc=0
+
+## Linux, cargo test --locked --offline --workspace: 422 passed, 0 failed, 4 ignored
+     Running unittests src/lib.rs (target/debug/deps/screenglow_app-18fb26ff2d2bd5c4)
+test result: ok. 50 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+     Running unittests src/main.rs (target/debug/deps/screenglow-0b7a65701d541bff)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/cli_main.rs (target/debug/deps/screenglow_cli-f6b9f41e856ffba7)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/relocation.rs (target/debug/deps/relocation-57750ba33f04caf9)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.95s
+     Running tests/updater.rs (target/debug/deps/updater-7fe998a6a23b0c0f)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 81.89s
+     Running tests/windows_icon_resource.rs (target/debug/deps/windows_icon_resource-1d8da7c4973839c3)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs (target/debug/deps/screenglow_core-277fad17ce566cef)
+test result: ok. 78 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/engine.rs (target/debug/deps/engine-4486a7d6cf3f6382)
+test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+     Running tests/glow_events.rs (target/debug/deps/glow_events-ea6ef3a66bf55427)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/parity.rs (target/debug/deps/parity-79280da501354d6c)
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/physical_projection.rs (target/debug/deps/physical_projection-271de8ab1a426d1e)
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/physical_sampling.rs (target/debug/deps/physical_sampling-a6397821d71ec723)
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.45s
+     Running tests/reference_tests.rs (target/debug/deps/reference_tests-a11194947fb4296e)
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/sampling_symmetry.rs (target/debug/deps/sampling_symmetry-d2028502115c273e)
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.35s
+     Running tests/sglp_engine_matrix.rs (target/debug/deps/sglp_engine_matrix-08b5585906925ed4)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.91s
+     Running tests/sglp_vectors.rs (target/debug/deps/sglp_vectors-dce53e8fd4d7792a)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/v0_1_0_compatibility.rs (target/debug/deps/v0_1_0_compatibility-c868b50fa2905f29)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running unittests src/lib.rs (target/debug/deps/screenglow_devices-e4796304f2b09858)
+test result: ok. 21 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 8.85s
+     Running tests/driver_contract.rs (target/debug/deps/driver_contract-f7137d4c837f5ad9)
+test result: ok. 48 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.14s
+     Running tests/driver_isolation.rs (target/debug/deps/driver_isolation-3f846e18f1682332)
+test results_are_shown_while_a_later_driver_still_searches ... ok
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.62s
+     Running tests/scheduler.rs (target/debug/deps/scheduler-3ba690a2a7a44bed)
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.22s
+     Running unittests src/lib.rs (target/debug/deps/screenglow_platform-110c7d436b6efed2)
+test result: ok. 6 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs (target/debug/deps/screenglow_sglp-ee5450a52bd2ad34)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/loopback.rs (target/debug/deps/loopback-f73c0072a0bb9482)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.66s
+     Running tests/policy_loopback.rs (target/debug/deps/policy_loopback-7959282b2b33c126)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+     Running unittests src/lib.rs (target/debug/deps/screenglow_update-0123ceb67aad61f0)
+test result: ok. 37 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.41s
+   Doc-tests screenglow_app
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+   Doc-tests screenglow_core
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+   Doc-tests screenglow_devices
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+   Doc-tests screenglow_platform
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+   Doc-tests screenglow_sglp
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+   Doc-tests screenglow_update
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+## cargo test --locked --offline -p screenglow-devices --lib -- --ignored a_real_bus
+test surplife::bluez::tests::a_real_bus_behaves_as_the_simulation_assumes ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 22 filtered out; finished in 1.53s
+
+## Reference vectors
+53 deterministic cases
+Rust fixture matches the reference (3764efcb15a5027d64dd9e91bff8b8e080ebaf0cbbfe06745a01033ce2a9212a)
+
+## Compatibility with v0.1.0
+ok: the legacy fixtures are what v0.1.0 writes
+ble:02:00:00:00:00:0A operated
+sim:sim-1 operated
+other-lamp/ble:02:00:00:00:00:0B left alone
+wall-panel/udp:panel.local:7777 left alone
+ok: v0.1.0 keeps lights of newer drivers and does not operate them
+ok: the released program saves both rooms unchanged
+
+## Windows target under Proton 11 (Wine), not native Windows; driver suites only
+driver_contract          test result: ok. 48 passed; 0 failed; 0 ignored 
+driver_isolation         test result: ok. 20 passed; 0 failed; 0 ignored 
+scheduler                test result: ok. 10 passed; 0 failed; 0 ignored 
+screenglow_app           test result: ok. 44 passed; 0 failed; 1 ignored 
+screenglow_devices       test result: ok. 5 passed; 0 failed; 0 ignored 
+v0_1_0_compatibility     test result: ok. 3 passed; 0 failed; 0 ignored 
+
+## Driver tests with 12 busy loops on 16 processor threads, ten rounds
+failures under load: 0 of 40 runs

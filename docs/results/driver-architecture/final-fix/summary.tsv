@@ -1,0 +1,11 @@
+reviewed-rule-after-timeout	0	0	101	detected
+reviewed-rule-through-the-scheduler	0	0	101	detected
+reviewed-rule-at-shutdown	0	0	101	detected
+timeout-settles	0	0	101	detected
+unknown-answer-settles	0	0	101	detected
+closed-channel-settles	0	0	101	detected
+no-reply-settles	0	0	101	detected
+late-answer-ignored	0	0	101	detected
+service-restart-ignored	0	0	101	detected
+late-connection-kept	0	0	101	detected
+identity-cleared-by-search	0	0	101	detected

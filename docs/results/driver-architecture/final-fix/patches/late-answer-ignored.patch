@@ -1,0 +1,16 @@
+diff --git a/crates/screenglow-devices/src/surplife/bluez.rs b/crates/screenglow-devices/src/surplife/bluez.rs
+index 5e1735c..c7348a0 100644
+--- a/crates/screenglow-devices/src/surplife/bluez.rs
++++ b/crates/screenglow-devices/src/surplife/bluez.rs
+@@ -434,7 +434,10 @@ async fn request_connect(
+     if let Some(limit) = connection.method_timeout() {
+         match timeout(limit, &mut answer).await {
+             Ok(answer) => return answer,
+-            Err(_) => late(),
++            Err(_) => {
++                late();
++                std::future::pending::<()>().await;
++            }
+         }
+     }
+     answer.await

@@ -5,7 +5,8 @@
 #
 # Needs the dependencies in cargo's cache (`cargo fetch --locked`) and about 4 GB in the work
 # directory, which must be empty or left from an earlier run. The repository is only read,
-# except for logs/ and summary.tsv next to this script.
+# except for logs/ and summary.tsv of the set. The set is the directory of this script, or
+# MUTATION_SET if given.
 #
 # A mutation counts as detected only if
 #   1. its test passes on the unmodified baseline,
@@ -13,7 +14,7 @@
 #   3. the test ends with exit status 101, is listed as FAILED, and
 #   4. its output matches the failure that mutations.tsv predicts.
 set -euo pipefail
-here=$(cd "$(dirname "$0")" && pwd)
+here=$(cd "${MUTATION_SET:-$(dirname "$0")}" && pwd)
 work=$(mkdir -p "$1" && cd "$1" && pwd)
 shift
 baseline=$(cat "$here/baseline.txt")
