@@ -33,8 +33,6 @@ const SERVICE: &str = "org.bluez.GattService1";
 const CHARACTERISTIC: &str = "org.bluez.GattCharacteristic1";
 const IN_PROGRESS: &str = "org.bluez.Error.InProgress";
 const NOT_CONNECTED: &str = "org.bluez.Error.NotConnected";
-const UNKNOWN_OBJECT: &str = "org.freedesktop.DBus.Error.UnknownObject";
-const SERVICE_UNKNOWN: &str = "org.freedesktop.DBus.Error.ServiceUnknown";
 
 /// Time allowed for the known-device lookup.
 const CACHE_LOOKUP: Duration = Duration::from_secs(2);
@@ -63,6 +61,15 @@ fn transport(error: &zbus::Error) -> LinkError {
     LinkError::Transport(error.to_string())
 }
 
+/// Whether the object, or BlueZ itself, does not exist, so there is no connection either. zbus
+/// reports the standard D-Bus errors as a type of their own, not by name.
+fn is_gone(error: &zbus::Error) -> bool {
+    use zbus::fdo::Error::{NameHasNoOwner, ServiceUnknown, UnknownObject};
+    matches!(error, zbus::Error::FDO(error)
+        if matches!(**error, UnknownObject(_) | ServiceUnknown(_) | NameHasNoOwner(_)))
+}
+
+/// The name of an error BlueZ defines, such as `org.bluez.Error.NotConnected`.
 fn method_error_name(error: &zbus::Error) -> Option<&str> {
     match error {
         zbus::Error::MethodError(name, _, _) => Some(name.as_str()),
@@ -319,26 +326,7 @@ impl Bluez {
         };
         // The connection of the failed link may itself be the problem, so use a new one.
         let bus = system_bus().await.map_err(|error| transport(&error))?;
-        // Without the object, or without BlueZ, there is no connection either.
-        let gone =
-            |error: &zbus::Error| matches!(method_error_name(error), Some(UNKNOWN_OBJECT | SERVICE_UNKNOWN));
-        let confirmed = timeout(DISCONNECT_TIMEOUT, async {
-            // Also cancels an attempt that BlueZ has not finished yet.
-            match call(&bus, &device, DEVICE, "Disconnect").await {
-                Err(error) if gone(&error) => return Ok(()),
-                Err(error) if method_error_name(&error) != Some(NOT_CONNECTED) => return Err(error),
-                _ => {}
-            }
-            loop {
-                match properties(&bus, &device, DEVICE).await {
-                    Ok(current) if flag(&current, "Connected") != Some(true) => return Ok(()),
-                    Err(error) if gone(&error) => return Ok(()),
-                    Err(error) => return Err(error),
-                    Ok(_) => sleep(SCAN_POLL).await,
-                }
-            }
-        });
-        confirmed
+        timeout(DISCONNECT_TIMEOUT, end_connection(&bus, &device))
             .await
             .map_err(|_| LinkError::Timeout("disconnect"))?
             .map_err(|error| transport(&error))?;
@@ -448,6 +436,24 @@ async fn connect(connection: &Connection, device: &OwnedObjectPath) -> Result<()
         }
     }
     Err(LinkError::Lost)
+}
+
+/// Ends a connection, or an attempt BlueZ has not finished yet, and waits until BlueZ reports
+/// the device disconnected. Without the object, or without BlueZ, there is no connection.
+async fn end_connection(bus: &Connection, device: &OwnedObjectPath) -> zbus::Result<()> {
+    match call(bus, device, DEVICE, "Disconnect").await {
+        Err(error) if is_gone(&error) => return Ok(()),
+        Err(error) if method_error_name(&error) != Some(NOT_CONNECTED) => return Err(error),
+        _ => {}
+    }
+    loop {
+        match properties(bus, device, DEVICE).await {
+            Ok(current) if flag(&current, "Connected") != Some(true) => return Ok(()),
+            Err(error) if is_gone(&error) => return Ok(()),
+            Err(error) => return Err(error),
+            Ok(_) => sleep(SCAN_POLL).await,
+        }
+    }
 }
 
 /// Finds the SurpLife write and notify characteristics and the initial write capacity.
@@ -640,7 +646,7 @@ impl BluezGatt {
                     Ok(())
                 }
             }
-            Err(error) if matches!(method_error_name(&error), Some(UNKNOWN_OBJECT | NOT_CONNECTED)) => Ok(()),
+            Err(error) if is_gone(&error) || method_error_name(&error) == Some(NOT_CONNECTED) => Ok(()),
             Err(error) => Err(transport(&error)),
         }
     }
@@ -722,6 +728,74 @@ mod tests {
         assert_eq!(read, 100);
         assert_eq!(receiver.recv().await, Some(vec![0xea, 0x81]));
         assert_eq!(receiver.recv().await, None);
+    }
+
+    const UNKNOWN_OBJECT: &str = "org.freedesktop.DBus.Error.UnknownObject";
+    const SERVICE_UNKNOWN: &str = "org.freedesktop.DBus.Error.ServiceUnknown";
+
+    /// Plays BlueZ on a private connection: `disconnect` is its error, if any, and the device
+    /// is reported as connected for the first `polls` questions.
+    async fn release_against(disconnect: Option<&'static str>, polls: usize) -> zbus::Result<()> {
+        let (ours, theirs) = std::os::unix::net::UnixStream::pair().expect("socket pair");
+        let service = Builder::unix_stream(theirs)
+            .server(zbus::Guid::generate())
+            .p2p()
+            .build();
+        let client = Builder::unix_stream(ours).p2p().build();
+        let (service, client) = tokio::join!(service, client);
+        let (service, client) = (service.expect("service"), client.expect("client"));
+        let mut requests = MessageStream::from(&service);
+        let bluez = tokio::spawn(async move {
+            let mut asked = 0;
+            while let Some(Ok(request)) = requests.next().await {
+                let header = request.header();
+                match header
+                    .member()
+                    .map(|member| member.as_str().to_owned())
+                    .as_deref()
+                {
+                    Some("Disconnect") => match disconnect {
+                        Some(name) => service.reply_error(&header, name, &"refused").await,
+                        None => service.reply(&header, &()).await,
+                    },
+                    Some("GetAll") => {
+                        asked += 1;
+                        let connected = variant(Variant::from(asked <= polls));
+                        let properties = Properties::from([("Connected".into(), connected)]);
+                        service.reply(&header, &properties).await
+                    }
+                    _ => continue,
+                }
+                .expect("reply");
+            }
+        });
+        let device = OwnedObjectPath::try_from("/org/bluez/hci0/dev_02_00_00_00_00_0A").expect("path");
+        let result = timeout(Duration::from_secs(3), end_connection(&client, &device)).await;
+        bluez.abort();
+        result.unwrap_or_else(|_| Err(zbus::Error::Failure("still connected".into())))
+    }
+
+    #[tokio::test]
+    async fn a_release_is_confirmed_only_when_bluez_reports_no_connection() {
+        assert!(release_against(None, 0).await.is_ok());
+        assert!(release_against(None, 2).await.is_ok(), "waits for the report");
+        assert!(release_against(Some(NOT_CONNECTED), 0).await.is_ok());
+        assert!(
+            release_against(Some(UNKNOWN_OBJECT), 99).await.is_ok(),
+            "no device"
+        );
+        assert!(
+            release_against(Some(SERVICE_UNKNOWN), 99).await.is_ok(),
+            "no BlueZ"
+        );
+        assert!(release_against(Some("org.bluez.Error.Failed"), 0).await.is_err());
+        assert!(release_against(None, 99).await.is_err(), "still connected");
+    }
+
+    #[tokio::test]
+    async fn a_device_this_process_never_connected_needs_no_release() {
+        // Returns without opening a D-Bus connection at all.
+        assert!(Bluez::new().release("02:00:00:00:00:0A").await.is_ok());
     }
 
     #[test]

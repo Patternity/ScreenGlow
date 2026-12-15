@@ -404,7 +404,7 @@ fn a_rollback_to_v0_1_0_keeps_lights_of_newer_drivers() {
         fs::write(&setup.profile.config, &config).expect("config");
         fs::write(&setup.profile.state, &state).expect("state");
         rollback(&mut transaction, &path, "test");
-        assert!(fs::read_to_string(&setup.profile.config).expect("config") == config);
+        assert_eq!(fs::read_to_string(&setup.profile.config).expect("config"), config);
         assert_eq!(fs::read_to_string(&setup.profile.state).expect("state"), state);
         assert_eq!(
             fs::read_dir(&setup.profile.backups).expect("backups").count(),

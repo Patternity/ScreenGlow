@@ -122,7 +122,7 @@ fn a_v0_1_0_profile_loads_completely_and_is_saved_byte_for_byte() {
     assert_eq!(state.powered_off.len(), 1);
 
     let (config, saved_state) = folder.save(&settings, &state);
-    assert!(config == CONFIG, "the configuration is unchanged");
+    assert_eq!(config, CONFIG, "the configuration is unchanged");
     assert_eq!(saved_state, STATE);
 }
 
@@ -137,7 +137,7 @@ fn lights_of_newer_drivers_are_stored_so_that_v0_1_0_cannot_operate_them() {
         std::fs::write(target.join("config.json"), &config).expect("fixture");
         std::fs::write(target.join("state.json"), &saved_state).expect("fixture");
     }
-    assert!(config == NEWER_CONFIG, "the fixture is what this version writes");
+    assert_eq!(config, NEWER_CONFIG, "the fixture is what this version writes");
     assert_eq!(saved_state, NEWER_STATE);
 
     // v0.1.0 operates exactly the transports "ble" and "sim" and keeps every other name.
